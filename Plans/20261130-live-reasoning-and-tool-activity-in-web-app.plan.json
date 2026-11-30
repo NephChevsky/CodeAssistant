@@ -38,7 +38,7 @@
           "title": "Batch reasoning and surface tool starts in AgentConversation",
           "description": "Extend \u0060AgentConversation\u0060 (CodeAssistant.Lib/Agents/AgentConversation.cs). Add optional constructor parameters \u0060Action\u003Cstring\u003E? onReasoning = null\u0060, \u0060Action\u003Cstring\u003E? onToolStarted = null\u0060 and \u0060TimeSpan? reasoningFlushInterval = null\u0060 (default 250 ms), so existing call sites keep compiling. Add a \u0060_pendingReasoning\u0060 StringBuilder and a \u0060long _lastReasoningFlush\u0060 timestamp from \u0060Stopwatch.GetTimestamp()\u0060, both guarded by \u0060_lock\u0060. In \u0060AskAsync\u0060: on \u0060LLMReasoningChunk r\u0060, append the text, and if the interval has elapsed since the last reasoning flush (always true when the interval is zero), call \u0060FlushReasoning()\u0060. On \u0060LLMToolCallStarted t\u0060, call \u0060Flush()\u0060 (reasoning first, then text) and then \u0060onToolStarted?.Invoke(t.ToolName)\u0060. Add \u0060FlushReasoning()\u0060: take the pending text under the lock, reset the timestamp, and outside the lock invoke \u0060onReasoning\u0060 when the text is not empty. Change \u0060Flush()\u0060 to call \u0060FlushReasoning()\u0060 before delivering pending assistant text, so reasoning always comes before the message and before tool events: tool callbacks already call \u0060conversation.Flush()\u0060 first. The end of \u0060AskAsync\u0060 already calls \u0060Flush()\u0060, which now also delivers any remaining reasoning. Keep whitespace as is in reasoning chunks; don\u0027t trim. Thread safety: tool callbacks can run on other threads, so keep every buffer access under \u0060_lock\u0060 and invoke callbacks outside it. Add CodeAssistant.WebApp.Tests/AgentConversationTests.cs (internal type, visible through InternalsVisibleTo) with a fake ILLMSession that yields scripted items, covering AT-02.1 (order and flush at boundaries, interval TimeSpan.MaxValue) and AT-02.2 (interval zero).",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Agents/AgentConversation.cs",
             "CodeAssistant.WebApp.Tests/AgentConversationTests.cs"
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.3381832,
+        "total": 0.7807130,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -634,7 +634,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1392826
+            "cost": 0.1570964
           },
           {
             "agentId": "impl-1",
@@ -675,6 +675,26 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0354922
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.3019196
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1227964
           }
         ]
       }
