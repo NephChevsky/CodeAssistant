@@ -27,6 +27,34 @@ public sealed class FeaturePlannerTests
     public Task Plan_DiscardsCostsSubmittedByTheAgent() => RunSingleRepositoryAsync(agentCosts: true);
 
     [Fact]
+    public async Task Plan_DeliversReasoningToInteractionButNotToPlanFiles()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var llm = new ScriptedPlannerService(
+        [
+            new([0.1m], (s, ct) => s.Invoke(PlannerInteractionTools.CompleteDiscoveryName, ct, ("summary", "Findings"))),
+            new([0.2m], (s, ct) => s.Invoke(PlannerInteractionTools.CompleteAlignmentName, ct, ("decisions", new[] { "Keep it simple" }))),
+            new([0.3m], (s, ct) => s.Invoke(PlannerInteractionTools.SubmitPlanName, ct, ("plan", CreatePlan(root))), Reasoning: "secret-thought"),
+        ]);
+        var interaction = new ScriptedInteraction(discoveryFeedback: false, planFeedback: false);
+
+        FeaturePlanResult result = await CreatePlanner(llm).PlanAsync(new FeatureRequest
+        {
+            Description = "Add a widget",
+            RepositoryRoot = root,
+            Model = Model,
+            ReasoningEffort = Effort,
+        }, interaction, timeout.Token);
+
+        Assert.Equal("secret-thought", string.Concat(interaction.Reasoning));
+        PlanFile file = Assert.Single(result.Plans);
+        Assert.DoesNotContain("secret-thought", File.ReadAllText(file.MarkdownPath));
+        Assert.DoesNotContain("secret-thought", File.ReadAllText(file.JsonPath));
+    }
+
+    [Fact]
     public void SubmitPlanSchema_HasNoCostsProperty()
     {
         var tools = new PlannerInteractionTools(new ScriptedInteraction(false, false), new RepositorySandbox(null, []), () => { }, CancellationToken.None);
@@ -199,6 +227,9 @@ public sealed class FeaturePlannerTests
         public void OnAssistantMessage(string markdown) { }
         public void OnUsage(decimal responseCost, decimal sessionCost) { }
         public void OnToolInvoked(string toolName, string summary) { }
+        public List<string> Reasoning { get; } = [];
+        public void OnReasoning(string text) => Reasoning.Add(text);
+        public void OnToolStarted(string toolName) { }
         public Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected user question.");
 
         public Task<PlanReview> ReviewPhaseAsync(PlanningPhase phase, string markdown, CancellationToken cancellationToken)
@@ -215,7 +246,7 @@ public sealed class FeaturePlannerTests
         }
     }
 
-    private sealed record Turn(decimal[] CumulativeCosts, Func<ScriptedSession, CancellationToken, Task> Act);
+    private sealed record Turn(decimal[] CumulativeCosts, Func<ScriptedSession, CancellationToken, Task> Act, string? Reasoning = null);
 
     private sealed class ScriptedPlannerService(IReadOnlyList<Turn> turns) : ILLMService
     {
@@ -250,6 +281,7 @@ public sealed class FeaturePlannerTests
             Assert.True(Turns < turns.Count, "Unexpected extra turn: " + prompt);
             Turn turn = turns[Turns++];
             LastPrompt = prompt;
+            if (turn.Reasoning is not null) yield return new LLMReasoningChunk(turn.Reasoning);
             foreach (decimal cumulative in turn.CumulativeCosts)
             {
                 decimal response = cumulative - _sessionCost;

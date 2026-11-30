@@ -15,6 +15,12 @@ namespace CodeAssistant.Lib.Planning
 
         void OnToolInvoked(string toolName, string summary);
 
+        /// <summary>A batch of model reasoning text for the current turn. Display-only. Batches belong to the same turn until another event arrives.</summary>
+        void OnReasoning(string text);
+
+        /// <summary>The model started a tool call. Transient status only; <see cref="OnToolInvoked"/> follows when the tool finishes.</summary>
+        void OnToolStarted(string toolName);
+
         Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken);
 
         /// <summary>The agent declared <paramref name="phase"/> (Discovery or Alignment) complete; the user approves moving on or sends it back with feedback.</summary>

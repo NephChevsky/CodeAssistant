@@ -50,6 +50,14 @@ namespace CodeAssistant.WebApp.Services
             Send("PlanTool", toolName, summary);
         }
 
+        public void OnReasoning(string text)
+        {
+        }
+
+        public void OnToolStarted(string toolName)
+        {
+        }
+
         public async Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken)
         {
             string id = Guid.NewGuid().ToString("N");

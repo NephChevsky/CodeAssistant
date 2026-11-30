@@ -62,7 +62,7 @@ namespace CodeAssistant.Lib.Planning
             {
                 tracker.Update(sessionCost);
                 interaction.OnUsage(responseCost, sessionCost);
-            });
+            }, interaction.OnReasoning, interaction.OnToolStarted);
 
             await RunPhaseAsync(conversation, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, tracker, cancellationToken);
             await RunPhaseAsync(conversation, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, tracker, cancellationToken);

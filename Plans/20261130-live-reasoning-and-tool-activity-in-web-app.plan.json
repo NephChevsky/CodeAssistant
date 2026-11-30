@@ -56,7 +56,7 @@
           "title": "Planner interaction: OnReasoning and OnToolStarted",
           "description": "Add to \u0060IPlanningInteraction\u0060 (CodeAssistant.Lib/Planning/IPlanningInteraction.cs), with XML docs: \u0060void OnReasoning(string text);\u0060 (a batch of model reasoning text for the current turn; display-only; batches belong to the same turn until another event arrives) and \u0060void OnToolStarted(string toolName);\u0060 (the model started a tool call; transient status). In \u0060FeaturePlanner.PlanAsync\u0060, pass \u0060interaction.OnReasoning\u0060 and \u0060interaction.OnToolStarted\u0060 to the \u0060AgentConversation\u0060 constructor. Update \u0060FeaturePlannerTests.ScriptedInteraction\u0060 to record reasoning, and make \u0060ScriptedSession.AskStreamingAsync\u0060 optionally yield an \u0060LLMReasoningChunk\u0060 before acting. Add AT-02.3: the reasoning reaches OnReasoning and does not appear in the saved .plan.md or .plan.json.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Planning/IPlanningInteraction.cs",
             "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
@@ -78,7 +78,7 @@
           "title": "Implementation interaction: per-agent reasoning and tool starts",
           "description": "Add to \u0060IImplementationInteraction\u0060 (CodeAssistant.Lib/Implementation/IImplementationInteraction.cs): \u0060void OnAgentReasoning(string agentId, string text);\u0060 and \u0060void OnAgentToolStarted(string agentId, string toolName);\u0060, with XML docs. Wire them where \u0060AgentConversation\u0060 is built: ImplementationRunner.cs (orchestrator, id \u0022orchestrator\u0022, around line 78) and SubAgentRunner.cs (implementer around line 54, reviewer around line 93). Pass \u0060text =\u003E interaction.OnAgentReasoning(id, text)\u0060 and \u0060name =\u003E interaction.OnAgentToolStarted(id, name)\u0060. Update the test fakes: implement the new members in ImplementationRunnerTests.RecordingInteraction (record as events such as \u0022reasoning:{id}\u0022) and OrchestratorToolsTests.RecordingInteraction (no-op). Add AT-05.3 in ImplementationRunnerTests: a scripted session yields an \u0060LLMReasoningChunk\u0060, and the recording shows OnAgentReasoning for the right agent id.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/IImplementationInteraction.cs",
             "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7807130,
+        "total": 1.1371258,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -634,7 +634,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1570964
+            "cost": 0.1957540
           },
           {
             "agentId": "impl-1",
@@ -695,6 +695,46 @@
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
             "cost": 0.1227964
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1205236
+          },
+          {
+            "agentId": "impl-8",
+            "role": "implementer",
+            "taskIds": [
+              "T1.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1318515
+          },
+          {
+            "agentId": "review-9",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0429893
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0223908
           }
         ]
       }
