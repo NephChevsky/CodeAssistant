@@ -27,6 +27,27 @@ export type RepositoryInfo = {
 
 export type TaskComplexity = 'low' | 'medium' | 'high';
 
+export type RunState =
+  | 'preparing'
+  | 'running'
+  | 'awaitingFinalReview'
+  | 'merging'
+  | 'completed'
+  | 'stopped'
+  | 'mergeFailed'
+  | 'cancelled'
+  | 'failed';
+
+export type AgentRole = 'orchestrator' | 'implementer' | 'reviewer';
+
+export type AgentInfo = {
+  id: string;
+  role: AgentRole;
+  taskIds: string[];
+  model: string;
+  reasoningEffort: string;
+};
+
 export type PlanTaskStatus = 'todo' | 'inProgress' | 'done' | 'failed' | 'skipped';
 
 export type PlanTask = {
@@ -54,6 +75,48 @@ export type FeaturePlan = {
   phases: PlanPhase[];
 };
 
+export type RunReview = {
+  summary: string;
+  diffStat: string;
+  plan: FeaturePlan;
+  branch: string;
+  worktreePath: string;
+};
+
+export type RunSummary = {
+  runId: string | null;
+  planId: string;
+  repository: string;
+  planFileName: string;
+  title: string;
+  state: RunState;
+  startedAt: string | null;
+  cost: number;
+  taskCount: number;
+  doneCount: number;
+  active: boolean;
+  resumable: boolean;
+};
+
+export type RunEvent =
+  | { seq: number; type: 'state'; data: { state: RunState } }
+  | { seq: number; type: 'agentStarted'; data: AgentInfo }
+  | { seq: number; type: 'agentFinished'; data: { agentId: string; summary: string } }
+  | { seq: number; type: 'message'; data: { agentId: string; markdown: string } }
+  | { seq: number; type: 'tool'; data: { agentId: string; toolName: string; summary: string } }
+  | { seq: number; type: 'usage'; data: { cost: number } }
+  | { seq: number; type: 'taskStatus'; data: { taskId: string; status: PlanTaskStatus } }
+  | { seq: number; type: 'question'; data: PendingQuestion }
+  | { seq: number; type: 'questionAnswered'; data: { id: string; answer: string } }
+  | { seq: number; type: 'finalReview'; data: RunReview & { markdown: string } }
+  | { seq: number; type: 'reviewed'; data: { approved: boolean; feedback: string } }
+  | { seq: number; type: 'finished'; data: { outcome: RunState; message: string } };
+
+export type RunSnapshot = {
+  summary: RunSummary;
+  events: RunEvent[];
+};
+
 export type PlanSummary = {
   fileName: string;
   title: string;
@@ -61,6 +124,7 @@ export type PlanSummary = {
   taskCount: number;
   doneCount: number;
   hasTasks: boolean;
+  inWorktree: boolean;
 };
 
 export type RepositoryPlans = {
@@ -75,6 +139,7 @@ export type PlanDocument = {
   markdown: string;
   plan: FeaturePlan | null;
   planError: string | null;
+  worktreePath: string | null;
 };
 
 export const models = ['claude-sonnet-5.5', 'claude-opus-5.5'];
