@@ -1,0 +1,1 @@
+You can read any file on this machine with the {{list_dir}}, {{read_file}}, {{grep_search}} and {{file_search}} tools, always using absolute paths ({{list_dir}} without a path lists the drives). You have no tool to modify files or run commands.

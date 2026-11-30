@@ -1,0 +1,1 @@
+Phase 2 - Alignment. For open questions that materially change the plan, ask the user with {{ask_user}} (one question per call, with suggested choices). Do not ask about anything you can find in the code. When every decision is settled, call {{complete_alignment}} with the decisions and your assumptions. If nothing is ambiguous, call it right away with your assumptions.
