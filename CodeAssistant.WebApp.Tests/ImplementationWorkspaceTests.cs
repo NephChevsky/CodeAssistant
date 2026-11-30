@@ -192,6 +192,26 @@ public sealed class ImplementationWorkspaceTests
     }
 
     [Fact]
+    public async Task Merge_UnstagedEditCapturedBeforeRunSucceeds()
+    {
+        using var repo = new ImplementationGitFixture();
+        string path = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
+        var plan = FeaturePlanJson.Deserialize(File.ReadAllText(path));
+        plan.Phases[0].Tasks[0].Description = "Edit made before the run";
+        File.WriteAllText(path, FeaturePlanJson.Serialize(plan));
+        var workspace = await repo.OpenAsync();
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.CommitPlanAsync("Save completed task");
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        var merged = FeaturePlanJson.Deserialize(File.ReadAllText(path));
+        Assert.Equal("Edit made before the run", merged.Phases[0].Tasks[0].Description);
+        Assert.Equal(PlanTaskStatus.Done, merged.Phases[0].Tasks[0].Status);
+        Assert.Equal(FeaturePlanJson.Serialize(merged), repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
+        Assert.False(Directory.Exists(workspace.WorktreePath));
+    }
+
+    [Fact]
     public async Task Merge_IndexOnlySubstantiveEditIsNotOverwritten()
     {
         using var repo = new ImplementationGitFixture();

@@ -237,10 +237,16 @@ namespace CodeAssistant.Lib.Implementation
                         return new MergeResult(false, $"Cannot merge: plan file '{PlanJsonRelativePath}' has unresolved index entries.");
                     if (entries.Length == 1)
                     {
-                        string blob = entries[0].Split(' ')[1];
-                        string indexed = await GitOutputAsync(RepositoryRoot, ["cat-file", "blob", blob]);
-                        if (NormalizePlan(indexed) != expected)
-                            return new MergeResult(false, $"Cannot merge: the staged plan JSON '{PlanJsonRelativePath}' has substantive changes.");
+                        string[] metadata = entries[0].Split('\t')[0].Split(' ');
+                        string headEntry = await GitOutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", PlanJsonRelativePath]);
+                        string indexTreeEntry = metadata[0] + " blob " + metadata[1] + "\t";
+                        // An index entry identical to HEAD is not a staged user change.
+                        if (!headEntry.StartsWith(indexTreeEntry, StringComparison.Ordinal))
+                        {
+                            string indexed = await GitOutputAsync(RepositoryRoot, ["cat-file", "blob", metadata[1]]);
+                            if (NormalizePlan(indexed) != expected)
+                                return new MergeResult(false, $"Cannot merge: the staged plan JSON '{PlanJsonRelativePath}' has substantive changes.");
+                        }
                     }
                 }
                 catch (Exception ex) when (ex is JsonException or NullReferenceException)
