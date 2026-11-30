@@ -39,9 +39,11 @@ namespace CodeAssistant.Lib.Implementation
 
             if (modelOverride is not null)
             {
-                if (options.AllowedModels.Contains(modelOverride, StringComparer.OrdinalIgnoreCase))
+                string? allowedModel = options.AllowedModels.FirstOrDefault(allowed =>
+                    string.Equals(allowed, modelOverride, StringComparison.OrdinalIgnoreCase));
+                if (allowedModel is not null)
                 {
-                    model = modelOverride;
+                    model = allowedModel;
                 }
                 else
                 {
@@ -51,9 +53,11 @@ namespace CodeAssistant.Lib.Implementation
 
             if (effortOverride is not null)
             {
-                if (options.AllowedReasoningEfforts.Contains(effortOverride, StringComparer.OrdinalIgnoreCase))
+                string? allowedEffort = options.AllowedReasoningEfforts.FirstOrDefault(allowed =>
+                    string.Equals(allowed, effortOverride, StringComparison.OrdinalIgnoreCase));
+                if (allowedEffort is not null)
                 {
-                    reasoningEffort = effortOverride;
+                    reasoningEffort = allowedEffort;
                 }
                 else
                 {
