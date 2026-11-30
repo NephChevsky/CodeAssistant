@@ -125,7 +125,25 @@ test('a plan opened while the list refreshes stays selected', async () => {
   assert.equal(find(tree, byComponent('Markdown'))?.props.text, 'B');
 });
 
-test('plan review card shows the task list of each submitted plan', async () => {
+test('plan question card invokes the answer callback and retains the answer', async () => {
+  globalThis.localStorage = { getItem: () => '', setItem() {} };
+  const harness = createHarness();
+  const { PlanView } = await loadComponent('src/views/PlanView.tsx', harness.requireModule);
+  harness.render(PlanView);
+  const question = { id: 'QUESTION-001', question: 'Choose an option', choices: ['A', 'B'], allowFreeform: true };
+  harness.handlers.get('PlanQuestion')(question);
+  const tree = harness.render(PlanView);
+  const card = find(tree, byComponent('QuestionCard'));
+  assert.deepEqual(card.props.question, question);
+
+  const cardTree = card.type({ ...card.props, active: true });
+  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'A').props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['AnswerQuestion', 'QUESTION-001', 'A']);
+  assert.equal(find(harness.render(PlanView), byComponent('QuestionCard'))?.props.answer, 'A');
+  delete globalThis.localStorage;
+});
+
+test('plan review card renders plan tasks and invokes the review callback', async () => {
   globalThis.localStorage = { getItem: () => '', setItem() {} };
   const harness = createHarness();
   const { PlanView } = await loadComponent('src/views/PlanView.tsx', harness.requireModule);
@@ -133,12 +151,18 @@ test('plan review card shows the task list of each submitted plan', async () => 
   const second = { ...plan, title: 'Second plan', repositoryRoot: 'D:\\dev\\Other' };
   harness.handlers.get('PlanReview')('# Plan', [plan, second]);
   const tree = harness.render(PlanView);
-  const card = find(tree, (node) => typeof node.type === 'function' && node.type.name === 'ReviewCard');
-  assert.deepEqual(card.props.entry.plans, [plan, second]);
+  const card = find(tree, byComponent('ReviewCard'));
+  assert.equal(card.props.title, 'Plan for review');
+  assert.equal(card.props.markdown, '# Plan');
+  assert.equal(card.props.approveLabel, 'Approve and save');
 
-  const cardTree = card.type(card.props);
+  const cardTree = card.type({ ...card.props, active: true });
   assert.equal(find(cardTree, byComponent('Markdown'))?.props.text, '# Plan');
   assert.deepEqual(findAll(cardTree, byComponent('PlanTasks')).map((node) => node.props.plan), [plan, second]);
   assert.ok(text(cardTree).includes('Second plan'));
+  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'Approve and save').props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', true, null]);
+  await card.props.onReview(false, 'Please clarify');
+  assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', false, 'Please clarify']);
   delete globalThis.localStorage;
 });

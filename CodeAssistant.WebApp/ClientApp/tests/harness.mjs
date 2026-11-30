@@ -1,4 +1,5 @@
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import ts from 'typescript';
 
@@ -6,6 +7,14 @@ export const require = createRequire(import.meta.url);
 
 export async function loadComponent(path, requireModule = require) {
   const source = await readFile(path, 'utf8');
+  const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } });
+  const module = { exports: {} };
+  new Function('module', 'exports', 'require', outputText)(module, module.exports, requireModule);
+  return module.exports;
+}
+
+function loadComponentSync(path, requireModule) {
+  const source = readFileSync(new URL(path, import.meta.url), 'utf8');
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } });
   const module = { exports: {} };
   new Function('module', 'exports', 'require', outputText)(module, module.exports, requireModule);
@@ -47,18 +56,34 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
     off: (name) => handlers.delete(name),
   };
   const jsx = (type, props) => ({ type, props });
+  const markdownModule = { Markdown: function Markdown() {} };
   const modules = {
     react,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
     '../hub': { connection, errorMessage: String },
-    '../components/Markdown': { Markdown: function Markdown() {} },
+    '../components/Markdown': markdownModule,
+    './Markdown': markdownModule,
     '../components/ModelPicker': { ModelPicker: function ModelPicker() {}, defaultModelSettings: {}, defaultPlanModelSettings: {} },
     '../components/SessionCost': { SessionCost: function SessionCost() {} },
     '../components/PlanTasks': { PlanTasks: function PlanTasks() {} },
   };
+  const componentPaths = {
+    '../components/QuestionCard': '../src/components/QuestionCard.tsx',
+    '../components/ReviewCard': '../src/components/ReviewCard.tsx',
+  };
+  const loadedComponents = new Map();
+  const requireModule = (name) => {
+    if (name in modules) return modules[name];
+    const path = componentPaths[name];
+    if (path) {
+      if (!loadedComponents.has(name)) loadedComponents.set(name, loadComponentSync(path, requireModule));
+      return loadedComponents.get(name);
+    }
+    return require(name);
+  };
   return {
     render(component, props = { connected: true }) { index = 0; return component(props); },
-    requireModule(name) { if (name in modules) return modules[name]; return require(name); },
+    requireModule,
     getStream: () => stream,
     handlers,
     invocations,
