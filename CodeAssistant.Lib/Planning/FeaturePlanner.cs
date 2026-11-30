@@ -1,5 +1,6 @@
 using System.Text;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Prompts;
 using CodeAssistant.Lib.Rendering;
 using CodeAssistant.Lib.Tools;
 using LLMLib;
@@ -20,17 +21,20 @@ namespace CodeAssistant.Lib.Planning
 
         private readonly ILLMService _llm;
         private readonly PlannerOptions _options;
+        private readonly PromptLibrary _promptLibrary;
 
-        public FeaturePlanner(ILLMService llm, PlannerOptions options)
+        public FeaturePlanner(ILLMService llm, PlannerOptions options, PromptLibrary promptLibrary)
         {
             _llm = llm;
             _options = options;
+            _promptLibrary = promptLibrary;
         }
 
         public async Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(request.Description);
 
+            PlannerPrompts plannerPrompts = new(_promptLibrary);
             RepositorySandbox sandbox = new(request.RepositoryRoot ?? _options.RepositoryRoot, _options.ExcludedDirectories);
             bool multiRepository = request.MultiRepository && sandbox.Root is not null;
             MessageBuffer buffer = new(interaction);
@@ -47,18 +51,18 @@ namespace CodeAssistant.Lib.Planning
 
             await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
             {
-                SystemMessage = PlannerPrompts.SystemMessage(sandbox.Root is not null, multiRepository),
+                SystemMessage = plannerPrompts.SystemMessage(),
                 Model = request.Model ?? _options.Model,
                 ReasoningEffort = request.ReasoningEffort ?? _options.ReasoningEffort,
                 Tools = tools,
             }, cancellationToken);
 
-            await RunPhaseAsync(session, PlanningPhase.Discovery, PlannerPrompts.Discovery(request.Description), interactionTools, interaction, buffer, cancellationToken);
-            await RunPhaseAsync(session, PlanningPhase.Alignment, PlannerPrompts.Alignment, interactionTools, interaction, buffer, cancellationToken);
+            await RunPhaseAsync(session, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, buffer, cancellationToken);
+            await RunPhaseAsync(session, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, buffer, cancellationToken);
 
             interaction.OnPhaseChanged(PlanningPhase.Design);
             interactionTools.Phase = PlanningPhase.Design;
-            List<FeaturePlan> plans = [.. await AwaitCompletionAsync(session, PlannerPrompts.Design(multiRepository), interactionTools.TakeSubmittedPlans, PlannerPrompts.SubmitReminder, interaction, buffer, cancellationToken)];
+            List<FeaturePlan> plans = [.. await AwaitCompletionAsync(session, plannerPrompts.Design(), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), interaction, buffer, cancellationToken)];
 
             interaction.OnPhaseChanged(PlanningPhase.Refinement);
             interactionTools.Phase = PlanningPhase.Refinement;
@@ -72,7 +76,7 @@ namespace CodeAssistant.Lib.Planning
                     break;
                 }
 
-                IReadOnlyList<FeaturePlan> revised = await AwaitCompletionAsync(session, PlannerPrompts.Revision(GetFeedback(review), multiRepository), interactionTools.TakeSubmittedPlans, PlannerPrompts.SubmitReminder, interaction, buffer, cancellationToken);
+                IReadOnlyList<FeaturePlan> revised = await AwaitCompletionAsync(session, plannerPrompts.Revision(GetFeedback(review)), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), interaction, buffer, cancellationToken);
                 foreach (FeaturePlan plan in revised)
                 {
                     int index = plans.FindIndex(p => string.Equals(p.RepositoryRoot, plan.RepositoryRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
@@ -147,11 +151,11 @@ namespace CodeAssistant.Lib.Planning
         }
 
         /// <summary>Runs a reviewed phase: the agent works until it declares the phase complete, then the user approves or sends it back with feedback.</summary>
-        private async Task RunPhaseAsync(ILLMSession session, PlanningPhase phase, string prompt, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, MessageBuffer buffer, CancellationToken cancellationToken)
+        private async Task RunPhaseAsync(ILLMSession session, PlanningPhase phase, string prompt, PlannerPrompts plannerPrompts, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, MessageBuffer buffer, CancellationToken cancellationToken)
         {
             interaction.OnPhaseChanged(phase);
             interactionTools.Phase = phase;
-            string reminder = PlannerPrompts.CompletionReminder(phase);
+            string reminder = plannerPrompts.CompletionReminder(phase);
             while (true)
             {
                 string summary = await AwaitCompletionAsync(session, prompt, interactionTools.TakePhaseSummary, reminder, interaction, buffer, cancellationToken);
@@ -161,7 +165,7 @@ namespace CodeAssistant.Lib.Planning
                     return;
                 }
 
-                prompt = PlannerPrompts.PhaseFeedback(phase, GetFeedback(review));
+                prompt = plannerPrompts.PhaseFeedback(phase, GetFeedback(review));
             }
         }
 
