@@ -38,6 +38,35 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public async Task Start_SendsReasoningAndToolStartedInOrderBeforeCompletion()
+        {
+            RecordingClient client = new();
+            PlanningRun run = PlanningRun.Start(new ActivityFeaturePlanner(), new FeatureRequest(), client, NullLogger.Instance);
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            try
+            {
+                await WaitForEventAsync(client, "PlanCompleted", timeout.Token);
+            }
+            finally
+            {
+                await run.DisposeAsync();
+            }
+
+            Assert.Collection(client.Events,
+                reasoning =>
+                {
+                    Assert.Equal("PlanReasoning", reasoning.Method);
+                    Assert.Equal(new object?[] { "x" }, reasoning.Args);
+                },
+                started =>
+                {
+                    Assert.Equal("PlanToolStarted", started.Method);
+                    Assert.Equal(new object?[] { "submit_plan" }, started.Args);
+                },
+                completed => Assert.Equal("PlanCompleted", completed.Method));
+        }
+
+        [Fact]
         public async Task ReviewPlanAsync_SendsMarkdownAndPlans()
         {
             RecordingClient client = new();
@@ -85,6 +114,16 @@ namespace CodeAssistant.WebApp.Tests
                 PlanReview review = await interaction.ReviewPlanAsync(Plans, "md", cancellationToken);
                 Assert.True(review.Approved);
                 return new FeaturePlanResult([], "s");
+            }
+        }
+
+        private sealed class ActivityFeaturePlanner : IFeaturePlanner
+        {
+            public Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
+            {
+                interaction.OnReasoning("x");
+                interaction.OnToolStarted("submit_plan");
+                return Task.FromResult(new FeaturePlanResult([], "s"));
             }
         }
 

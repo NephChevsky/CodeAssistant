@@ -50,13 +50,9 @@ namespace CodeAssistant.WebApp.Services
             Send("PlanTool", toolName, summary);
         }
 
-        public void OnReasoning(string text)
-        {
-        }
+        public void OnReasoning(string text) => Send("PlanReasoning", text);
 
-        public void OnToolStarted(string toolName)
-        {
-        }
+        public void OnToolStarted(string toolName) => Send("PlanToolStarted", toolName);
 
         public async Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken)
         {

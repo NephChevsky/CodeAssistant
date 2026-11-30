@@ -107,7 +107,7 @@
           "title": "PlanningRun: PlanReasoning and PlanToolStarted hub events",
           "description": "In CodeAssistant.WebApp/Services/PlanningRun.cs implement \u0060OnReasoning(string text) =\u003E Send(\u0022PlanReasoning\u0022, text)\u0060 and \u0060OnToolStarted(string toolName) =\u003E Send(\u0022PlanToolStarted\u0022, toolName)\u0060. They go through the existing ordered event channel. Update the AssistantHub class XML doc (Hubs/AssistantHub.cs, around lines 13-14) to list PlanReasoning(text) and PlanToolStarted(toolName). Add AT-03.1 to PlanningRunTests: a fake planner calls OnReasoning and OnToolStarted, and RecordingClient shows the events in order before PlanCompleted.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Services/PlanningRun.cs",
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
@@ -129,7 +129,7 @@
           "title": "Chat: reasoning and toolStarted chunks",
           "description": "In CodeAssistant.WebApp/Models/HubModels.cs add \u0060Reasoning\u0060 and \u0060ToolStarted\u0060 to \u0060ChatChunkKind\u0060 (append them after Usage) and update the \u0060ChatChunk\u0060 doc. In ChatConversation.ProduceAsync map \u0060LLMReasoningChunk r\u0060 to \u0060new ChatChunk(ChatChunkKind.Reasoning, r.Text)\u0060 and \u0060LLMToolCallStarted t\u0060 to \u0060new ChatChunk(ChatChunkKind.ToolStarted, string.Empty, t.ToolName)\u0060. In ClientApp/src/types.ts extend \u0060ChatChunk.kind\u0060 to \u0060\u0027text\u0027 | \u0027tool\u0027 | \u0027usage\u0027 | \u0027reasoning\u0027 | \u0027toolStarted\u0027\u0060; check that the enum serialization is camelCase like the existing kinds. Add AT-04.1 to ChatConversationTests using the existing FakeLLMSession.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/Models/HubModels.cs",
             "CodeAssistant.WebApp/Services/ChatConversation.cs",
@@ -152,7 +152,7 @@
           "title": "ImplementationRun: reasoning and toolStarted run events",
           "description": "In CodeAssistant.WebApp/Services/ImplementationRun.cs implement \u0060OnAgentReasoning(string agentId, string text) =\u003E Append(\u0022reasoning\u0022, new { agentId, text = Truncate(text) })\u0060 and \u0060OnAgentToolStarted(string agentId, string toolName) =\u003E Append(\u0022toolStarted\u0022, new { agentId, toolName })\u0060. Add \u0022reasoning\u0022 and \u0022toolStarted\u0022 to the droppable set in \u0060AppendLocked\u0060: \u0060type is \u0022message\u0022 or \u0022tool\u0022 or \u0022usage\u0022 or \u0022reasoning\u0022 or \u0022toolStarted\u0022\u0060. In ClientApp/src/types.ts add the RunEvent union members \u0060{ seq; type: \u0027reasoning\u0027; data: { agentId: string; text: string } }\u0060 and \u0060{ seq; type: \u0027toolStarted\u0027; data: { agentId: string; toolName: string } }\u0060. Add AT-05.1 and AT-05.2 to ImplementationRunTests, using its existing fake runner pattern and small \u0060ImplementationOptions\u0060 budgets.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/Services/ImplementationRun.cs",
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.1504527,
+        "total": 1.6122732,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -634,7 +634,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1957540
+            "cost": 0.2313782
           },
           {
             "agentId": "impl-1",
@@ -735,6 +735,56 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0357177
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0725765
+          },
+          {
+            "agentId": "impl-12",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1259771
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1691921
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0283219
+          },
+          {
+            "agentId": "review-15",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0301287
           }
         ]
       }

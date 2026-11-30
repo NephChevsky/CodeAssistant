@@ -11,6 +11,7 @@ namespace CodeAssistant.WebApp.Hubs
     /// <summary>
     /// Chat: <see cref="StartChat"/> then <see cref="SendMessage"/> (streamed text, tool, and usage chunks).
     /// Planning: <see cref="StartPlan"/>, then answer the PlanQuestion events and the PhaseReview(phase, markdown) / PlanReview(markdown, plans) events (with <see cref="ReviewPlan"/>)
+    /// PlanReasoning(text) events stream the model's reasoning and PlanToolStarted(toolName) events report a tool that is starting.
     /// PlanUsage events report current turn and session costs until PlanCompleted, PlanFailed or PlanCancelled.
     /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
     /// Implementation: <see cref="StartImplementation"/> starts a connection-independent run; <see cref="AttachRun"/> joins its live event group and replays its snapshot.
