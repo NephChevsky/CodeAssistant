@@ -62,6 +62,89 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal("all done", finished.GetProperty("message").GetString());
         }
 
+        [Fact]
+        public async Task SaturatedLog_DropsOldestVerboseEvents_TruncatesText_AndPreservesSequence()
+        {
+            RecordingHub hub = new();
+            ImplementationOptions options = new() { MaxRunEvents = 3, MaxEventTextChars = 5 };
+            await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            run.OnStateChanged(RunState.Running);
+            run.OnAgentFinished("agent", "abcdefghij");
+            for (int i = 0; i < 10; i++) run.OnAgentMessage("agent", "abcdefghij");
+            run.OnAgentMessage("agent", "abcd\U0001F600z");
+            run.OnToolInvoked("agent", "tool", "abcdefghij");
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.Contains(snapshot.Events, e => e.Type == "state");
+            Assert.Contains(snapshot.Events, e => e.Type == "agentFinished");
+            Assert.Equal(3, snapshot.Events.Count);
+            Assert.True(snapshot.Events.Zip(snapshot.Events.Skip(1), (a, b) => a.Seq < b.Seq).All(x => x));
+            Assert.Equal(14, snapshot.Events[^1].Seq);
+            Assert.Equal("abcde… (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events[^1].Data).GetProperty("summary").GetString());
+            Assert.Equal("abcde… (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events.Single(e => e.Type == "agentFinished").Data).GetProperty("summary").GetString());
+        }
+
+        [Fact]
+        public async Task Truncation_DoesNotSplitSurrogatePairs()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxEventTextChars = 5 });
+            run.OnAgentMessage("agent", "abcd\U0001F600z");
+            JsonElement data = JsonSerializer.SerializeToElement(run.Snapshot().Events.Single().Data);
+            Assert.Equal("abcd\u2026 (truncated 3 characters)", data.GetProperty("markdown").GetString());
+        }
+
+        [Fact]
+        public async Task CriticalEventsRemainWhenTheyAloneExceedLimit()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 1 });
+            run.OnStateChanged(RunState.Running);
+            run.OnAgentFinished("a", "done");
+            run.OnAgentMessage("a", "discarded");
+            Assert.Equal(new[] { "state", "agentFinished" }, run.Snapshot().Events.Select(e => e.Type));
+        }
+
+        [Fact]
+        public async Task FinalReview_ClipsDisplayText_AndPreservesWireEnumShape()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxEventTextChars = 5 });
+            FeaturePlan plan = new() { Title = "abcdefghij", Phases = [new PlanPhase { Tasks = [new PlanTask { Id = "T1", Status = PlanTaskStatus.Done }] }] };
+            using CancellationTokenSource cancellation = new();
+            Task<PlanReview> review = run.ReviewRunAsync(new RunReview("abcdefghij", "abcdefghij", plan, "branch", "path"), cancellation.Token);
+            JsonElement data = JsonSerializer.SerializeToElement(run.Snapshot().Events.Single().Data);
+            Assert.Equal("abcde… (truncated 5 characters)", data.GetProperty("summary").GetString());
+            Assert.Equal("abcde… (truncated 5 characters)", data.GetProperty("plan").GetProperty("title").GetString());
+            Assert.Equal("done", data.GetProperty("plan").GetProperty("phases")[0].GetProperty("tasks")[0].GetProperty("status").GetString());
+            Assert.Equal("abcdefghij", plan.Title);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+        }
+
+        [Fact]
+        public async Task SlowClient_DoesNotBlockCallbacks_AndReplayRetainsDroppedLiveEvents()
+        {
+            RecordingHub hub = new(blockSends: true);
+            ImplementationOptions options = new() { MaxRunEvents = 2 };
+            await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            try
+            {
+                run.OnAgentMessage("agent", "first");
+                await hub.Client.SendStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await Task.Run(() => { for (int i = 0; i < 1000; i++) run.OnAgentMessage("agent", $"message {i}"); }).WaitAsync(TimeSpan.FromSeconds(5));
+                using CancellationTokenSource questionCancellation = new();
+                Task<string> answer = run.AskUserAsync(new PlannerQuestion("Question?", ["yes"], false), questionCancellation.Token);
+                RunSnapshot replay = run.Snapshot();
+                Assert.Equal(2, replay.Events.Count);
+                Assert.Contains(replay.Events, e => e.Type == "question");
+                Assert.Single(hub.Client.Sent);
+                questionCancellation.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answer);
+                hub.Client.ReleaseSends();
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+                while (hub.Client.Sent.Count < 3) await Task.Delay(10, timeout.Token);
+                Assert.Equal(new long[] { 1, 2, 3 }, hub.Client.Sent.Select(item => ((RunEvent)item.Args[1]!).Seq));
+            }
+            finally { hub.Client.ReleaseSends(); }
+        }
+
         private sealed class InteractionRunner : IImplementationRunner
         {
             public string? Answer { get; private set; }
@@ -82,7 +165,8 @@ namespace CodeAssistant.WebApp.Tests
 
     internal sealed class RecordingHub : IHubContext<AssistantHub>, IHubClients
     {
-        public RecordingClient Client { get; } = new();
+        public RecordingHub(bool blockSends = false) => Client = new RecordingClient(blockSends);
+        public RecordingClient Client { get; }
         public string? GroupName { get; private set; }
         public IHubClients Clients => this;
         public IGroupManager Groups => throw new NotSupportedException();
@@ -101,13 +185,19 @@ namespace CodeAssistant.WebApp.Tests
     internal sealed class RecordingClient : ISingleClientProxy
     {
         private readonly Channel<RunEvent> _received = Channel.CreateUnbounded<RunEvent>();
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly bool _blockSends;
+        public TaskCompletionSource SendStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public RecordingClient(bool blockSends = false) => _blockSends = blockSends;
+        public void ReleaseSends() => _release.TrySetResult();
         public ConcurrentQueue<(string Method, object?[] Args)> Sent { get; } = new();
 
         public Task SendCoreAsync(string method, object?[] args, CancellationToken cancellationToken = default)
         {
             Sent.Enqueue((method, args));
             _received.Writer.TryWrite((RunEvent)args[1]!);
-            return Task.CompletedTask;
+            SendStarted.TrySetResult();
+            return _blockSends ? _release.Task : Task.CompletedTask;
         }
 
         public Task<T> InvokeCoreAsync<T>(string method, object?[] args, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using System.Threading.Channels;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
@@ -14,8 +16,13 @@ namespace CodeAssistant.WebApp.Services
         private readonly object _gate = new();
         private readonly IClientProxy _client;
         private readonly ILogger _logger;
-        private readonly Channel<RunEvent> _events = Channel.CreateUnbounded<RunEvent>(new UnboundedChannelOptions { SingleReader = true });
-        private readonly List<RunEvent> _log = [];
+        private readonly Channel<RunEvent> _events;
+        private readonly LinkedList<RunEvent> _log = [];
+        private readonly Queue<LinkedListNode<RunEvent>> _droppable = [];
+        private readonly int _maxRunEvents;
+        private readonly int _maxEventTextChars;
+        private readonly Action<ImplementationRun>? _onFinished;
+        private long _sequence;
         private readonly Dictionary<string, PlanTaskStatus> _tasks;
         private readonly Dictionary<string, TaskCompletionSource<string>> _questions = [];
         private readonly CancellationTokenSource _cancellation = new();
@@ -25,12 +32,18 @@ namespace CodeAssistant.WebApp.Services
         private Task? _disposeTask;
         private bool _started;
         private bool _finished;
+        private DateTimeOffset? _finishedAt;
         private bool _disposed;
         private string _state = "preparing";
         private decimal _cost;
 
-        public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks)
+        public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks, ImplementationOptions? options = null, Action<ImplementationRun>? onFinished = null)
         {
+            options ??= new ImplementationOptions();
+            _maxRunEvents = Math.Max(1, options.MaxRunEvents);
+            _maxEventTextChars = Math.Max(0, options.MaxEventTextChars);
+            _onFinished = onFinished;
+            _events = Channel.CreateBounded<RunEvent>(new BoundedChannelOptions(_maxRunEvents) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
             _client = hub.Clients.Group($"run:{RunId}");
             _logger = logger;
             PlanId = planId;
@@ -48,6 +61,7 @@ namespace CodeAssistant.WebApp.Services
         public string PlanFileName { get; }
         public string Title { get; }
         public DateTimeOffset StartedAt { get; }
+        public DateTimeOffset? FinishedAt { get { lock (_gate) return _finishedAt; } }
 
         public void Start(IImplementationRunner runner, ImplementationRequest request)
         {
@@ -60,14 +74,18 @@ namespace CodeAssistant.WebApp.Services
             }
         }
 
+        /// <summary>Returns current summary without copying replay events.</summary>
+        public RunSummary Summary()
+        {
+            lock (_gate) return SummaryLocked();
+        }
+
+        private RunSummary SummaryLocked() => new(RunId, PlanId, Repository, PlanFileName, Title, _state, StartedAt, _cost,
+            _tasks.Count, _tasks.Values.Count(status => status == PlanTaskStatus.Done), !_finished, false);
+
         public RunSnapshot Snapshot()
         {
-            lock (_gate)
-            {
-                RunSummary summary = new(RunId, PlanId, Repository, PlanFileName, Title, _state, StartedAt, _cost,
-                    _tasks.Count, _tasks.Values.Count(status => status == PlanTaskStatus.Done), !_finished, false);
-                return new RunSnapshot(summary, _log.ToArray());
-            }
+            lock (_gate) return new RunSnapshot(SummaryLocked(), _log.ToArray());
         }
 
         public void OnStateChanged(RunState state)
@@ -81,9 +99,9 @@ namespace CodeAssistant.WebApp.Services
         }
 
         public void OnAgentStarted(AgentInfo agent) => Append("agentStarted", agent);
-        public void OnAgentFinished(string agentId, string summary) => Append("agentFinished", new { agentId, summary });
-        public void OnAgentMessage(string agentId, string markdown) => Append("message", new { agentId, markdown });
-        public void OnToolInvoked(string agentId, string toolName, string summary) => Append("tool", new { agentId, toolName, summary });
+        public void OnAgentFinished(string agentId, string summary) => Append("agentFinished", new { agentId, summary = Truncate(summary) });
+        public void OnAgentMessage(string agentId, string markdown) => Append("message", new { agentId, markdown = Truncate(markdown) });
+        public void OnToolInvoked(string agentId, string toolName, string summary) => Append("tool", new { agentId, toolName, summary = Truncate(summary) });
 
         public void OnUsage(decimal runCost)
         {
@@ -114,7 +132,7 @@ namespace CodeAssistant.WebApp.Services
             {
                 ThrowIfUnavailable();
                 _questions.Add(id, pending);
-                AppendLocked("question", new PendingQuestion(id, question.Question, question.Choices, question.AllowFreeform));
+                AppendLocked("question", new PendingQuestion(id, Truncate(question.Question), question.Choices.Select(Truncate).ToArray(), question.AllowFreeform));
             }
             try
             {
@@ -136,7 +154,11 @@ namespace CodeAssistant.WebApp.Services
                 if (_review is not null) throw new InvalidOperationException("A review is already pending.");
                 _review = pending;
                 string markdown = $"{review.Summary}\n\nBranch: `{review.Branch}`\n\nWorktree: `{review.WorktreePath}`";
-                AppendLocked("finalReview", new { review.Summary, review.DiffStat, review.Plan, review.Branch, review.WorktreePath, markdown });
+                JsonSerializerOptions jsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
+                jsonOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+                JsonNode? plan = JsonSerializer.SerializeToNode(review.Plan, jsonOptions);
+                TruncatePlanText(plan);
+                AppendLocked("finalReview", new { summary = Truncate(review.Summary), diffStat = Truncate(review.DiffStat), plan, review.Branch, review.WorktreePath, markdown = Truncate(markdown) });
             }
             try
             {
@@ -157,7 +179,7 @@ namespace CodeAssistant.WebApp.Services
             {
                 if (!_questions.Remove(questionId, out TaskCompletionSource<string>? pending) || pending.Task.IsCompleted)
                     throw new HubException("This question is no longer pending.");
-                AppendLocked("questionAnswered", new { id = questionId, answer });
+                AppendLocked("questionAnswered", new { id = questionId, answer = Truncate(answer) });
                 pending.TrySetResult(answer);
             }
         }
@@ -169,7 +191,7 @@ namespace CodeAssistant.WebApp.Services
             {
                 if (_review is not { } pending || pending.Task.IsCompleted) throw new HubException("Nothing is waiting for review.");
                 _review = null;
-                AppendLocked("reviewed", new { approved, feedback });
+                AppendLocked("reviewed", new { approved, feedback = feedback is null ? null : Truncate(feedback) });
                 pending.TrySetResult(new PlanReview(approved, feedback));
             }
         }
@@ -224,10 +246,12 @@ namespace CodeAssistant.WebApp.Services
             {
                 _state = outcome;
                 _finished = true;
+                _finishedAt = DateTimeOffset.UtcNow;
                 CancelPendingLocked();
-                AppendLocked("finished", new { outcome, message });
+                AppendLocked("finished", new { outcome, message = Truncate(message) });
                 _events.Writer.TryComplete();
             }
+            _onFinished?.Invoke(this);
         }
 
         private void CancelPendingLocked()
@@ -254,8 +278,12 @@ namespace CodeAssistant.WebApp.Services
         // The lock couples sequence assignment, snapshot state, and channel insertion.
         private void AppendLocked(string type, object? data)
         {
-            RunEvent item = new(_log.Count + 1L, type, data);
-            _log.Add(item);
+            RunEvent item = new(++_sequence, type, data);
+            LinkedListNode<RunEvent> node = _log.AddLast(item);
+            if (type is "message" or "tool" or "usage") _droppable.Enqueue(node);
+            while (_log.Count > _maxRunEvents && _droppable.TryDequeue(out LinkedListNode<RunEvent>? oldest))
+                _log.Remove(oldest);
+            // Never wait on a slow client; replay retains events that did not fit in the send queue.
             _events.Writer.TryWrite(item);
         }
 
@@ -265,11 +293,43 @@ namespace CodeAssistant.WebApp.Services
             {
                 try
                 {
-                    await _client.SendCoreAsync("RunEvent", [RunId, item]);
+                    await _client.SendCoreAsync("RunEvent", [RunId, item], _cancellation.Token).WaitAsync(_cancellation.Token);
                 }
+                catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Could not send RunEvent to the client.");
+                }
+            }
+        }
+
+        private string Truncate(string text)
+        {
+            if (text.Length <= _maxEventTextChars) return text;
+            int length = _maxEventTextChars;
+            if (length > 0 && char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length])) length--;
+            return $"{text[..length]}\u2026 (truncated {text.Length - length} characters)";
+        }
+
+        // Clone the review plan before limiting display text: the runner retains its original plan.
+        private void TruncatePlanText(JsonNode? node, bool textArray = false)
+        {
+            if (node is JsonObject obj)
+            {
+                foreach (string key in obj.Select(pair => pair.Key).ToArray())
+                {
+                    bool text = key is "title" or "summary" or "description" or "goal" or "name" or "purpose" or "howToRun" or "expectedResult";
+                    bool array = key is "findings" or "decisions" or "outOfScope" or "furtherConsiderations";
+                    if (text && obj[key] is JsonValue value && value.TryGetValue(out string? str) && str is not null) obj[key] = Truncate(str);
+                    else TruncatePlanText(obj[key], array);
+                }
+            }
+            else if (node is JsonArray items)
+            {
+                for (int i = 0; i < items.Count; i++)
+                {
+                    if (textArray && items[i] is JsonValue value && value.TryGetValue(out string? str) && str is not null) items[i] = Truncate(str);
+                    else TruncatePlanText(items[i]);
                 }
             }
         }

@@ -13,6 +13,7 @@ namespace CodeAssistant.WebApp.Tests
         private readonly string _root = Path.Combine(Path.GetTempPath(), "ImplementationRegistryTests-" + Guid.NewGuid().ToString("N"));
         private readonly BlockingRunner _runner = new();
         private readonly ImplementationRegistry _registry;
+        private readonly ImplementationOptions _options;
         private readonly RepositoryInfo _repository;
 
         public ImplementationRegistryTests()
@@ -22,8 +23,8 @@ namespace CodeAssistant.WebApp.Tests
             Directory.CreateDirectory(plans);
             File.WriteAllText(Path.Combine(plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Original", 1, 0)));
             _repository = new RepositoryInfo("repo", repository);
-            _registry = new ImplementationRegistry(new RecordingHub(), _runner,
-                new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") }, NullLoggerFactory.Instance);
+            _options = new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") };
+            _registry = new ImplementationRegistry(new RecordingHub(), _runner, _options, NullLoggerFactory.Instance);
         }
 
         [Fact]
@@ -70,6 +71,48 @@ namespace CodeAssistant.WebApp.Tests
             Assert.True(run.Snapshot().Summary.Active);
             Assert.True(Assert.Single(_registry.List()).Active);
             Assert.False(_runner.Cancelled);
+        }
+
+        [Fact]
+        public async Task ActiveRunLimit_RejectsAdditionalDistinctPlan()
+        {
+            _options.MaxActiveRuns = 1;
+            File.WriteAllText(Path.Combine(_repository.Path, "Plans", "other.plan.json"), FeaturePlanJson.Serialize(Plan("Other", 0, 0)));
+            _registry.Start(_repository, PlanId + ".plan.md");
+            await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => _registry.Start(_repository, "other.plan.md"));
+            Assert.Equal("Too many active runs (max 1)", error.Message);
+        }
+
+        [Fact]
+        public async Task FinishedRunRetention_EvictsOldestOnCompletion()
+        {
+            _options.MaxFinishedRuns = 1;
+            ImplementationRun first = _registry.Start(_repository, PlanId + ".plan.md");
+            await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await _registry.CancelAsync(first.RunId).WaitAsync(TimeSpan.FromSeconds(10));
+            ImplementationRun second = _registry.Start(_repository, PlanId + ".plan.md");
+            await _registry.CancelAsync(second.RunId).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Null(_registry.Get(first.RunId));
+            Assert.Same(second, _registry.Get(second.RunId));
+            Assert.Single(_registry.List());
+        }
+
+        [Fact]
+        public async Task List_DoesNotAllocateEventHistoryCopies()
+        {
+            ImplementationRun run = _registry.Start(_repository, PlanId + ".plan.md");
+            await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            for (int i = 0; i < 5000; i++) run.OnAgentMessage("agent", "message");
+            _registry.List();
+            run.Snapshot();
+            long before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++) _registry.List();
+            long listing = GC.GetAllocatedBytesForCurrentThread() - before;
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (int i = 0; i < 20; i++) run.Snapshot();
+            long snapshots = GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.True(listing < snapshots / 3, $"Listing allocated {listing} bytes vs snapshots {snapshots} bytes.");
         }
 
         public async ValueTask DisposeAsync()

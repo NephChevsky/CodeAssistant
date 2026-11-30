@@ -38,6 +38,20 @@ namespace CodeAssistant.Lib.Implementation
 
         public int MaxCompletionReminders { get; set; } = 2;
 
+        /// <summary>Maximum simultaneously active server-owned runs. Defaults to 4.</summary>
+        public int MaxActiveRuns { get; set; } = 4;
+
+        /// <summary>Maximum retained finished runs. Defaults to 20.</summary>
+        public int MaxFinishedRuns { get; set; } = 20;
+
+        /// <summary>Replay event limit and live send queue capacity. Defaults to 10,000.
+        /// Critical lifecycle and interaction events are never evicted, so replay can exceed this limit.
+        /// When the send queue is full, live events are dropped without blocking and can be recovered from replay if retained.</summary>
+        public int MaxRunEvents { get; set; } = 10_000;
+
+        /// <summary>Maximum retained free-text prefix per event field. Defaults to 16,000 characters; a truncation marker is appended.</summary>
+        public int MaxEventTextChars { get; set; } = 16_000;
+
         public string BranchPrefix { get; set; } = "codeassistant/";
     }
 }

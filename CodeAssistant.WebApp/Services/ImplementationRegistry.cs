@@ -19,6 +19,7 @@ namespace CodeAssistant.WebApp.Services
         private readonly ImplementationOptions _options;
         private readonly ILoggerFactory _loggerFactory;
         private Task? _disposeTask;
+        private readonly List<Task> _evictedDisposals = [];
 
         public ImplementationRegistry(IHubContext<AssistantHub> hub, IImplementationRunner runner, ImplementationOptions options, ILoggerFactory loggerFactory)
         {
@@ -42,17 +43,21 @@ namespace CodeAssistant.WebApp.Services
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposeTask is not null, this);
+                EvictFinishedLocked();
                 if (_runs.Values.Any(entry => PathComparer.Equals(entry.Run.PlanId, request.PlanId)
                     && PathComparer.Equals(entry.Run.Repository, repo.Name)
                     && PathComparer.Equals(entry.RepositoryPath, repositoryPath)
-                    && entry.Run.Snapshot().Summary.Active))
+                    && entry.Run.Summary().Active))
                     throw new InvalidOperationException("A run is already active for this plan");
+                int maxActive = Math.Max(0, _options.MaxActiveRuns);
+                if (_runs.Values.Count(entry => entry.Run.Summary().Active) >= maxActive)
+                    throw new InvalidOperationException($"Too many active runs (max {maxActive})");
 
                 string worktreeJson = Path.Combine(_options.WorktreesRoot, request.PlanId, repo.Name, "Plans", request.PlanId + ".plan.json");
                 string originalJson = Path.Combine(repo.Path, "Plans", request.PlanId + ".plan.json");
                 FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(File.Exists(worktreeJson) ? worktreeJson : originalJson));
                 List<PlanTask> tasks = plan.Phases.SelectMany(phase => phase.Tasks).ToList();
-                ImplementationRun run = new(_hub, _loggerFactory.CreateLogger<ImplementationRun>(), request.PlanId, repo.Name, planFileName, plan.Title, tasks);
+                ImplementationRun run = new(_hub, _loggerFactory.CreateLogger<ImplementationRun>(), request.PlanId, repo.Name, planFileName, plan.Title, tasks, _options, OnRunFinished);
                 _runs.Add(run.RunId, (run, repositoryPath));
                 run.Start(_runner, request);
                 return run;
@@ -64,7 +69,7 @@ namespace CodeAssistant.WebApp.Services
         {
             lock (_gate)
             {
-                List<RunSummary> summaries = _runs.Values.Select(entry => entry.Run.Snapshot().Summary)
+                List<RunSummary> summaries = _runs.Values.Select(entry => entry.Run.Summary())
                     .OrderByDescending(summary => summary.Active)
                     .ThenByDescending(summary => summary.StartedAt)
                     .ToList();
@@ -95,6 +100,26 @@ namespace CodeAssistant.WebApp.Services
                     }
                 }
                 return summaries;
+            }
+        }
+
+        private void OnRunFinished(ImplementationRun run)
+        {
+            lock (_gate) EvictFinishedLocked();
+        }
+
+        private void EvictFinishedLocked()
+        {
+            foreach (Task task in _evictedDisposals.Where(task => task.IsCompleted))
+                if (task.IsFaulted) _loggerFactory.CreateLogger<ImplementationRegistry>().LogError(task.Exception, "Failed to dispose an evicted run.");
+            _evictedDisposals.RemoveAll(task => task.IsCompleted);
+            var finished = _runs.Values.Where(entry => entry.Run.FinishedAt is not null)
+                .OrderBy(entry => entry.Run.FinishedAt).ThenBy(entry => entry.Run.StartedAt).ToArray();
+            int excess = finished.Length - Math.Max(0, _options.MaxFinishedRuns);
+            foreach (var entry in finished.Take(Math.Max(0, excess)))
+            {
+                _runs.Remove(entry.Run.RunId);
+                _evictedDisposals.Add(entry.Run.DisposeAsync().AsTask());
             }
         }
 
@@ -136,7 +161,7 @@ namespace CodeAssistant.WebApp.Services
         {
             lock (_gate)
             {
-                _disposeTask ??= Task.WhenAll(_runs.Values.Select(entry => entry.Run.DisposeAsync().AsTask()));
+                _disposeTask ??= Task.WhenAll(_evictedDisposals.Concat(_runs.Values.Select(entry => entry.Run.DisposeAsync().AsTask())));
                 return new ValueTask(_disposeTask);
             }
         }
