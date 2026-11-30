@@ -13,9 +13,11 @@ namespace CodeAssistant.WebApp.Models
         Text,
         Tool,
         Usage,
+        Reasoning,
+        ToolStarted,
     }
 
-    /// <summary>A piece of a streamed chat reply: assistant text, a tool call summary (<see cref="ToolName"/> set), or a usage update with empty text and costs in US dollars.</summary>
+    /// <summary>A piece of a streamed chat reply: assistant text, a tool call summary (<see cref="ToolName"/> set), a usage update with empty text and costs in US dollars, model reasoning text, or a tool start (empty text, <see cref="ToolName"/> set).</summary>
     public sealed record ChatChunk(ChatChunkKind Kind, string Text, string? ToolName = null, decimal? ResponseCost = null, decimal? SessionCost = null);
 
     public sealed record PendingQuestion(string Id, string Question, IReadOnlyList<string> Choices, bool AllowFreeform);

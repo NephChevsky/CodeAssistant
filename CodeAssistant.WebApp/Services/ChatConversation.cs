@@ -75,6 +75,12 @@ namespace CodeAssistant.WebApp.Services
                         case LLMTextChunk t:
                             writer.TryWrite(new ChatChunk(ChatChunkKind.Text, t.Text));
                             break;
+                        case LLMReasoningChunk r:
+                            writer.TryWrite(new ChatChunk(ChatChunkKind.Reasoning, r.Text));
+                            break;
+                        case LLMToolCallStarted t:
+                            writer.TryWrite(new ChatChunk(ChatChunkKind.ToolStarted, string.Empty, t.ToolName));
+                            break;
                         case LLMUsageUpdate u:
                             writer.TryWrite(new ChatChunk(ChatChunkKind.Usage, string.Empty, null, u.ResponseCost, u.SessionCost));
                             break;

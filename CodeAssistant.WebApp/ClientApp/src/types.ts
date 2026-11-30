@@ -1,5 +1,5 @@
 export type ChatChunk = {
-  kind: 'text' | 'tool' | 'usage';
+  kind: 'text' | 'tool' | 'usage' | 'reasoning' | 'toolStarted';
   text: string;
   toolName?: string | null;
   responseCost?: number | null;

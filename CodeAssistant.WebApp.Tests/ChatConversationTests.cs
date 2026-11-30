@@ -44,6 +44,28 @@ namespace CodeAssistant.WebApp.Tests
                 chunks);
         }
 
+        [Fact]
+        public async Task SendAsync_MapsReasoningAndToolStarted()
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            await using FakeLLMService service = new([new LLMReasoningChunk("hmm"), new LLMToolCallStarted(ToolName: "read_file", ToolCallId: "call-1"), new LLMTextChunk("hi")]);
+            await using ChatConversation chat = await ChatConversation.CreateAsync(service, new PromptLibrary(_promptDirectory), new ChatSettings(true, null, null), timeout.Token);
+            List<ChatChunk> chunks = [];
+
+            await foreach (ChatChunk chunk in chat.SendAsync("hello", timeout.Token))
+            {
+                chunks.Add(chunk);
+            }
+
+            Assert.Equal(
+                [
+                    new ChatChunk(ChatChunkKind.Reasoning, "hmm"),
+                    new ChatChunk(ChatChunkKind.ToolStarted, string.Empty, "read_file"),
+                    new ChatChunk(ChatChunkKind.Text, "hi"),
+                ],
+                chunks);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -71,14 +93,14 @@ namespace CodeAssistant.WebApp.Tests
             Assert.DoesNotContain("{{", service.SessionOptions.SystemMessage);
         }
 
-        private sealed class FakeLLMService : ILLMService
+        private sealed class FakeLLMService(IReadOnlyList<LLMStreamItem>? items = null) : ILLMService
         {
             public LLMSessionOptions? SessionOptions { get; private set; }
 
             public Task<ILLMSession> CreateSessionAsync(LLMSessionOptions? options = null, CancellationToken cancellationToken = default)
             {
                 SessionOptions = options;
-                return Task.FromResult<ILLMSession>(new FakeLLMSession());
+                return Task.FromResult<ILLMSession>(new FakeLLMSession(items));
             }
 
             public Task<ILLMSession?> OpenSessionAsync(string sessionId, LLMSessionOptions? options = null, CancellationToken cancellationToken = default)
@@ -93,7 +115,7 @@ namespace CodeAssistant.WebApp.Tests
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
 
-        private sealed class FakeLLMSession : ILLMSession
+        private sealed class FakeLLMSession(IReadOnlyList<LLMStreamItem>? items = null) : ILLMSession
         {
             public string SessionId => "test-session";
             public decimal SessionCost => 0.05m;
@@ -102,9 +124,10 @@ namespace CodeAssistant.WebApp.Tests
             {
                 await Task.Yield();
                 cancellationToken.ThrowIfCancellationRequested();
-                yield return new LLMTextChunk("Hi");
-                yield return new LLMUsageUpdate(0.02m, 0.05m);
-                yield return new LLMTextChunk("!");
+                foreach (LLMStreamItem item in items ?? [new LLMTextChunk("Hi"), new LLMUsageUpdate(0.02m, 0.05m), new LLMTextChunk("!")])
+                {
+                    yield return item;
+                }
             }
 
             public Task<IReadOnlyList<ChatMessageInfo>> GetMessagesAsync(CancellationToken cancellationToken = default)
