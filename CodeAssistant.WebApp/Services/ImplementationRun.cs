@@ -17,10 +17,19 @@ namespace CodeAssistant.WebApp.Services
         private readonly IClientProxy _client;
         private readonly ILogger _logger;
         private readonly Channel<RunEvent> _events;
-        private readonly LinkedList<RunEvent> _log = [];
-        private readonly Queue<LinkedListNode<RunEvent>> _droppable = [];
+        private readonly LinkedList<(RunEvent Event, long TextChars)> _log = [];
+        private readonly Queue<LinkedListNode<(RunEvent Event, long TextChars)>> _droppable = [];
+        private static readonly JsonSerializerOptions EventJsonOptions = new()
+        {
+            Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+        };
         private readonly int _maxRunEvents;
         private readonly int _maxEventTextChars;
+        private readonly int _maxRunEventTextChars;
+        private readonly string _budgetMessage;
+        private readonly long _reservedTextChars;
+        private long _logTextChars;
+        private readonly CancellationTokenSource _sendCancellation = new();
         private readonly Action<ImplementationRun>? _onFinished;
         private long _sequence;
         private readonly Dictionary<string, PlanTaskStatus> _tasks;
@@ -32,6 +41,7 @@ namespace CodeAssistant.WebApp.Services
         private Task? _disposeTask;
         private bool _started;
         private bool _finished;
+        private bool _budgetStopped;
         private DateTimeOffset? _finishedAt;
         private bool _disposed;
         private string _state = "preparing";
@@ -40,7 +50,12 @@ namespace CodeAssistant.WebApp.Services
         public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks, ImplementationOptions? options = null, Action<ImplementationRun>? onFinished = null)
         {
             options ??= new ImplementationOptions();
-            _maxRunEvents = Math.Max(1, options.MaxRunEvents);
+            if (options.MaxRunEvents < 2) throw new ArgumentOutOfRangeException(nameof(options.MaxRunEvents), "At least two events are required for failure state and termination.");
+            _maxRunEvents = options.MaxRunEvents;
+            _maxRunEventTextChars = options.MaxRunEventTextChars;
+            _budgetMessage = $"Run stopped: event log limit reached ({_maxRunEvents} events / {_maxRunEventTextChars} chars)";
+            _reservedTextChars = 2L * "failed".Length + _budgetMessage.Length;
+            if (_maxRunEventTextChars < _reservedTextChars) throw new ArgumentOutOfRangeException(nameof(options.MaxRunEventTextChars), "The text budget must fit failure state and termination.");
             _maxEventTextChars = Math.Max(0, options.MaxEventTextChars);
             _onFinished = onFinished;
             _events = Channel.CreateBounded<RunEvent>(new BoundedChannelOptions(_maxRunEvents) { SingleReader = true, FullMode = BoundedChannelFullMode.Wait });
@@ -68,7 +83,7 @@ namespace CodeAssistant.WebApp.Services
             lock (_gate)
             {
                 ObjectDisposedException.ThrowIf(_disposed, this);
-                if (_started) throw new InvalidOperationException("This run has already started.");
+                if (_started || _finished || _budgetStopped) throw new InvalidOperationException("This run has already started or finished.");
                 _started = true;
                 _run = Task.Run(() => RunAsync(runner, request));
             }
@@ -85,14 +100,14 @@ namespace CodeAssistant.WebApp.Services
 
         public RunSnapshot Snapshot()
         {
-            lock (_gate) return new RunSnapshot(SummaryLocked(), _log.ToArray());
+            lock (_gate) return new RunSnapshot(SummaryLocked(), _log.Select(entry => entry.Event).ToArray());
         }
 
         public void OnStateChanged(RunState state)
         {
             lock (_gate)
             {
-                if (_finished || _disposed) return;
+                if (_finished || _disposed || _budgetStopped) return;
                 _state = CamelCase(state);
                 AppendLocked("state", new { state = _state });
             }
@@ -107,7 +122,7 @@ namespace CodeAssistant.WebApp.Services
         {
             lock (_gate)
             {
-                if (_finished || _disposed) return;
+                if (_finished || _disposed || _budgetStopped) return;
                 _cost = runCost;
                 AppendLocked("usage", new { cost = runCost });
             }
@@ -117,9 +132,9 @@ namespace CodeAssistant.WebApp.Services
         {
             lock (_gate)
             {
-                if (_finished || _disposed) return;
-                _tasks[taskId] = status;
-                AppendLocked("taskStatus", new { taskId, status = CamelCase(status) });
+                if (_finished || _disposed || _budgetStopped) return;
+                if (AppendLocked("taskStatus", new { taskId, status = CamelCase(status) }))
+                    _tasks[taskId] = status;
             }
         }
 
@@ -179,8 +194,8 @@ namespace CodeAssistant.WebApp.Services
             {
                 if (!_questions.Remove(questionId, out TaskCompletionSource<string>? pending) || pending.Task.IsCompleted)
                     throw new HubException("This question is no longer pending.");
-                AppendLocked("questionAnswered", new { id = questionId, answer = Truncate(answer) });
-                pending.TrySetResult(answer);
+                if (AppendLocked("questionAnswered", new { id = questionId, answer = Truncate(answer) })) pending.TrySetResult(answer);
+                else pending.TrySetCanceled();
             }
         }
 
@@ -191,8 +206,8 @@ namespace CodeAssistant.WebApp.Services
             {
                 if (_review is not { } pending || pending.Task.IsCompleted) throw new HubException("Nothing is waiting for review.");
                 _review = null;
-                AppendLocked("reviewed", new { approved, feedback = feedback is null ? null : Truncate(feedback) });
-                pending.TrySetResult(new PlanReview(approved, feedback));
+                if (AppendLocked("reviewed", new { approved, feedback = feedback is null ? null : Truncate(feedback) })) pending.TrySetResult(new PlanReview(approved, feedback));
+                else pending.TrySetCanceled();
             }
         }
 
@@ -216,9 +231,11 @@ namespace CodeAssistant.WebApp.Services
         private async Task DisposeCoreAsync()
         {
             await _cancellation.CancelAsync();
+            await _sendCancellation.CancelAsync();
             await _run;
             await _pump;
             _cancellation.Dispose();
+            _sendCancellation.Dispose();
         }
 
         private async Task RunAsync(IImplementationRunner runner, ImplementationRequest request)
@@ -244,11 +261,14 @@ namespace CodeAssistant.WebApp.Services
             }
             lock (_gate)
             {
-                _state = outcome;
+                if (!_budgetStopped)
+                {
+                    _state = outcome;
+                    CancelPendingLocked();
+                    AppendLocked("finished", new { outcome, message = Truncate(message) }, terminal: true);
+                }
                 _finished = true;
                 _finishedAt = DateTimeOffset.UtcNow;
-                CancelPendingLocked();
-                AppendLocked("finished", new { outcome, message = Truncate(message) });
                 _events.Writer.TryComplete();
             }
             _onFinished?.Invoke(this);
@@ -264,28 +284,77 @@ namespace CodeAssistant.WebApp.Services
 
         private void ThrowIfUnavailable()
         {
-            if (_disposed || _finished) throw new OperationCanceledException("The run is no longer active.");
+            if (_disposed || _finished || _budgetStopped) throw new OperationCanceledException("The run is no longer active.");
         }
 
         private void Append(string type, object? data)
         {
             lock (_gate)
             {
-                if (!_finished && !_disposed) AppendLocked(type, data);
+                if (!_finished && !_disposed && !_budgetStopped) AppendLocked(type, data);
             }
         }
 
-        // The lock couples sequence assignment, snapshot state, and channel insertion.
-        private void AppendLocked(string type, object? data)
+        // Reserve room for a failed state and terminal event. Evict verbose events first;
+        // if critical events cannot fit, stop rather than exceed either hard budget.
+        private bool AppendLocked(string type, object? data, bool terminal = false)
         {
+            long textChars = CountText(JsonSerializer.SerializeToElement(data, EventJsonOptions));
             RunEvent item = new(++_sequence, type, data);
-            LinkedListNode<RunEvent> node = _log.AddLast(item);
-            if (type is "message" or "tool" or "usage") _droppable.Enqueue(node);
-            while (_log.Count > _maxRunEvents && _droppable.TryDequeue(out LinkedListNode<RunEvent>? oldest))
+            LinkedListNode<(RunEvent Event, long TextChars)> node = _log.AddLast((item, textChars));
+            _logTextChars += textChars;
+            bool droppable = type is "message" or "tool" or "usage";
+            if (droppable) _droppable.Enqueue(node);
+            int countLimit = terminal ? _maxRunEvents : _maxRunEvents - 2;
+            long textLimit = terminal ? _maxRunEventTextChars : _maxRunEventTextChars - _reservedTextChars;
+            while ((_log.Count > countLimit || _logTextChars > textLimit) && _droppable.TryDequeue(out var oldest))
+            {
+                _logTextChars -= oldest.Value.TextChars;
                 _log.Remove(oldest);
+            }
+            if (_log.Count > countLimit || _logTextChars > textLimit)
+            {
+                _logTextChars -= node.Value.TextChars;
+                _log.Remove(node);
+                StopForBudgetLocked();
+                return false;
+            }
             // Never wait on a slow client; replay retains events that did not fit in the send queue.
             _events.Writer.TryWrite(item);
+            return true;
         }
+
+        private void StopForBudgetLocked()
+        {
+            _budgetStopped = true;
+            _state = "failed";
+            CancelPendingLocked();
+            _ = _cancellation.CancelAsync();
+            AddReservedEventLocked("state", new { state = "failed" }, "failed".Length);
+            AddReservedEventLocked("finished", new { outcome = "failed", message = _budgetMessage }, "failed".Length + _budgetMessage.Length);
+            _events.Writer.TryComplete();
+            if (!_started)
+            {
+                _finished = true;
+                _finishedAt = DateTimeOffset.UtcNow;
+            }
+        }
+
+        private void AddReservedEventLocked(string type, object data, long textChars)
+        {
+            RunEvent item = new(++_sequence, type, data);
+            _log.AddLast((item, textChars));
+            _logTextChars += textChars;
+            _events.Writer.TryWrite(item);
+        }
+
+        private static long CountText(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString()!.Length,
+            JsonValueKind.Array => element.EnumerateArray().Sum(CountText),
+            JsonValueKind.Object => element.EnumerateObject().Sum(property => CountText(property.Value)),
+            _ => 0,
+        };
 
         private async Task PumpAsync()
         {
@@ -293,9 +362,9 @@ namespace CodeAssistant.WebApp.Services
             {
                 try
                 {
-                    await _client.SendCoreAsync("RunEvent", [RunId, item], _cancellation.Token).WaitAsync(_cancellation.Token);
+                    await _client.SendCoreAsync("RunEvent", [RunId, item], _sendCancellation.Token).WaitAsync(_sendCancellation.Token);
                 }
-                catch (OperationCanceledException) when (_cancellation.IsCancellationRequested) { break; }
+                catch (OperationCanceledException) when (_sendCancellation.IsCancellationRequested) { break; }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Could not send RunEvent to the client.");

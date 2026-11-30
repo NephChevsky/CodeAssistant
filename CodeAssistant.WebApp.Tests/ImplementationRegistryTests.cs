@@ -99,6 +99,23 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public async Task CancelAfterBudgetStop_RemainsUsable()
+        {
+            _options.MaxRunEvents = 3;
+            ImplementationRun run = _registry.Start(_repository, PlanId + ".plan.md");
+            await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            run.OnStateChanged(RunState.Running);
+            run.OnAgentFinished("a", "done");
+            await _registry.CancelAsync(run.RunId).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(_runner.Cancelled);
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.Equal("failed", snapshot.Summary.State);
+            Assert.Equal("finished", snapshot.Events[^1].Type);
+            Assert.True(snapshot.Events.Count <= _options.MaxRunEvents);
+            await _registry.CancelAsync(run.RunId).WaitAsync(TimeSpan.FromSeconds(10));
+        }
+
+        [Fact]
         public async Task List_DoesNotAllocateEventHistoryCopies()
         {
             ImplementationRun run = _registry.Start(_repository, PlanId + ".plan.md");

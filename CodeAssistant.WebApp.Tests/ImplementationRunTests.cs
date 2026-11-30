@@ -66,7 +66,7 @@ namespace CodeAssistant.WebApp.Tests
         public async Task SaturatedLog_DropsOldestVerboseEvents_TruncatesText_AndPreservesSequence()
         {
             RecordingHub hub = new();
-            ImplementationOptions options = new() { MaxRunEvents = 3, MaxEventTextChars = 5 };
+            ImplementationOptions options = new() { MaxRunEvents = 5, MaxEventTextChars = 5 };
             await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
             run.OnStateChanged(RunState.Running);
             run.OnAgentFinished("agent", "abcdefghij");
@@ -79,8 +79,8 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal(3, snapshot.Events.Count);
             Assert.True(snapshot.Events.Zip(snapshot.Events.Skip(1), (a, b) => a.Seq < b.Seq).All(x => x));
             Assert.Equal(14, snapshot.Events[^1].Seq);
-            Assert.Equal("abcde… (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events[^1].Data).GetProperty("summary").GetString());
-            Assert.Equal("abcde… (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events.Single(e => e.Type == "agentFinished").Data).GetProperty("summary").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events[^1].Data).GetProperty("summary").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", JsonSerializer.SerializeToElement(snapshot.Events.Single(e => e.Type == "agentFinished").Data).GetProperty("summary").GetString());
         }
 
         [Fact]
@@ -93,13 +93,145 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public async Task CriticalEventsRemainWhenTheyAloneExceedLimit()
+        public async Task CriticalEventSaturation_StopsRunAndCancelsPendingQuestion()
         {
-            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 1 });
+            ImplementationOptions options = new() { MaxRunEvents = 5, MaxRunEventTextChars = 1_000 };
+            SaturationRunner runner = new();
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            run.Start(runner, new ImplementationRequest { RepositoryRoot = "repo", PlanMarkdownPath = "plan.plan.md" });
+            await runner.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForFinished(run);
+            Assert.True(runner.TokenCancelled);
+            Assert.True(runner.QuestionCancelled);
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.False(snapshot.Summary.Active);
+            Assert.Equal("failed", snapshot.Summary.State);
+            Assert.True(snapshot.Events.Count <= options.MaxRunEvents);
+            Assert.True(snapshot.Events.Zip(snapshot.Events.Skip(1), (a, b) => a.Seq < b.Seq).All(increasing => increasing));
+            Assert.Equal("finished", snapshot.Events[^1].Type);
+            JsonElement finished = JsonSerializer.SerializeToElement(snapshot.Events[^1].Data);
+            Assert.Equal("failed", finished.GetProperty("outcome").GetString());
+            Assert.Equal("Run stopped: event log limit reached (5 events / 1000 chars)", finished.GetProperty("message").GetString());
             run.OnStateChanged(RunState.Running);
-            run.OnAgentFinished("a", "done");
-            run.OnAgentMessage("a", "discarded");
-            Assert.Equal(new[] { "state", "agentFinished" }, run.Snapshot().Events.Select(e => e.Type));
+            run.OnAgentFinished("agent", "ignored");
+            Assert.Equal(snapshot.Events, run.Snapshot().Events);
+            await run.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+        }
+
+        [Fact]
+        public async Task CriticalTextSaturation_StopsWithinCharacterBudget()
+        {
+            ImplementationOptions options = new() { MaxRunEvents = 30, MaxRunEventTextChars = 150, MaxEventTextChars = 100 };
+            SaturationRunner runner = new(textMode: true);
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            run.Start(runner, new ImplementationRequest { RepositoryRoot = "repo", PlanMarkdownPath = "plan.plan.md" });
+            await runner.Completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await WaitForFinished(run);
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.True(runner.TokenCancelled);
+            Assert.True(snapshot.Events.Count <= options.MaxRunEvents);
+            Assert.True(snapshot.Events.Sum(e => CountText(JsonSerializer.SerializeToElement(e.Data))) <= options.MaxRunEventTextChars);
+            JsonElement finished = JsonSerializer.SerializeToElement(snapshot.Events[^1].Data);
+            Assert.Equal("failed", finished.GetProperty("outcome").GetString());
+            Assert.Equal("Run stopped: event log limit reached (30 events / 150 chars)", finished.GetProperty("message").GetString());
+        }
+
+        [Fact]
+        public async Task TextBudget_EvictsVerboseEventsBeforeStopping()
+        {
+            ImplementationOptions options = new() { MaxRunEvents = 20, MaxRunEventTextChars = 150 };
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            run.OnAgentMessage("a", new string('x', 55));
+            run.OnAgentMessage("a", new string('y', 55));
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.True(snapshot.Summary.Active);
+            RunEvent item = Assert.Single(snapshot.Events);
+            Assert.Equal(new string('y', 55), JsonSerializer.SerializeToElement(item.Data).GetProperty("markdown").GetString());
+            Assert.True(snapshot.Events.Sum(e => CountText(JsonSerializer.SerializeToElement(e.Data))) <= options.MaxRunEventTextChars);
+        }
+
+        [Fact]
+        public void TooSmallBudgets_AreRejected()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ImplementationRun(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 1 }));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new ImplementationRun(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEventTextChars = 1 }));
+        }
+
+        [Fact]
+        public async Task BudgetStoppedBeforeStart_CannotBeStarted()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 2 });
+            run.OnStateChanged(RunState.Running);
+            Assert.Throws<InvalidOperationException>(() => run.Start(new InteractionRunner(), new ImplementationRequest { RepositoryRoot = "repo", PlanMarkdownPath = "plan.plan.md" }));
+            Assert.Equal("failed", run.Snapshot().Summary.State);
+        }
+
+        [Fact]
+        public async Task BudgetStop_CancelsPendingReview()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 4 });
+            Task<PlanReview> review = run.ReviewRunAsync(new RunReview("ready", "stat", new FeaturePlan(), "branch", "path"), CancellationToken.None);
+            run.OnStateChanged(RunState.Running);
+            run.OnStateChanged(RunState.Running);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+            Assert.Equal("finished", run.Snapshot().Events[^1].Type);
+        }
+
+        [Fact]
+        public async Task AnswerThatExhaustsBudget_CancelsTheQuestionInsteadOfCompletingIt()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxRunEvents = 4 });
+            Task<string> answer = run.AskUserAsync(new PlannerQuestion("Choose?", ["yes"], false), CancellationToken.None);
+            PendingQuestion question = Assert.IsType<PendingQuestion>(run.Snapshot().Events[0].Data);
+            run.OnStateChanged(RunState.Running);
+            run.Answer(question.Id, "yes");
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answer);
+            Assert.Equal("finished", run.Snapshot().Events[^1].Type);
+        }
+
+        private static long CountText(JsonElement element) => element.ValueKind switch
+        {
+            JsonValueKind.String => element.GetString()!.Length,
+            JsonValueKind.Array => element.EnumerateArray().Sum(CountText),
+            JsonValueKind.Object => element.EnumerateObject().Sum(property => CountText(property.Value)),
+            _ => 0,
+        };
+
+        private static async Task WaitForFinished(ImplementationRun run)
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+            while (run.Summary().Active) await Task.Delay(10, timeout.Token);
+        }
+
+        private sealed class SaturationRunner(bool textMode = false) : IImplementationRunner
+        {
+            public TaskCompletionSource Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public bool TokenCancelled { get; private set; }
+            public bool QuestionCancelled { get; private set; }
+
+            public async Task<ImplementationResult> RunAsync(ImplementationRequest request, IImplementationInteraction interaction, CancellationToken cancellationToken)
+            {
+                Task<string>? pending = textMode ? null : interaction.AskUserAsync(new PlannerQuestion("Choose?", ["yes"], false), CancellationToken.None);
+                for (int i = 0; i < 50; i++)
+                {
+                    if (textMode) interaction.OnAgentFinished("a", new string('x', 55));
+                    else switch (i % 4)
+                    {
+                        case 0: interaction.OnAgentStarted(new AgentInfo("a", AgentRole.Implementer, [], "model", "high")); break;
+                        case 1: interaction.OnAgentFinished("a", "done"); break;
+                        case 2: interaction.OnTaskStatusChanged("T1", PlanTaskStatus.Done); break;
+                        default: interaction.OnStateChanged(RunState.Running); break;
+                    }
+                }
+                TokenCancelled = cancellationToken.IsCancellationRequested;
+                if (pending is not null)
+                {
+                    try { await pending.WaitAsync(TimeSpan.FromSeconds(3)); }
+                    catch (OperationCanceledException) { QuestionCancelled = true; }
+                }
+                Completed.TrySetResult();
+                return new ImplementationResult(RunState.Completed, "unexpected", "branch", "path");
+            }
         }
 
         [Fact]
@@ -110,8 +242,8 @@ namespace CodeAssistant.WebApp.Tests
             using CancellationTokenSource cancellation = new();
             Task<PlanReview> review = run.ReviewRunAsync(new RunReview("abcdefghij", "abcdefghij", plan, "branch", "path"), cancellation.Token);
             JsonElement data = JsonSerializer.SerializeToElement(run.Snapshot().Events.Single().Data);
-            Assert.Equal("abcde… (truncated 5 characters)", data.GetProperty("summary").GetString());
-            Assert.Equal("abcde… (truncated 5 characters)", data.GetProperty("plan").GetProperty("title").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", data.GetProperty("summary").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", data.GetProperty("plan").GetProperty("title").GetString());
             Assert.Equal("done", data.GetProperty("plan").GetProperty("phases")[0].GetProperty("tasks")[0].GetProperty("status").GetString());
             Assert.Equal("abcdefghij", plan.Title);
             cancellation.Cancel();
@@ -122,7 +254,7 @@ namespace CodeAssistant.WebApp.Tests
         public async Task SlowClient_DoesNotBlockCallbacks_AndReplayRetainsDroppedLiveEvents()
         {
             RecordingHub hub = new(blockSends: true);
-            ImplementationOptions options = new() { MaxRunEvents = 2 };
+            ImplementationOptions options = new() { MaxRunEvents = 4 };
             await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
             try
             {
@@ -139,8 +271,8 @@ namespace CodeAssistant.WebApp.Tests
                 await Assert.ThrowsAnyAsync<OperationCanceledException>(() => answer);
                 hub.Client.ReleaseSends();
                 using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
-                while (hub.Client.Sent.Count < 3) await Task.Delay(10, timeout.Token);
-                Assert.Equal(new long[] { 1, 2, 3 }, hub.Client.Sent.Select(item => ((RunEvent)item.Args[1]!).Seq));
+                while (hub.Client.Sent.Count < 5) await Task.Delay(10, timeout.Token);
+                Assert.Equal(new long[] { 1, 2, 3, 4, 5 }, hub.Client.Sent.Select(item => ((RunEvent)item.Args[1]!).Seq));
             }
             finally { hub.Client.ReleaseSends(); }
         }
