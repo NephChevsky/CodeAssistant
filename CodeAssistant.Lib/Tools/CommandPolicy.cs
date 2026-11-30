@@ -10,7 +10,9 @@ namespace CodeAssistant.Lib.Tools
         private static readonly HashSet<string> DeniedGitCommands = new(StringComparer.OrdinalIgnoreCase)
         {
             "push", "remote", "fetch", "pull", "commit", "checkout", "switch", "reset", "rebase", "merge",
-            "cherry-pick", "revert", "branch", "tag", "worktree", "stash", "clean"
+            "cherry-pick", "revert", "branch", "tag", "worktree", "stash", "clean", "update-ref", "symbolic-ref",
+            "clone", "init", "submodule", "replace", "notes", "filter-branch", "filter-repo", "am", "send-email",
+            "request-pull", "bundle", "ls-remote"
         };
 
         private static readonly HashSet<string> GitOptionsWithValues = new(StringComparer.OrdinalIgnoreCase)
@@ -58,6 +60,25 @@ namespace CodeAssistant.Lib.Tools
                 int subcommand = i + 1;
                 while (subcommand < tokens.Count && tokens[subcommand] is string option && option.StartsWith('-'))
                 {
+                    if (option.Equals("--config-env", StringComparison.OrdinalIgnoreCase) ||
+                        option.StartsWith("--config-env=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return DenialReason;
+                    }
+
+                    // Git distinguishes -c (configuration) from -C (working directory).
+                    if (option.Equals("-c", StringComparison.Ordinal))
+                    {
+                        if (subcommand + 1 < tokens.Count && IsHooksPathSetting(tokens[subcommand + 1]))
+                        {
+                            return DenialReason;
+                        }
+                    }
+                    else if (option.StartsWith("-c", StringComparison.Ordinal) && IsHooksPathSetting(option[2..].TrimStart('=')))
+                    {
+                        return DenialReason;
+                    }
+
                     subcommand++;
                     if (GitOptionsWithValues.Contains(option) && subcommand < tokens.Count && tokens[subcommand] is not null)
                     {
@@ -75,6 +96,24 @@ namespace CodeAssistant.Lib.Tools
                     return DenialReason;
                 }
 
+                if (gitCommand.Equals("config", StringComparison.OrdinalIgnoreCase) && !IsReadOnlyConfig(tokens, subcommand + 1))
+                {
+                    return DenialReason;
+                }
+
+                if (gitCommand.Equals("archive", StringComparison.OrdinalIgnoreCase))
+                {
+                    for (int j = subcommand + 1; j < tokens.Count && tokens[j] is string argument; j++)
+                    {
+                        string optionName = argument.Split('=', 2)[0];
+                        // Git accepts unambiguous long-option abbreviations.
+                        if (optionName.Length > 2 && "--remote".StartsWith(optionName, StringComparison.OrdinalIgnoreCase))
+                        {
+                            return DenialReason;
+                        }
+                    }
+                }
+
                 if (gitCommand.Equals("restore", StringComparison.OrdinalIgnoreCase))
                 {
                     for (int j = subcommand + 1; j < tokens.Count && tokens[j] is not null; j++)
@@ -88,6 +127,50 @@ namespace CodeAssistant.Lib.Tools
             }
 
             return null;
+        }
+
+        private static bool IsHooksPathSetting(string? setting) =>
+            setting is not null && setting.Split('=', 2)[0].Trim().Equals("core.hooksPath", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsReadOnlyConfig(List<string?> tokens, int start)
+        {
+            string? operation = null;
+            int argumentCount = 0;
+            bool showOrigin = false;
+            for (int i = start; i < tokens.Count && tokens[i] is string argument; i++)
+            {
+                if (argument.Equals("--show-origin", StringComparison.OrdinalIgnoreCase) && !showOrigin)
+                {
+                    showOrigin = true;
+                }
+                else if (argument.Equals("--get", StringComparison.OrdinalIgnoreCase) ||
+                    argument.Equals("--get-all", StringComparison.OrdinalIgnoreCase) ||
+                    argument.Equals("--get-regexp", StringComparison.OrdinalIgnoreCase) ||
+                    argument.Equals("--list", StringComparison.OrdinalIgnoreCase) || argument == "-l")
+                {
+                    if (operation is not null)
+                    {
+                        return false;
+                    }
+                    operation = argument;
+                }
+                else if (argument.StartsWith('-'))
+                {
+                    return false;
+                }
+                else
+                {
+                    argumentCount++;
+                }
+            }
+
+            return operation switch
+            {
+                null => false,
+                _ when operation.Equals("--list", StringComparison.OrdinalIgnoreCase) || operation == "-l" => argumentCount == 0,
+                _ when operation.Equals("--get-regexp", StringComparison.OrdinalIgnoreCase) => argumentCount is 1 or 2,
+                _ => argumentCount == 1
+            };
         }
 
         private static List<string?> Tokenize(string command, int depth = 0)
