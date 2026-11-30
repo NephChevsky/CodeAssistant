@@ -48,7 +48,7 @@ namespace CodeAssistant.Lib.Tools
         /// <summary>A subsequent valid call replaces any review not yet taken.</summary>
         public string SubmitReview(
             [Description("Verdict: approve or reject, case-insensitively.")] string verdict,
-            [Description("Review findings. A reject verdict requires at least one non-empty finding.")] string[] findings,
+            [Description("Review findings. A reject verdict requires at least one non-empty finding.")] string[]? findings,
             [Description("What you checked or ran to verify the task; required for either verdict.")] string verification)
         {
             List<string> errors = [];
@@ -67,7 +67,7 @@ namespace CodeAssistant.Lib.Tools
                 parsedVerdict = default;
             }
 
-            string[] meaningfulFindings = findings.Where(finding => !string.IsNullOrWhiteSpace(finding)).Select(finding => finding.Trim()).ToArray();
+            string[] meaningfulFindings = (findings ?? []).Where(finding => !string.IsNullOrWhiteSpace(finding)).Select(finding => finding.Trim()).ToArray();
             if (parsedVerdict == ReviewVerdict.Reject && meaningfulFindings.Length == 0)
             {
                 errors.Add("a rejected review must include at least one non-empty finding.");
