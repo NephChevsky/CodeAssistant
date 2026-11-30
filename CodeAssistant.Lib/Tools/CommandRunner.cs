@@ -1,0 +1,179 @@
+using System.Diagnostics;
+using System.Text;
+
+namespace CodeAssistant.Lib.Tools
+{
+    internal sealed record CommandResult(int? ExitCode, bool TimedOut, string Output, TimeSpan Duration);
+
+    internal static class CommandRunner
+    {
+        public static async Task<CommandResult> RunAsync(string command, string workingDirectory, TimeSpan timeout, int maxOutputChars, CancellationToken cancellationToken)
+        {
+            ArgumentNullException.ThrowIfNull(command);
+            ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
+            ArgumentOutOfRangeException.ThrowIfNegative(maxOutputChars);
+            if (timeout != Timeout.InfiniteTimeSpan && timeout <= TimeSpan.Zero)
+            {
+                throw new ArgumentOutOfRangeException(nameof(timeout));
+            }
+            cancellationToken.ThrowIfCancellationRequested();
+
+            ProcessStartInfo startInfo = new()
+            {
+                FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
+                WorkingDirectory = workingDirectory,
+                UseShellExecute = false,
+                RedirectStandardInput = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            };
+            if (OperatingSystem.IsWindows())
+            {
+                startInfo.ArgumentList.Add("-NoProfile");
+                startInfo.ArgumentList.Add("-NonInteractive");
+                startInfo.ArgumentList.Add("-Command");
+            }
+            else
+            {
+                startInfo.ArgumentList.Add("-c");
+            }
+            startInfo.ArgumentList.Add(command);
+
+            using CancellationTokenSource timeoutSource = new();
+            timeoutSource.CancelAfter(timeout);
+            using CancellationTokenSource linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            using Process process = new() { StartInfo = startInfo };
+            process.Start();
+            process.StandardInput.Close();
+
+            OutputBuffer output = new(maxOutputChars);
+            Task stdout = CaptureAsync(process.StandardOutput, output, linkedSource.Token);
+            Task stderr = CaptureAsync(process.StandardError, output, linkedSource.Token);
+            Task exited = process.WaitForExitAsync();
+            bool timedOut = false;
+            try
+            {
+                await Task.WhenAll(exited, stdout, stderr).WaitAsync(linkedSource.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (linkedSource.IsCancellationRequested)
+            {
+                try
+                {
+                    process.Kill(entireProcessTree: true);
+                }
+                catch (InvalidOperationException) when (process.HasExited)
+                {
+                    // The process may exit between cancellation and the kill attempt.
+                }
+                await exited.ConfigureAwait(false);
+                try
+                {
+                    await Task.WhenAll(stdout, stderr).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (linkedSource.IsCancellationRequested)
+                {
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                timedOut = true;
+            }
+
+            stopwatch.Stop();
+            return new CommandResult(timedOut ? null : process.ExitCode, timedOut, output.GetOutput(), stopwatch.Elapsed);
+        }
+
+        private static async Task CaptureAsync(StreamReader reader, OutputBuffer output, CancellationToken cancellationToken)
+        {
+            char[] chars = new char[4096];
+            int count;
+            while ((count = await reader.ReadAsync(chars.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+            {
+                output.Append(chars.AsSpan(0, count));
+            }
+        }
+
+        private sealed class OutputBuffer(int limit)
+        {
+            private readonly object _lock = new();
+            private readonly int _headLimit = limit / 2 + limit % 2;
+            private readonly int _tailLimit = limit / 2;
+            private readonly StringBuilder _head = new();
+            private readonly Queue<string> _tail = new();
+            private int _tailLength;
+            private long _totalLength;
+
+            public void Append(ReadOnlySpan<char> chars)
+            {
+                lock (_lock)
+                {
+                    _totalLength += chars.Length;
+                    int headCount = Math.Min(chars.Length, _headLimit - _head.Length);
+                    _head.Append(chars[..headCount]);
+                    chars = chars[headCount..];
+                    if (_tailLimit == 0 || chars.IsEmpty)
+                    {
+                        return;
+                    }
+                    if (chars.Length >= _tailLimit)
+                    {
+                        _tail.Clear();
+                        _tail.Enqueue(chars[^_tailLimit..].ToString());
+                        _tailLength = _tailLimit;
+                        return;
+                    }
+                    _tail.Enqueue(chars.ToString());
+                    _tailLength += chars.Length;
+                    while (_tailLength > _tailLimit)
+                    {
+                        string oldest = _tail.Dequeue();
+                        int excess = _tailLength - _tailLimit;
+                        if (oldest.Length <= excess)
+                        {
+                            _tailLength -= oldest.Length;
+                        }
+                        else
+                        {
+                            // Preserve order when trimming only part of the oldest chunk.
+                            string[] remaining = _tail.ToArray();
+                            _tail.Clear();
+                            _tail.Enqueue(oldest[excess..]);
+                            foreach (string chunk in remaining) _tail.Enqueue(chunk);
+                            _tailLength -= excess;
+                        }
+                    }
+                }
+            }
+
+            public string GetOutput()
+            {
+                lock (_lock)
+                {
+                    string tail = string.Concat(_tail);
+                    if (_totalLength <= limit)
+                    {
+                        return _head.ToString() + tail;
+                    }
+
+                    int retained = limit;
+                    string marker;
+                    do
+                    {
+                        marker = $"... ({_totalLength - retained} characters omitted) ...";
+                        int next = Math.Max(0, limit - marker.Length);
+                        if (next == retained) break;
+                        retained = next;
+                    } while (true);
+
+                    if (marker.Length > limit)
+                    {
+                        return marker[..limit];
+                    }
+                    int headCount = retained / 2 + retained % 2;
+                    int tailCount = retained / 2;
+                    return _head.ToString(0, headCount) + marker + tail[^tailCount..];
+                }
+            }
+        }
+    }
+}
