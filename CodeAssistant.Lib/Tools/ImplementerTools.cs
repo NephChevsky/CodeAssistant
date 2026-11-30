@@ -88,12 +88,12 @@ namespace CodeAssistant.Lib.Tools
                     {
                         errors.Add($"commands[{index}].outcome is required; include the exit code and pass/fail result, or explain why 'none' applies.");
                     }
-                    else if (string.Equals(command, "none", StringComparison.OrdinalIgnoreCase) && string.Equals(outcome, "none", StringComparison.OrdinalIgnoreCase))
+                    else if (string.Equals(outcome, "none", StringComparison.OrdinalIgnoreCase))
                     {
-                        errors.Add($"commands[{index}].outcome must explain why no command was applicable, not just say 'none'.");
+                        errors.Add($"commands[{index}].outcome must include a reason when reporting 'none'; do not use 'none' alone.");
                     }
 
-                    if (command.Length > 0 && outcome.Length > 0 && !(string.Equals(command, "none", StringComparison.OrdinalIgnoreCase) && string.Equals(outcome, "none", StringComparison.OrdinalIgnoreCase)))
+                    if (command.Length > 0 && outcome.Length > 0 && !string.Equals(outcome, "none", StringComparison.OrdinalIgnoreCase))
                     {
                         normalizedCommands.Add(new CommandReport(command, outcome));
                     }
