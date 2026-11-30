@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="CodeAssistant.Lib.Tests" />
+    <InternalsVisibleTo Include="CodeAssistant.WebApp.Tests" />
   </ItemGroup>
 
   <ItemGroup>
