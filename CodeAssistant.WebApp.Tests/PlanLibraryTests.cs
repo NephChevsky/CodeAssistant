@@ -118,6 +118,77 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal(2, document.Plan.Phases.SelectMany(p => p.Tasks).Count());
         }
 
+        [Fact]
+        public void ListPlans_UsesValidWorktreePlanAndGetPlanReturnsWorktreeTasks()
+        {
+            string worktreesRoot = Path.Combine(_devFolder, "worktrees");
+            string worktreePath = Path.Combine(worktreesRoot, "20261125-first", "A");
+            string worktreePlans = Path.Combine(worktreePath, "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, "20261125-first.plan.json"), FeaturePlanJson.Serialize(new FeaturePlan
+            {
+                Title = "Worktree plan",
+                Phases =
+                [
+                    new PlanPhase
+                    {
+                        Name = "Worktree phase",
+                        Tasks =
+                        [
+                            new PlanTask { Id = "T2.1", Title = "Worktree done", Status = PlanTaskStatus.Done },
+                            new PlanTask { Id = "T2.2", Title = "Worktree in progress", Status = PlanTaskStatus.InProgress },
+                        ],
+                    },
+                ],
+            }));
+            PlanLibrary library = new(_devFolder, worktreesRoot);
+
+            PlanSummary summary = Assert.Single(Assert.Single(library.ListPlans()).Plans, p => p.FileName == "20261125-first.plan.md");
+            Assert.True(summary.InWorktree);
+            Assert.Equal("Worktree plan", summary.Title);
+            Assert.Equal(2, summary.TaskCount);
+            Assert.Equal(1, summary.DoneCount);
+
+            PlanDocument document = library.GetPlan("A", "20261125-first.plan.md");
+            Assert.Contains("Body of the first plan.", document.Markdown);
+            Assert.Equal(worktreePath, document.WorktreePath);
+            Assert.Null(document.PlanError);
+            Assert.NotNull(document.Plan);
+            Assert.Equal(new[] { "T2.1", "T2.2" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
+        }
+
+        [Fact]
+        public void InvalidWorktreePlan_FallsBackToOriginalPlan()
+        {
+            string worktreesRoot = Path.Combine(_devFolder, "worktrees");
+            string worktreePlans = Path.Combine(worktreesRoot, "20261125-first", "A", "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, "20261125-first.plan.json"), "{ not json");
+            PlanLibrary library = new(_devFolder, worktreesRoot);
+
+            PlanSummary summary = Assert.Single(Assert.Single(library.ListPlans()).Plans, p => p.FileName == "20261125-first.plan.md");
+            Assert.False(summary.InWorktree);
+            Assert.Equal("First plan", summary.Title);
+            Assert.Equal(2, summary.TaskCount);
+            Assert.Equal(1, summary.DoneCount);
+
+            PlanDocument document = library.GetPlan("A", "20261125-first.plan.md");
+            Assert.Null(document.WorktreePath);
+            Assert.NotNull(document.Plan);
+            Assert.Equal(new[] { "T1.1", "T1.2" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
+        }
+
+        [Fact]
+        public void PlanWithoutWorktree_HasNoWorktreeState()
+        {
+            PlanLibrary library = new(_devFolder, Path.Combine(_devFolder, "worktrees"));
+
+            PlanSummary summary = Assert.Single(Assert.Single(library.ListPlans()).Plans, p => p.FileName == "20261125-first.plan.md");
+            Assert.False(summary.InWorktree);
+            PlanDocument document = library.GetPlan("A", "20261125-first.plan.md");
+            Assert.Null(document.WorktreePath);
+        }
+
         [Theory]
         [InlineData("20261126-second.plan.md", "No task data (missing .plan.json).")]
         [InlineData("20261127-broken.plan.md", "Could not read the .plan.json:")]
