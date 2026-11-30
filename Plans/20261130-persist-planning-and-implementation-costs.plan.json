@@ -97,7 +97,7 @@
           "title": "Per-session run cost tracker",
           "description": "Extend RunCostTracker:\n- The constructor takes \u0060Action\u003Cdecimal\u003E onUsage\u0060 and \u0060DateTimeOffset startedAt\u0060.\n- \u0060Register(AgentInfo agent)\u0060 adds an \u0060AgentSessionCost\u0060 (cost 0) keyed by agent id, so sessions that report no usage are still listed.\n- \u0060Update(id, sessionCost)\u0060 keeps its behaviour (latest cumulative cost, then onUsage with the run total) and also updates the session entry.\n- \u0060SetOutcome(ImplementationRunOutcome)\u0060 sets the outcome and FinishedAt (except for InProgress).\n- \u0060Snapshot()\u0060 returns a deep-copied \u0060ImplementationRunCost\u0060 under the lock, with Total = sum of session costs and sessions in registration order.\n\nIn SubAgentRunner, call \u0060_costs.Register(info)\u0060 together with \u0060_interaction.OnAgentStarted(info)\u0060 for implementers and reviewers, reusing the same AgentInfo instance.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/RunCostTracker.cs",
             "CodeAssistant.Lib/Implementation/SubAgentRunner.cs"

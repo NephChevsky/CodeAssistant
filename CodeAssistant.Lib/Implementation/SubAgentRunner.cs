@@ -35,7 +35,9 @@ namespace CodeAssistant.Lib.Implementation
             PlanTask task = tasks[0];
             string id = $"impl-{Interlocked.Increment(ref _nextAgentId)}";
             string summary = "Implementer did not complete.";
-            _interaction.OnAgentStarted(new AgentInfo(id, AgentRole.Implementer, [task.Id], model.Model, model.ReasoningEffort));
+            AgentInfo info = new(id, AgentRole.Implementer, [task.Id], model.Model, model.ReasoningEffort);
+            _costs.Register(info);
+            _interaction.OnAgentStarted(info);
             try
             {
                 RepositorySandbox sandbox = new(_workspace.WorktreePath, _plannerOptions.ExcludedDirectories);
@@ -69,7 +71,9 @@ namespace CodeAssistant.Lib.Implementation
         {
             string id = $"review-{Interlocked.Increment(ref _nextAgentId)}";
             string summary = "Reviewer did not submit a review.";
-            _interaction.OnAgentStarted(new AgentInfo(id, AgentRole.Reviewer, [task.Id], model.Model, model.ReasoningEffort));
+            AgentInfo info = new(id, AgentRole.Reviewer, [task.Id], model.Model, model.ReasoningEffort);
+            _costs.Register(info);
+            _interaction.OnAgentStarted(info);
             try
             {
                 string diff = await _workspace.DiffAsync(report.FilesChanged, cancellationToken);

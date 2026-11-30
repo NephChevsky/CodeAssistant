@@ -20,7 +20,7 @@ namespace CodeAssistant.Lib.Implementation
 
             ImplementationPrompts prompts = new(promptLibrary);
             FileClaims claims = new();
-            RunCostTracker costs = new(interaction.OnUsage);
+            RunCostTracker costs = new(interaction.OnUsage, DateTimeOffset.Now);
             SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, claims, git, interaction, costs);
             AgentConversation? conversation = null;
             void Invoked(string name, string detail)
@@ -38,7 +38,9 @@ namespace CodeAssistant.Lib.Implementation
             }, cancellationToken);
             conversation = new AgentConversation(session, text => interaction.OnAgentMessage("orchestrator", text), (_, cost) => costs.Update("orchestrator", cost));
             string summary = "Orchestrator did not complete.";
-            interaction.OnAgentStarted(new AgentInfo("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort));
+            AgentInfo orchestratorInfo = new("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort);
+            costs.Register(orchestratorInfo);
+            interaction.OnAgentStarted(orchestratorInfo);
             try
             {
                 interaction.OnStateChanged(RunState.Running);
