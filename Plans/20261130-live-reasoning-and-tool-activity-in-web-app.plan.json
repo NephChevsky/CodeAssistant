@@ -200,7 +200,7 @@
           "title": "Plan view: live Thinking blocks and tool activity",
           "description": "In ClientApp/src/views/PlanView.tsx: add the entry kind \u0060{ id; kind: \u0027reasoning\u0027; text: string; live: boolean }\u0060. Handler \u0027PlanReasoning\u0027(text): if the last entry is a live reasoning entry, append the text to it; otherwise add a new live reasoning entry. Change the \u0060add\u0060 helper so that adding any other entry first sets \u0060live: false\u0060 on a trailing live reasoning entry. Do the same in \u0060finish\u0060, and on \u0027PlanPhase\u0027. Add an \u0060activity: string | null\u0060 state: \u0027PlanToolStarted\u0027(name) sets it to \u0060Running ${name}\u2026\u0060; it is cleared when any other event adds an entry, and on PlanReasoning. Render reasoning entries with \u0060\u003CThinkingBlock text live={entry.live \u0026\u0026 running} /\u003E\u0060. Replace the static line: when \u0060running\u0060, show \u0060activity\u0060 if set; otherwise show \u0027Working...\u0027 only when the last entry is not a live reasoning entry. Clear \u0060activity\u0060 in \u0060start()\u0060. Scroll to the bottom when reasoning text grows: change the scroll effect dependency from \u0060entries.length\u0060 to \u0060entries\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx"
           ],
@@ -221,7 +221,7 @@
           "title": "Chat view: Thinking blocks and tool activity",
           "description": "In ClientApp/src/views/ChatView.tsx: add the role \u0027reasoning\u0027 to \u0060Entry\u0060, with a \u0060live\u0060 flag. In the \u0060next\u0060 handler: \u0027reasoning\u0027 appends to the last entry when it is a live reasoning entry, otherwise adds a new live one. \u0027toolStarted\u0027 sets an \u0060activity\u0060 state to \u0060Running ${toolName}\u2026\u0060. \u0027tool\u0027 and \u0027text\u0027 first mark a trailing live reasoning entry as not live and clear \u0060activity\u0060. Note that \u0060appendReply\u0060 must not merge into a reasoning entry: it already checks \u0060role === \u0027assistant\u0027\u0060. In \u0060complete\u0060, \u0060error\u0060 and \u0060stop\u0060, mark reasoning entries not live and clear \u0060activity\u0060. Render reasoning entries with ThinkingBlock. Change the busy indicator so it shows \u0060activity\u0060 when set, otherwise \u0027Thinking...\u0027 only when the last entry is neither an assistant nor a live reasoning entry.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/ChatView.tsx"
           ],
@@ -242,7 +242,7 @@
           "title": "Runs view: per-agent Thinking blocks and activity line",
           "description": "In ClientApp/src/views/RunsView.tsx, before rendering, turn the attached run\u0027s \u0060events\u0060 into display items in a memoized pure function (\u0060buildTimeline(events, finished)\u0060). Keep a map from agentId to the index of its open reasoning item. A \u0027reasoning\u0027 event appends to the open item of that agent, or starts a new item at that position with key \u0060r-${event.seq}\u0060. A \u0027message\u0027, \u0027tool\u0027 or \u0027agentFinished\u0027 event from the same agent closes that agent\u0027s open item. \u0027toolStarted\u0027 events add no items: they set \u0060activity[agentId] = toolName\u0060, which is cleared by the agent\u0027s next tool, message or agentFinished event. A \u0027finished\u0027 event closes all items. Render reasoning items as \u0060\u003CThinkingBlock label={\u003Cspan className={\u0060agent-label agent-${roleClass(agentId)}\u0060}\u003E{agentLabel(agentId)}\u003C/span\u003E} text live={open \u0026\u0026 !finished} /\u003E\u0060. Below the timeline, while the run is active, show one muted line per agent with activity: \u0060{agentLabel} \u00B7 Running {toolName}\u2026\u0060. The snapshot replay on re-attach goes through the same function, so blocks are rebuilt the same way. Make sure the existing \u0060switch\u0060 over event types in the summary reducer (around lines 137-142) and the renderer ignore the new types without TS exhaustiveness errors.",
           "complexity": "high",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/RunsView.tsx"
           ],
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.7912652,
+        "total": 2.6024588,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -634,7 +634,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2857312
+            "cost": 0.3174920
           },
           {
             "agentId": "impl-1",
@@ -815,6 +815,66 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0336121
+          },
+          {
+            "agentId": "impl-19",
+            "role": "implementer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1648908
+          },
+          {
+            "agentId": "impl-20",
+            "role": "implementer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1780280
+          },
+          {
+            "agentId": "impl-21",
+            "role": "implementer",
+            "taskIds": [
+              "T3.4"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2729802
+          },
+          {
+            "agentId": "review-22",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0336340
+          },
+          {
+            "agentId": "review-23",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0254202
+          },
+          {
+            "agentId": "review-24",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.4"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1044796
           }
         ]
       }

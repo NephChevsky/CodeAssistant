@@ -6,6 +6,7 @@ import { PlanTasks } from '../components/PlanTasks';
 import { QuestionCard } from '../components/QuestionCard';
 import { ReviewCard } from '../components/ReviewCard';
 import { SessionCost } from '../components/SessionCost';
+import { ThinkingBlock } from '../components/ThinkingBlock';
 import { defaultPlanModelSettings, ModelPicker, type ModelSettings } from '../components/ModelPicker';
 
 type Entry =
@@ -13,7 +14,8 @@ type Entry =
   | { id: number; kind: 'tool'; name: string; summary: string }
   | { id: number; kind: 'question'; question: PendingQuestion; answer?: string }
   | { id: number; kind: 'review'; title: string; approveLabel: string; markdown: string; plans?: FeaturePlan[]; verdict?: string }
-  | { id: number; kind: 'status'; tone: 'info' | 'success' | 'error'; text: string };
+  | { id: number; kind: 'status'; tone: 'info' | 'success' | 'error'; text: string }
+  | { id: number; kind: 'reasoning'; text: string; live: boolean };
 
 type Status = 'idle' | 'running' | 'finished';
 
@@ -26,6 +28,11 @@ function capitalize(text: string) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+function endReasoning(entries: Entry[]): Entry[] {
+  const last = entries[entries.length - 1];
+  return last?.kind === 'reasoning' && last.live ? [...entries.slice(0, -1), { ...last, live: false }] : entries;
+}
+
 export function PlanView({ connected }: { connected: boolean }) {
   const [repositoryRoot, setRepositoryRoot] = useState(() => localStorage.getItem(repositoryKey) ?? '');
   const [repositories, setRepositories] = useState<RepositoryInfo[]>([]);
@@ -36,11 +43,12 @@ export function PlanView({ connected }: { connected: boolean }) {
   const [phase, setPhase] = useState<PlanningPhase | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [activity, setActivity] = useState<string | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     bottom.current?.scrollIntoView({ block: 'end' });
-  }, [entries.length]);
+  }, [entries]);
 
   useEffect(() => {
     if (!connected) {
@@ -58,14 +66,32 @@ export function PlanView({ connected }: { connected: boolean }) {
   }, [connected]);
 
   useEffect(() => {
-    const add = (entry: Entry) => setEntries((e) => [...e, entry]);
+    const add = (entry: Entry) => {
+      setEntries((e) => [...endReasoning(e), entry]);
+      setActivity(null);
+    };
     const finish = (tone: 'info' | 'success' | 'error', text: string) => {
       add({ id: nextId++, kind: 'status', tone, text });
       setStatus('finished');
     };
+    const reason = (text: string) => {
+      setEntries((e) => {
+        const last = e[e.length - 1];
+        if (last?.kind === 'reasoning' && last.live) {
+          return [...e.slice(0, -1), { ...last, text: last.text + text }];
+        }
+        return [...e, { id: nextId++, kind: 'reasoning', text, live: true }];
+      });
+      setActivity(null);
+    };
 
     const handlers: [string, (...args: any[]) => void][] = [
-      ['PlanPhase', (p: PlanningPhase) => setPhase(p)],
+      ['PlanPhase', (p: PlanningPhase) => {
+        setPhase(p);
+        setEntries(endReasoning);
+      }],
+      ['PlanReasoning', reason],
+      ['PlanToolStarted', (name: string) => setActivity(`Running ${name}…`)],
       ['PlanUsage', (_responseCost: number, cost: number) => setSessionCost(cost)],
       ['PlanMessage', (markdown: string) => add({ id: nextId++, kind: 'message', markdown })],
       ['PlanTool', (name: string, summary: string) => add({ id: nextId++, kind: 'tool', name, summary })],
@@ -92,6 +118,7 @@ export function PlanView({ connected }: { connected: boolean }) {
     setEntries([]);
     setPhase(null);
     setSessionCost(0);
+    setActivity(null);
     setStatus('running');
     try {
       await connection.invoke('StartPlan', { description, repositoryRoot, ...settings });
@@ -111,6 +138,8 @@ export function PlanView({ connected }: { connected: boolean }) {
   }
 
   const running = status === 'running';
+  const lastEntry = entries[entries.length - 1];
+  const thinking = lastEntry?.kind === 'reasoning' && lastEntry.live;
 
   return (
     <div className="plan">
@@ -231,9 +260,12 @@ export function PlanView({ connected }: { connected: boolean }) {
                   {entry.text}
                 </div>
               );
+            case 'reasoning':
+              return <ThinkingBlock key={entry.id} text={entry.text} live={entry.live && running} />;
           }
         })}
-        {running && <div className="message message-thinking">Working...</div>}
+        {running && activity && <div className="message message-thinking">{activity}</div>}
+        {running && !activity && !thinking && <div className="message message-thinking">Working...</div>}
         <div ref={bottom} />
       </div>
     </div>
