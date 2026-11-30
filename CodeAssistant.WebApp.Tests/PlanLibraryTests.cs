@@ -53,6 +53,40 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void GetPlan_LegacyTasksDefaultToMediumAndTodo()
+        {
+            string plans = Path.Combine(_devFolder, "A", "Plans");
+            File.WriteAllText(Path.Combine(plans, "20261128-legacy.plan.md"), "# Plan: Legacy");
+            File.WriteAllText(Path.Combine(plans, "20261128-legacy.plan.json"),
+                """{"title":"Legacy","phases":[{"name":"Phase","tasks":[{"id":"T1","title":"Old"},{"id":"T2","status":"todo"}]}]}""");
+
+            PlanDocument document = _library.GetPlan("A", "20261128-legacy.plan.md");
+            Assert.Null(document.PlanError);
+            Assert.NotNull(document.Plan);
+            PlanTask[] tasks = document.Plan.Phases.SelectMany(phase => phase.Tasks).ToArray();
+            Assert.Equal(2, tasks.Length);
+            Assert.All(tasks, task =>
+            {
+                Assert.Equal(TaskComplexity.Medium, task.Complexity);
+                Assert.Equal(PlanTaskStatus.Todo, task.Status);
+            });
+        }
+
+        [Fact]
+        public void FeaturePlanJson_RoundTripsCamelCaseComplexityAndStatus()
+        {
+            FeaturePlan plan = new() { Phases = [new PlanPhase { Tasks = [new PlanTask { Complexity = TaskComplexity.High, Status = PlanTaskStatus.InProgress }] }] };
+            string json = FeaturePlanJson.Serialize(plan);
+            using System.Text.Json.JsonDocument parsed = System.Text.Json.JsonDocument.Parse(json);
+            System.Text.Json.JsonElement task = parsed.RootElement.GetProperty("phases")[0].GetProperty("tasks")[0];
+            Assert.Equal("high", task.GetProperty("complexity").GetString());
+            Assert.Equal("inProgress", task.GetProperty("status").GetString());
+            PlanTask roundTrip = Assert.Single(Assert.Single(FeaturePlanJson.Deserialize(json).Phases).Tasks);
+            Assert.Equal(TaskComplexity.High, roundTrip.Complexity);
+            Assert.Equal(PlanTaskStatus.InProgress, roundTrip.Status);
+        }
+
+        [Fact]
         public void ListPlans_ReturnsPlansOfGitRepositoriesNewestFirst()
         {
             RepositoryPlans repository = Assert.Single(_library.ListPlans());
