@@ -12,6 +12,70 @@ namespace CodeAssistant.WebApp.Tests
         public void Dispose() => Directory.Delete(_root, recursive: true);
 
         [Fact]
+        public async Task Credentials_AreRemovedFromChildAndRedactedFromOutput()
+        {
+            const string name = "ConnectionStrings__Test";
+            const string secret = "synthetic-secret-98234";
+            string? previous = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, secret);
+            try
+            {
+                string command = OperatingSystem.IsWindows()
+                    ? $"if ($env:ConnectionStrings__Test) {{ 'present' }} else {{ 'missing' }}; Write-Output '{secret}'"
+                    : $"if [ -n \"$ConnectionStrings__Test\" ]; then echo present; else echo missing; fi; echo '{secret}'";
+                CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None);
+                Assert.Contains("missing", result.Output);
+                Assert.DoesNotContain("present", result.Output);
+                Assert.DoesNotContain(secret, result.Output);
+                Assert.Contains("***", result.Output);
+            }
+            finally { Environment.SetEnvironmentVariable(name, previous); }
+        }
+
+        [Fact]
+        public async Task AdditionalNamesAndBothConnectionPrefixes_AreRemovedAndRedacted()
+        {
+            string[] names = ["connectionstrings__caseTest", "ConnectionStrings:CaseTest", "CODEASSISTANT_TEST_SECRET"];
+            string[] secrets = ["synthetic-case-71632", "synthetic-colon-71632", "synthetic-extra-71632"];
+            string?[] previous = names.Select(Environment.GetEnvironmentVariable).ToArray();
+            try
+            {
+                for (int i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], secrets[i]);
+                string command = OperatingSystem.IsWindows()
+                    ? string.Join("; ", names.Select(name => $"if ([Environment]::GetEnvironmentVariable('{name}')) {{ 'present' }} else {{ 'missing' }}"))
+                    : string.Join("; ", names.Select(name => $"if printenv '{name}' >/dev/null; then echo present; else echo missing; fi"));
+                command += "; echo '" + string.Join(" ", secrets) + "'";
+                CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None, [names[2]]);
+                Assert.Equal(0, result.ExitCode);
+                Assert.Equal(3, result.Output.Split("missing").Length - 1);
+                Assert.DoesNotContain("present", result.Output);
+                foreach (string secret in secrets) Assert.DoesNotContain(secret, result.Output);
+                Assert.Equal(3, result.Output.Split("***").Length - 1);
+            }
+            finally { for (int i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], previous[i]); }
+        }
+
+        [Fact]
+        public async Task Redaction_HappensBeforeOutputTruncation()
+        {
+            const string name = "ConnectionStrings__TruncationTest";
+            const string secret = "synthetic-truncation-secret";
+            string? previous = Environment.GetEnvironmentVariable(name);
+            Environment.SetEnvironmentVariable(name, secret);
+            try
+            {
+                string command = OperatingSystem.IsWindows()
+                    ? $"[Console]::Write(('A' * 4090) + '{secret}' + ('B' * 100))"
+                    : $"printf '%04090d{secret}%0100d' 0 0 | tr 0 A";
+                CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 80, CancellationToken.None);
+                Assert.DoesNotContain(secret, result.Output);
+                Assert.DoesNotContain("truncation", result.Output);
+                Assert.Equal(80, result.Output.Length);
+            }
+            finally { Environment.SetEnvironmentVariable(name, previous); }
+        }
+
+        [Fact]
         public async Task Timeout_KillsTheChildTreeWithinBoundedTime()
         {
             string ChildCommand(int seconds) => OperatingSystem.IsWindows()

@@ -7,7 +7,7 @@ namespace CodeAssistant.Lib.Tools
 
     internal static class CommandRunner
     {
-        public static async Task<CommandResult> RunAsync(string command, string workingDirectory, TimeSpan timeout, int maxOutputChars, CancellationToken cancellationToken)
+        public static async Task<CommandResult> RunAsync(string command, string workingDirectory, TimeSpan timeout, int maxOutputChars, CancellationToken cancellationToken, IEnumerable<string>? additionalSensitiveNames = null)
         {
             ArgumentNullException.ThrowIfNull(command);
             ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -28,6 +28,7 @@ namespace CodeAssistant.Lib.Tools
                 RedirectStandardError = true,
                 CreateNoWindow = true
             };
+            string[] sensitiveValues = RemoveSensitiveEnvironment(startInfo, additionalSensitiveNames);
             if (OperatingSystem.IsWindows())
             {
                 startInfo.ArgumentList.Add("-NoProfile");
@@ -49,8 +50,8 @@ namespace CodeAssistant.Lib.Tools
             process.StandardInput.Close();
 
             OutputBuffer output = new(maxOutputChars);
-            Task stdout = CaptureAsync(process.StandardOutput, output, linkedSource.Token);
-            Task stderr = CaptureAsync(process.StandardError, output, linkedSource.Token);
+            Task stdout = CaptureAsync(process.StandardOutput, output, sensitiveValues, linkedSource.Token);
+            Task stderr = CaptureAsync(process.StandardError, output, sensitiveValues, linkedSource.Token);
             Task exited = process.WaitForExitAsync();
             bool timedOut = false;
             try
@@ -83,14 +84,79 @@ namespace CodeAssistant.Lib.Tools
             return new CommandResult(timedOut ? null : process.ExitCode, timedOut, output.GetOutput(), stopwatch.Elapsed);
         }
 
-        private static async Task CaptureAsync(StreamReader reader, OutputBuffer output, CancellationToken cancellationToken)
+        internal static string[] SensitiveEnvironmentValues(IEnumerable<string>? additionalSensitiveNames = null)
+        {
+            var names = new HashSet<string>(additionalSensitiveNames ?? [], StringComparer.OrdinalIgnoreCase);
+            return Environment.GetEnvironmentVariables().Cast<System.Collections.DictionaryEntry>()
+                .Where(entry => IsSensitiveName((string)entry.Key, names))
+                .Select(entry => (string?)entry.Value)
+                .Where(value => value is { Length: >= 6 })
+                .Cast<string>().Distinct(StringComparer.Ordinal).OrderByDescending(value => value.Length).ToArray();
+        }
+
+        internal static string Redact(string text, IEnumerable<string> values)
+        {
+            foreach (string value in values) text = text.Replace(value, "***", StringComparison.Ordinal);
+            return text;
+        }
+
+        private static bool IsSensitiveName(string name, HashSet<string> additionalNames) =>
+            name.StartsWith("ConnectionStrings__", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("ConnectionStrings:", StringComparison.OrdinalIgnoreCase)
+            || additionalNames.Contains(name);
+
+        private static string[] RemoveSensitiveEnvironment(ProcessStartInfo startInfo, IEnumerable<string>? additionalSensitiveNames)
+        {
+            var names = new HashSet<string>(additionalSensitiveNames ?? [], StringComparer.OrdinalIgnoreCase);
+            var values = new List<string>();
+            foreach (string name in startInfo.Environment.Keys.Where(name => IsSensitiveName(name, names)).ToArray())
+            {
+                string? value = startInfo.Environment[name];
+                if (value is { Length: >= 6 }) values.Add(value);
+                startInfo.Environment.Remove(name);
+            }
+            return values.Distinct(StringComparer.Ordinal).OrderByDescending(value => value.Length).ToArray();
+        }
+
+        private static async Task CaptureAsync(StreamReader reader, OutputBuffer output, string[] secrets, CancellationToken cancellationToken)
         {
             char[] chars = new char[4096];
-            int count;
-            while ((count = await reader.ReadAsync(chars.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+            string pending = string.Empty;
+            int overlap = secrets.Length == 0 ? 0 : secrets[0].Length - 1;
+            try
             {
-                output.Append(chars.AsSpan(0, count));
+                int count;
+                while ((count = await reader.ReadAsync(chars.AsMemory(), cancellationToken).ConfigureAwait(false)) != 0)
+                {
+                    pending += new string(chars, 0, count);
+                    int safeLength = Math.Max(0, pending.Length - overlap);
+                    while (safeLength > 0)
+                    {
+                        int first = safeLength;
+                        string? match = null;
+                        foreach (string secret in secrets)
+                        {
+                            int index = pending.IndexOf(secret, StringComparison.Ordinal);
+                            if (index >= 0 && (index < first || (index == first && match is null)))
+                            {
+                                first = index;
+                                match = secret;
+                            }
+                        }
+                        if (match is null)
+                        {
+                            output.Append(pending.AsSpan(0, safeLength));
+                            pending = pending[safeLength..];
+                            break;
+                        }
+                        output.Append(pending.AsSpan(0, first));
+                        output.Append("***".AsSpan());
+                        pending = pending[(first + match.Length)..];
+                        safeLength = Math.Max(0, pending.Length - overlap);
+                    }
+                }
             }
+            finally { output.Append(Redact(pending, secrets).AsSpan()); }
         }
 
         private sealed class OutputBuffer(int limit)
