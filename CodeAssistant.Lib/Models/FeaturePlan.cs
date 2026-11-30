@@ -48,6 +48,13 @@ namespace CodeAssistant.Lib.Models
         public List<PlanTask> Tasks { get; set; } = [];
     }
 
+    public enum TaskComplexity
+    {
+        Low,
+        Medium,
+        High,
+    }
+
     public class PlanTask
     {
         [Description("Unique task id, e.g. T1.1.")]
@@ -59,7 +66,10 @@ namespace CodeAssistant.Lib.Models
         [Description("What to do, precisely enough for a developer to implement it.")]
         public string Description { get; set; } = string.Empty;
 
-        [Description("Progress status of the task; new plans use 'todo'.")]
+        [Description("Implementation complexity of the task: low, medium or high; drives which model implements and reviews it.")]
+        public TaskComplexity Complexity { get; set; } = TaskComplexity.Medium;
+
+        [Description("Progress status of the task: todo, inProgress, done, failed or skipped.")]
         public PlanTaskStatus Status { get; set; } = PlanTaskStatus.Todo;
 
         [Description("Files touched by this task, relative to the repository root.")]
@@ -79,6 +89,9 @@ namespace CodeAssistant.Lib.Models
     {
         Todo,
         Done,
+        InProgress,
+        Failed,
+        Skipped,
     }
 
     public class AcceptanceCriterion
