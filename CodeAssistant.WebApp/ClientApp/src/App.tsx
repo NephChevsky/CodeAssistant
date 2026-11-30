@@ -4,6 +4,7 @@ import { connection, ensureStarted, errorMessage } from './hub';
 import { ChatView } from './views/ChatView';
 import { PlanView } from './views/PlanView';
 import { PlansView } from './views/PlansView';
+import { RunsView } from './views/RunsView';
 
 type Status = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -19,7 +20,7 @@ export function App() {
     connection.onreconnected(() => {
       setStatus('connected');
       setEpoch((e) => e + 1);
-      setNotice('The connection was interrupted, so the server dropped the current chat and plan.');
+      setNotice('The connection was interrupted, so the server dropped the current chat and plan. Runs keep going on the server.');
     });
     connection.onclose(() => setStatus('disconnected'));
     connect();
@@ -58,6 +59,9 @@ export function App() {
           <NavLink to="/plans" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
             Plans
           </NavLink>
+          <NavLink to="/runs" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
+            Runs
+          </NavLink>
         </nav>
         <span className={`status status-${status}`}>{status}</span>
         {status === 'disconnected' && <button onClick={reconnect}>Reconnect</button>}
@@ -76,6 +80,7 @@ export function App() {
           <Route path="/chat" element={null} />
           <Route path="/plan" element={null} />
           <Route path="/plans" element={null} />
+          <Route path="/runs" element={null} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
         <div className="view" hidden={pathname !== '/chat'}>
@@ -86,6 +91,9 @@ export function App() {
         </div>
         <div className="view" hidden={pathname !== '/plans'}>
           <PlansView key={`plans-${epoch}`} connected={connected} active={pathname === '/plans'} />
+        </div>
+        <div className="view" hidden={pathname !== '/runs'}>
+          <RunsView connected={connected} active={pathname === '/runs'} epoch={epoch} />
         </div>
       </main>
     </div>
