@@ -6,6 +6,8 @@ namespace CodeAssistant.WebApp.Models
 
     public sealed record PlanSettings(string Description, string RepositoryRoot, string? Model, string? ReasoningEffort);
 
+    public sealed record ImplementationSettings(string Repository, string FileName);
+
     public enum ChatChunkKind
     {
         Text,
