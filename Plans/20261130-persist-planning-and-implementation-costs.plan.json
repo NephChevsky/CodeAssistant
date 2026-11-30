@@ -234,7 +234,7 @@
           "title": "Document persisted costs",
           "description": "Update README.md (Web app and Implementation runs sections). Explain that planning saves its cost per phase in the \u0060.plan.json\u0060 \u0060costs.planning\u0060 section (shared and flagged in multi-repository planning). Explain that every implementation run, including resumed, stopped, failed or cancelled ones, is appended to \u0060costs.implementation\u0060 with each agent session\u0027s role, tasks, model and cost, and committed with the plan. State that costs are not in the \u0060.plan.md\u0060, are ignored by the plan merge check, are hidden from agents, and that the Plans tab shows the total and the breakdown.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "README.md"
           ],
