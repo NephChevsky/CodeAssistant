@@ -24,6 +24,7 @@ namespace CodeAssistant.WebApp
             builder.Services.AddCopilotLib();
             builder.Services.AddCodeAssistantLib();
             builder.Services.AddSingleton<AssistantConnections>();
+            builder.Services.AddSingleton<PlanLibrary>();
             builder.Services.AddSignalR(options => options.EnableDetailedErrors = true)
                 .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 

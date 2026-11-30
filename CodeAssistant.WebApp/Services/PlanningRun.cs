@@ -73,7 +73,7 @@ namespace CodeAssistant.WebApp.Services
 
         public Task<PlanReview> ReviewPlanAsync(IReadOnlyList<FeaturePlan> plans, string markdown, CancellationToken cancellationToken)
         {
-            return WaitForReviewAsync("PlanReview", [markdown], cancellationToken);
+            return WaitForReviewAsync("PlanReview", [markdown, plans], cancellationToken);
         }
 
         private async Task<PlanReview> WaitForReviewAsync(string method, object?[] args, CancellationToken cancellationToken)

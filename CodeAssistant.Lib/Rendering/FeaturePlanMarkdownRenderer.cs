@@ -3,6 +3,7 @@ using CodeAssistant.Lib.Models;
 
 namespace CodeAssistant.Lib.Rendering
 {
+    /// <summary>Renders a plan as markdown. Phases and tasks are not included: they are read from the plan JSON.</summary>
     public static class FeaturePlanMarkdownRenderer
     {
         public static string Render(FeaturePlan plan)
@@ -17,25 +18,6 @@ namespace CodeAssistant.Lib.Rendering
             md.AppendLine("## TL;DR").AppendLine().AppendLine(plan.Summary).AppendLine();
 
             AppendList(md, "Findings", plan.Findings);
-
-            md.AppendLine("## Phases & tasks").AppendLine();
-            foreach (PlanPhase phase in plan.Phases)
-            {
-                md.AppendLine($"### {phase.Name}").AppendLine();
-                if (!string.IsNullOrWhiteSpace(phase.Goal))
-                {
-                    md.AppendLine(phase.Goal).AppendLine();
-                }
-
-                md.AppendLine("| Id | Status | Task | Files | Depends on | Parallel with | Criteria |");
-                md.AppendLine("|----|--------|------|-------|------------|---------------|----------|");
-                foreach (PlanTask task in phase.Tasks)
-                {
-                    md.AppendLine($"| {Cell(task.Id)} | {(task.Status == PlanTaskStatus.Done ? "[x]" : "[ ]")} | **{Cell(task.Title)}**<br>{Cell(task.Description)} | {Cell(string.Join(", ", task.Files.Select(f => $"`{f}`")))} | {Cell(Join(task.DependsOn))} | {Cell(Join(task.ParallelWith))} | {Cell(Join(task.AcceptanceCriterionIds))} |");
-                }
-
-                md.AppendLine();
-            }
 
             md.AppendLine("## Acceptance criteria").AppendLine();
             foreach (AcceptanceCriterion criterion in plan.AcceptanceCriteria)
@@ -83,11 +65,6 @@ namespace CodeAssistant.Lib.Rendering
             }
 
             md.AppendLine();
-        }
-
-        private static string Join(List<string> ids)
-        {
-            return ids.Count == 0 ? "—" : string.Join(", ", ids);
         }
 
         private static string Cell(string value)

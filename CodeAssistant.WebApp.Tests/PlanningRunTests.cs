@@ -37,6 +37,57 @@ namespace CodeAssistant.WebApp.Tests
                 completed => Assert.Equal("PlanCompleted", completed.Method));
         }
 
+        [Fact]
+        public async Task ReviewPlanAsync_SendsMarkdownAndPlans()
+        {
+            RecordingClient client = new();
+            ReviewingFeaturePlanner planner = new();
+            PlanningRun run = PlanningRun.Start(planner, new FeatureRequest(), client, NullLogger.Instance);
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            try
+            {
+                (string Method, object?[] Args) review = await WaitForEventAsync(client, "PlanReview", timeout.Token);
+                Assert.Equal(2, review.Args.Length);
+                Assert.Equal("md", review.Args[0]);
+                Assert.Same(planner.Plans, review.Args[1]);
+
+                run.Review(true, null);
+                await WaitForEventAsync(client, "PlanCompleted", timeout.Token);
+            }
+            finally
+            {
+                await run.DisposeAsync();
+            }
+        }
+
+        private static async Task<(string Method, object?[] Args)> WaitForEventAsync(RecordingClient client, string method, CancellationToken cancellationToken)
+        {
+            while (true)
+            {
+                foreach ((string Method, object?[] Args) recorded in client.Events)
+                {
+                    if (recorded.Method == method)
+                    {
+                        return recorded;
+                    }
+                }
+
+                await Task.Delay(10, cancellationToken);
+            }
+        }
+
+        private sealed class ReviewingFeaturePlanner : IFeaturePlanner
+        {
+            public IReadOnlyList<FeaturePlan> Plans { get; } = [new FeaturePlan { Title = "Plan" }];
+
+            public async Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
+            {
+                PlanReview review = await interaction.ReviewPlanAsync(Plans, "md", cancellationToken);
+                Assert.True(review.Approved);
+                return new FeaturePlanResult([], "s");
+            }
+        }
+
         private sealed class FakeFeaturePlanner : IFeaturePlanner
         {
             public Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)

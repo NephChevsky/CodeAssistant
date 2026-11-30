@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { connection, errorMessage } from '../hub';
-import type { PendingQuestion, PlanningPhase, RepositoryInfo, SavedPlan } from '../types';
+import type { FeaturePlan, PendingQuestion, PlanningPhase, RepositoryInfo, SavedPlan } from '../types';
 import { Markdown } from '../components/Markdown';
+import { PlanTasks } from '../components/PlanTasks';
 import { SessionCost } from '../components/SessionCost';
 import { defaultPlanModelSettings, ModelPicker, type ModelSettings } from '../components/ModelPicker';
 
@@ -9,7 +10,7 @@ type Entry =
   | { id: number; kind: 'message'; markdown: string }
   | { id: number; kind: 'tool'; name: string; summary: string }
   | { id: number; kind: 'question'; question: PendingQuestion; answer?: string }
-  | { id: number; kind: 'review'; title: string; approveLabel: string; markdown: string; verdict?: string }
+  | { id: number; kind: 'review'; title: string; approveLabel: string; markdown: string; plans?: FeaturePlan[]; verdict?: string }
   | { id: number; kind: 'status'; tone: 'info' | 'success' | 'error'; text: string };
 
 type Status = 'idle' | 'running' | 'finished';
@@ -69,8 +70,8 @@ export function PlanView({ connected }: { connected: boolean }) {
       ['PlanQuestion', (question: PendingQuestion) => add({ id: nextId++, kind: 'question', question })],
       ['PhaseReview', (p: PlanningPhase, markdown: string) =>
         add({ id: nextId++, kind: 'review', title: `${capitalize(p)} complete. Agree to move on?`, approveLabel: 'Continue', markdown })],
-      ['PlanReview', (markdown: string) =>
-        add({ id: nextId++, kind: 'review', title: 'Plan for review', approveLabel: 'Approve and save', markdown })],
+      ['PlanReview', (markdown: string, plans: FeaturePlan[]) =>
+        add({ id: nextId++, kind: 'review', title: 'Plan for review', approveLabel: 'Approve and save', markdown, plans })],
       ['PlanCompleted', (saved: SavedPlan[]) =>
         finish('success', `Saved ${saved.length} plan${saved.length === 1 ? '' : 's'}:\n${saved.map((s) => `${s.markdownPath} and ${s.jsonPath}`).join('\n')}`)],
       ['PlanFailed', (message: string) => finish('error', `Planning failed: ${message}`)],
@@ -304,6 +305,16 @@ function ReviewCard({ entry, active, onReviewed }: ReviewProps) {
       <div className="plan-document">
         <Markdown text={entry.markdown} />
       </div>
+      {entry.plans?.map((plan, i) => (
+        <div key={i} className="review-plan">
+          {entry.plans!.length > 1 && (
+            <p className="review-plan-title">
+              {plan.title} <span className="hint">{plan.repositoryRoot}</span>
+            </p>
+          )}
+          <PlanTasks plan={plan} />
+        </div>
+      ))}
       {entry.verdict !== undefined ? (
         <p className="answer">{entry.verdict}</p>
       ) : (

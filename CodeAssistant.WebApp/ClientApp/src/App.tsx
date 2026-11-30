@@ -3,6 +3,7 @@ import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom'
 import { connection, ensureStarted, errorMessage } from './hub';
 import { ChatView } from './views/ChatView';
 import { PlanView } from './views/PlanView';
+import { PlansView } from './views/PlansView';
 
 type Status = 'connecting' | 'connected' | 'reconnecting' | 'disconnected';
 
@@ -54,6 +55,9 @@ export function App() {
           <NavLink to="/plan" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
             Plan feature
           </NavLink>
+          <NavLink to="/plans" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
+            Plans
+          </NavLink>
         </nav>
         <span className={`status status-${status}`}>{status}</span>
         {status === 'disconnected' && <button onClick={reconnect}>Reconnect</button>}
@@ -67,10 +71,11 @@ export function App() {
         </div>
       )}
       <main>
-        {/* Both views stay mounted so a running chat or plan survives navigation; the routes only validate the path. */}
+        {/* The views stay mounted so a running chat or plan survives navigation; the routes only validate the path. */}
         <Routes>
           <Route path="/chat" element={null} />
           <Route path="/plan" element={null} />
+          <Route path="/plans" element={null} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
         <div className="view" hidden={pathname !== '/chat'}>
@@ -78,6 +83,9 @@ export function App() {
         </div>
         <div className="view" hidden={pathname !== '/plan'}>
           <PlanView key={`plan-${epoch}`} connected={connected} />
+        </div>
+        <div className="view" hidden={pathname !== '/plans'}>
+          <PlansView key={`plans-${epoch}`} connected={connected} active={pathname === '/plans'} />
         </div>
       </main>
     </div>

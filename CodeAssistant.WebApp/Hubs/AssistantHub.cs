@@ -9,8 +9,9 @@ namespace CodeAssistant.WebApp.Hubs
 {
     /// <summary>
     /// Chat: <see cref="StartChat"/> then <see cref="SendMessage"/> (streamed text, tool, and usage chunks).
-    /// Planning: <see cref="StartPlan"/>, then answer the PlanQuestion events and the PhaseReview / PlanReview events (with <see cref="ReviewPlan"/>)
+    /// Planning: <see cref="StartPlan"/>, then answer the PlanQuestion events and the PhaseReview(phase, markdown) / PlanReview(markdown, plans) events (with <see cref="ReviewPlan"/>)
     /// PlanUsage events report current turn and session costs until PlanCompleted, PlanFailed or PlanCancelled.
+    /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
     /// </summary>
     public sealed class AssistantHub : Hub
     {
@@ -20,8 +21,9 @@ namespace CodeAssistant.WebApp.Hubs
         private readonly IHubContext<AssistantHub> _hubContext;
         private readonly ILogger<PlanningRun> _planningLogger;
         private readonly IConfiguration _configuration;
+        private readonly PlanLibrary _plans;
 
-        public AssistantHub(ILLMService llm, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration)
+        public AssistantHub(ILLMService llm, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans)
         {
             _llm = llm;
             _planner = planner;
@@ -29,6 +31,7 @@ namespace CodeAssistant.WebApp.Hubs
             _hubContext = hubContext;
             _planningLogger = planningLogger;
             _configuration = configuration;
+            _plans = plans;
         }
 
         private ConnectionState State => _connections.Get(Context.ConnectionId);
@@ -52,19 +55,30 @@ namespace CodeAssistant.WebApp.Hubs
         }
 
         /// <summary>Git repositories directly under the configured DevFolder (empty when it is not set or does not exist).</summary>
-        public IReadOnlyList<RepositoryInfo> GetRepositories()
-        {
-            string? devFolder = _configuration["DevFolder"];
-            if (string.IsNullOrWhiteSpace(devFolder) || !Directory.Exists(devFolder))
-            {
-                return [];
-            }
+        public IReadOnlyList<RepositoryInfo> GetRepositories() => _plans.GetRepositories();
 
-            return new DirectoryInfo(devFolder).EnumerateDirectories()
-                .Where(d => Path.Exists(Path.Combine(d.FullName, ".git")))
-                .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(d => new RepositoryInfo(d.Name, d.FullName))
-                .ToList();
+        /// <summary>Saved plans (Plans/*.plan.md) of every git repository under DevFolder, grouped by repository.</summary>
+        public IReadOnlyList<RepositoryPlans> ListPlans() => _plans.ListPlans();
+
+        /// <summary>The markdown and tasks of a saved plan, identified by its repository name and bare .plan.md file name.</summary>
+        public PlanDocument GetPlan(string repository, string fileName)
+        {
+            try
+            {
+                return _plans.GetPlan(repository, fileName);
+            }
+            catch (ArgumentException ex)
+            {
+                throw new HubException(ex.Message);
+            }
+            catch (FileNotFoundException)
+            {
+                throw new HubException("Plan not found.");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new HubException($"Could not read the plan: {ex.Message}");
+            }
         }
 
         public async Task StartPlan(PlanSettings settings)
