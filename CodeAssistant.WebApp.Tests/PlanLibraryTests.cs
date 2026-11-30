@@ -158,6 +158,56 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal(new[] { "T2.1", "T2.2", "T2.3" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
         }
 
+        private static FeaturePlan CostedPlan(params ImplementationRunCost[] runs)
+        {
+            return new FeaturePlan
+            {
+                Title = "Costed",
+                Phases = [new PlanPhase { Name = "P", Tasks = [new PlanTask { Id = "T1.1", Title = "Task" }] }],
+                Costs = new PlanCostReport
+                {
+                    Planning = new PlanningCost { Total = 0.25m },
+                    Implementation = [.. runs],
+                },
+            };
+        }
+
+        [Fact]
+        public void ListPlans_SummarizesTotalCostOfPlanningAndRuns()
+        {
+            string plans = Path.Combine(_devFolder, "A", "Plans");
+            File.WriteAllText(Path.Combine(plans, "20261129-costed.plan.md"), "# Plan: Costed");
+            File.WriteAllText(Path.Combine(plans, "20261129-costed.plan.json"), FeaturePlanJson.Serialize(CostedPlan(new ImplementationRunCost { Total = 1.5m })));
+
+            PlanSummary summary = Assert.Single(Assert.Single(_library.ListPlans()).Plans, p => p.FileName == "20261129-costed.plan.md");
+            Assert.Equal(1.75m, summary.TotalCost);
+            Assert.Equal(1, summary.TaskCount);
+        }
+
+        [Fact]
+        public void ListPlans_PlanWithoutCostsHasNullTotalAndLoadsTasks()
+        {
+            PlanSummary summary = Assert.Single(Assert.Single(_library.ListPlans()).Plans, p => p.FileName == "20261125-first.plan.md");
+            Assert.Null(summary.TotalCost);
+            Assert.Equal(2, summary.TaskCount);
+        }
+
+        [Fact]
+        public void ListPlans_WorktreeCostsTakePrecedence()
+        {
+            string plans = Path.Combine(_devFolder, "A", "Plans");
+            File.WriteAllText(Path.Combine(plans, "20261129-costed.plan.md"), "# Plan: Costed");
+            File.WriteAllText(Path.Combine(plans, "20261129-costed.plan.json"), FeaturePlanJson.Serialize(CostedPlan()));
+            string worktreesRoot = Path.Combine(_devFolder, "worktrees");
+            string worktreePlans = Path.Combine(worktreesRoot, "20261129-costed", "A", "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, "20261129-costed.plan.json"),
+                FeaturePlanJson.Serialize(CostedPlan(new ImplementationRunCost { Total = 1m }, new ImplementationRunCost { Total = 2m })));
+
+            PlanSummary summary = Assert.Single(Assert.Single(new PlanLibrary(_devFolder, worktreesRoot).ListPlans()).Plans, p => p.FileName == "20261129-costed.plan.md");
+            Assert.Equal(3.25m, summary.TotalCost);
+        }
+
         [Fact]
         public void InvalidWorktreePlan_FallsBackToOriginalPlan()
         {

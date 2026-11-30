@@ -252,6 +252,49 @@ public sealed class ImplementationWorkspaceTests
     }
 
     [Fact]
+    public async Task Merge_CostOnlyOriginalJsonEditIsAllowed()
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        string path = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
+        var plan = FeaturePlanJson.Deserialize(File.ReadAllText(path));
+        plan.Costs = new PlanCostReport { Planning = new PlanningCost { Total = 1.5m, Phases = [new PlanningPhaseCost { Phase = PlanningPhase.Design, Cost = 1.5m }] } };
+        File.WriteAllText(path, FeaturePlanJson.Serialize(plan));
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.CommitPlanAsync("Save completed task");
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        Assert.False(Directory.Exists(workspace.WorktreePath));
+    }
+
+    [Fact]
+    public async Task Open_ResumeAppendsRunCostsAndKeepsEarlierRuns()
+    {
+        using var repo = new ImplementationGitFixture();
+        var first = await repo.OpenAsync();
+        var firstRun = new ImplementationRunCost
+        {
+            StartedAt = new DateTimeOffset(2026, 1, 1, 10, 0, 0, TimeSpan.Zero), FinishedAt = new DateTimeOffset(2026, 1, 1, 11, 0, 0, TimeSpan.Zero),
+            Outcome = ImplementationRunOutcome.Stopped, Total = 0.12m,
+            Sessions = [new AgentSessionCost { AgentId = "orchestrator", Role = AgentRole.Orchestrator, Model = "m", ReasoningEffort = "high", Cost = 0.12m }],
+        };
+        first.AttachRunCosts(() => firstRun);
+        await first.SaveCostsAsync();
+        string savedFirstRun = FeaturePlanJson.Serialize(new FeaturePlan { Costs = repo.ReadPlan(first).Costs });
+
+        var resumed = await repo.OpenAsync();
+        Assert.True(resumed.IsResumed);
+        resumed.AttachRunCosts(() => new ImplementationRunCost { StartedAt = new DateTimeOffset(2026, 1, 2, 10, 0, 0, TimeSpan.Zero), Total = 0.05m });
+        await resumed.SaveCostsAsync();
+
+        var runs = repo.ReadPlan(resumed).Costs!.Implementation;
+        Assert.Equal(2, runs.Count);
+        Assert.Equal(savedFirstRun, FeaturePlanJson.Serialize(new FeaturePlan { Costs = new PlanCostReport { Implementation = [runs[0]] } }));
+        Assert.Equal(ImplementationRunOutcome.InProgress, runs[1].Outcome);
+        Assert.Equal(0.05m, runs[1].Total);
+    }
+
+    [Fact]
     public async Task Merge_CreatesMergeCommitAndRemovesWorktreeAndBranch()
     {
         using var repo = new ImplementationGitFixture();

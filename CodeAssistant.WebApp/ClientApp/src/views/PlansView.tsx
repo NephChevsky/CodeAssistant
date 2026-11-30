@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { connection, errorMessage } from '../hub';
 import type { PlanDocument, RepositoryPlans } from '../types';
 import { Markdown } from '../components/Markdown';
+import { PlanCosts } from '../components/PlanCosts';
 import { PlanTasks } from '../components/PlanTasks';
 
 type Selection = { repository: string; fileName: string };
@@ -102,7 +103,14 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
                 <button key={plan.fileName} className={isSame(selected, selection) ? 'active' : ''} title={plan.fileName} onClick={() => open(selection)}>
                   <span className="plans-item-title">{plan.title}</span>
                   <span className="plans-item-meta">
-                    {[plan.date, plan.hasTasks ? `${plan.doneCount}/${plan.taskCount}` : 'no tasks', plan.inWorktree ? 'in worktree' : null].filter(Boolean).join(' · ')}
+                    {[
+                      plan.date,
+                      plan.hasTasks ? `${plan.doneCount}/${plan.taskCount}` : 'no tasks',
+                      plan.inWorktree ? 'in worktree' : null,
+                      typeof plan.totalCost === 'number' ? `$${plan.totalCost.toFixed(4)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </button>
               );
@@ -126,6 +134,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
             <div className="plan-document">
               <Markdown text={shown.markdown} />
             </div>
+            {shown.plan?.costs && <PlanCosts costs={shown.plan.costs} />}
             {shown.plan ? <PlanTasks plan={shown.plan} /> : <p className="hint">{shown.planError}</p>}
           </>
         ) : (

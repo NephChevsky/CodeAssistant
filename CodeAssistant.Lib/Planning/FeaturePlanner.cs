@@ -37,6 +37,7 @@ namespace CodeAssistant.Lib.Planning
             PlannerPrompts plannerPrompts = new(_promptLibrary);
             RepositorySandbox sandbox = new(request.RepositoryRoot ?? _options.RepositoryRoot, _options.ExcludedDirectories);
             bool multiRepository = request.MultiRepository && sandbox.Root is not null;
+            PlanningCostTracker tracker = new();
             AgentConversation? conversation = null;
             PlannerInteractionTools interactionTools = new(interaction, sandbox, () => conversation!.Flush(), cancellationToken, multiRepository);
             List<AIFunction> tools =
@@ -57,15 +58,21 @@ namespace CodeAssistant.Lib.Planning
                 Tools = tools,
             }, cancellationToken);
 
-            conversation = new AgentConversation(session, interaction.OnAssistantMessage, interaction.OnUsage);
+            conversation = new AgentConversation(session, interaction.OnAssistantMessage, (responseCost, sessionCost) =>
+            {
+                tracker.Update(sessionCost);
+                interaction.OnUsage(responseCost, sessionCost);
+            });
 
-            await RunPhaseAsync(conversation, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, cancellationToken);
-            await RunPhaseAsync(conversation, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, cancellationToken);
+            await RunPhaseAsync(conversation, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, tracker, cancellationToken);
+            await RunPhaseAsync(conversation, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, tracker, cancellationToken);
 
+            tracker.Phase = PlanningPhase.Design;
             interaction.OnPhaseChanged(PlanningPhase.Design);
             interactionTools.Phase = PlanningPhase.Design;
             List<FeaturePlan> plans = [.. await conversation.AwaitCompletionAsync(plannerPrompts.Design(), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), _options.MaxCompletionReminders, cancellationToken)];
 
+            tracker.Phase = PlanningPhase.Refinement;
             interaction.OnPhaseChanged(PlanningPhase.Refinement);
             interactionTools.Phase = PlanningPhase.Refinement;
             string markdown;
@@ -96,6 +103,8 @@ namespace CodeAssistant.Lib.Planning
             List<PlanFile> files = [];
             foreach (FeaturePlan plan in plans)
             {
+                List<string> others = [.. plans.Where(p => !ReferenceEquals(p, plan)).Select(p => p.RepositoryRoot)];
+                plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, others) };
                 (string markdownPath, string jsonPath) = GetPlanPaths(_options.GetPlansOutputDirectory(plan.RepositoryRoot), plan.Title, DateTime.Now);
                 Directory.CreateDirectory(Path.GetDirectoryName(markdownPath)!);
                 await File.WriteAllTextAsync(markdownPath, FeaturePlanMarkdownRenderer.Render(plan), cancellationToken);
@@ -153,8 +162,9 @@ namespace CodeAssistant.Lib.Planning
         }
 
         /// <summary>Runs a reviewed phase: the agent works until it declares the phase complete, then the user approves or sends it back with feedback.</summary>
-        private async Task RunPhaseAsync(AgentConversation conversation, PlanningPhase phase, string prompt, PlannerPrompts plannerPrompts, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, CancellationToken cancellationToken)
+        private async Task RunPhaseAsync(AgentConversation conversation, PlanningPhase phase, string prompt, PlannerPrompts plannerPrompts, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, PlanningCostTracker tracker, CancellationToken cancellationToken)
         {
+            tracker.Phase = phase;
             interaction.OnPhaseChanged(phase);
             interactionTools.Phase = phase;
             string reminder = plannerPrompts.CompletionReminder(phase);

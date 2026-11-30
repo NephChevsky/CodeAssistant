@@ -549,14 +549,60 @@ main {
   font-size: 13px;
 }
 
-.markdown table {
+.markdown table,
+.plan-costs table {
   border-collapse: collapse;
 }
 
 .markdown th,
-.markdown td {
+.markdown td,
+.plan-costs th,
+.plan-costs td {
   border: 1px solid var(--border);
   padding: 4px 8px;
+}
+
+.plan-costs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-costs h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.plan-costs p {
+  margin: 0;
+}
+
+.plan-costs .hint {
+  padding: 0;
+}
+
+.plan-costs-total {
+  font-weight: 600;
+}
+
+.plan-costs-section,
+.plan-costs-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-costs-run + .plan-costs-run {
+  margin-top: 8px;
+}
+
+.plan-costs th {
+  text-align: left;
+}
+
+.plan-costs-amount {
+  text-align: right;
 }
 
 .markdown a {

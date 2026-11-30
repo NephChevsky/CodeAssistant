@@ -54,12 +54,24 @@ public sealed class ImplementationRunnerTests
             s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"),
             s => AssertModel(s, "implementer", "claude-opus-5.5", "medium"),
             s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"));
+        Assert.DoesNotContain("costs", Assert.Single(llm.OrchestratorPrompts));
         string[] parents = repo.Git(repo.Root, "rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(" ");
         Assert.Equal(3, parents.Length);
         Assert.Equal(initialHead, parents[1]);
         Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
         FeaturePlan plan = FeaturePlanJson.Deserialize(repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
         Assert.Equal(PlanTaskStatus.Done, Assert.Single(Assert.Single(plan.Phases).Tasks).Status);
+        ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
+        Assert.Equal(ImplementationRunOutcome.Completed, run.Outcome);
+        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(0.175m, run.Total);
+        Assert.Equal(run.Sessions.Sum(s => s.Cost), run.Total);
+        Assert.Collection(run.Sessions,
+            s => AssertSessionCost(s, "orchestrator", AgentRole.Orchestrator, [], "high", 0.10m),
+            s => AssertSessionCost(s, "impl-1", AgentRole.Implementer, ["T1.1"], "medium", 0.02m),
+            s => AssertSessionCost(s, "review-2", AgentRole.Reviewer, ["T1.1"], "medium", 0.01m),
+            s => AssertSessionCost(s, "impl-3", AgentRole.Implementer, ["T1.1"], "medium", 0.03m),
+            s => AssertSessionCost(s, "review-4", AgentRole.Reviewer, ["T1.1"], "medium", 0.015m));
         Assert.False(Directory.Exists(result.WorktreePath));
         Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain").Trim());
     }
@@ -115,6 +127,14 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(2, llm.Sessions.Count);
         AssertModel(llm.Sessions[0], "orchestrator", "claude-opus-5.5", "high");
         AssertModel(llm.Sessions[1], "implementer", "claude-opus-5.5", "medium");
+        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(Path.Combine(result.WorktreePath, "Plans", "feature.plan.json")));
+        ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
+        Assert.Equal(ImplementationRunOutcome.Stopped, run.Outcome);
+        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(0.12m, run.Total);
+        Assert.Collection(run.Sessions,
+            s => AssertSessionCost(s, "orchestrator", AgentRole.Orchestrator, [], "high", 0.10m),
+            s => AssertSessionCost(s, "impl-1", AgentRole.Implementer, ["T1.1"], "medium", 0.02m));
     }
 
     private static ImplementationGitFixture CreateRepo() => new(new PlanTask
@@ -133,6 +153,16 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(role, session.Role);
         Assert.Equal(model, session.Options.Model);
         Assert.Equal(effort, session.Options.ReasoningEffort);
+    }
+
+    private static void AssertSessionCost(AgentSessionCost session, string agentId, AgentRole role, string[] taskIds, string effort, decimal cost)
+    {
+        Assert.Equal(agentId, session.AgentId);
+        Assert.Equal(role, session.Role);
+        Assert.Equal(taskIds, session.TaskIds);
+        Assert.Equal("claude-opus-5.5", session.Model);
+        Assert.Equal(effort, session.ReasoningEffort);
+        Assert.Equal(cost, session.Cost);
     }
 
     private sealed class RecordingInteraction(List<string> events, Action? beforeReview = null) : IImplementationInteraction
@@ -167,6 +197,7 @@ public sealed class ImplementationRunnerTests
         private int _reviewers;
         public List<(string Role, LLMSessionOptions Options)> Sessions { get; } = [];
         public List<string> ImplementerPrompts { get; } = [];
+        public List<string> OrchestratorPrompts { get; } = [];
         public List<string> SpawnReports { get; } = [];
         public string EarlyCompleteResult { get; private set; } = "";
 
@@ -191,7 +222,14 @@ public sealed class ImplementationRunnerTests
         {
             private int _turn;
             public string SessionId => $"{role}-{number}";
-            public decimal SessionCost => 0;
+            public decimal SessionCost => (role, number) switch
+            {
+                ("orchestrator", _) => 0.10m,
+                ("implementer", 1) => 0.02m,
+                ("implementer", _) => 0.03m,
+                ("reviewer", 1) => 0.01m,
+                _ => 0.015m,
+            };
 
             public async IAsyncEnumerable<LLMStreamItem> AskStreamingAsync(string prompt, IReadOnlyList<ChatAttachment>? attachments = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
             {
@@ -200,6 +238,7 @@ public sealed class ImplementationRunnerTests
                 if (role == "orchestrator")
                 {
                     Assert.Equal(1, _turn);
+                    owner.OrchestratorPrompts.Add(prompt);
                     owner.SpawnReports.Add(await Invoke(OrchestratorTools.SpawnImplementerName, cancellationToken, ("taskIds", new[] { "T1.1" })));
                     if (owner._nonCompleting)
                     {
@@ -242,6 +281,7 @@ public sealed class ImplementationRunnerTests
                     owner._events.Add("review:" + verdict);
                 }
                 yield return new LLMTextChunk("script turn complete");
+                yield return new LLMUsageUpdate(_turn == 1 ? SessionCost : 0m, SessionCost);
             }
 
             private async Task<string> Invoke(string name, CancellationToken cancellationToken, params (string Name, object Value)[] values)

@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json.Serialization;
 
 namespace CodeAssistant.Lib.Models
 {
@@ -34,6 +35,9 @@ namespace CodeAssistant.Lib.Models
 
         [Description("Open questions or optional improvements for the user to consider.")]
         public List<string> FurtherConsiderations { get; set; } = [];
+
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public PlanCostReport? Costs { get; set; }
     }
 
     public class PlanPhase

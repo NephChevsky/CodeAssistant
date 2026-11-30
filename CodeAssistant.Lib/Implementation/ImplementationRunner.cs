@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CodeAssistant.Lib.Agents;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
@@ -15,12 +16,50 @@ namespace CodeAssistant.Lib.Implementation
             interaction.OnStateChanged(RunState.Preparing);
             GitClient git = new();
             ImplementationWorkspace workspace = await ImplementationWorkspace.OpenAsync(request, options, git, cancellationToken);
+            RunCostTracker costs = new(interaction.OnUsage, DateTimeOffset.UtcNow);
+            workspace.AttachRunCosts(costs.Snapshot);
+            ImplementationRunOutcome outcome = ImplementationRunOutcome.Failed;
+            bool merged = false;
+            try
+            {
+                ImplementationResult result = await OrchestrateAsync(request, interaction, git, workspace, costs, cancellationToken);
+                (outcome, merged) = result.Outcome switch
+                {
+                    RunState.Completed => (ImplementationRunOutcome.Completed, true),
+                    RunState.Stopped => (ImplementationRunOutcome.Stopped, false),
+                    RunState.MergeFailed => (ImplementationRunOutcome.MergeFailed, false),
+                    _ => (ImplementationRunOutcome.Failed, false),
+                };
+                return result;
+            }
+            catch (OperationCanceledException)
+            {
+                outcome = ImplementationRunOutcome.Cancelled;
+                throw;
+            }
+            finally
+            {
+                // After a merge the worktree may be gone; every other exit keeps its costs uncommitted in the worktree.
+                if (!merged)
+                    await SaveCostsBestEffortAsync(workspace, costs, outcome);
+            }
+        }
+
+        private static async Task SaveCostsBestEffortAsync(ImplementationWorkspace workspace, RunCostTracker costs, ImplementationRunOutcome outcome)
+        {
+            costs.SetOutcome(outcome);
+            try { await workspace.SaveCostsAsync(CancellationToken.None); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException) { }
+        }
+
+        private async Task<ImplementationResult> OrchestrateAsync(ImplementationRequest request, IImplementationInteraction interaction, GitClient git,
+            ImplementationWorkspace workspace, RunCostTracker costs, CancellationToken cancellationToken)
+        {
             foreach (PlanTask task in workspace.Plan.Phases.SelectMany(phase => phase.Tasks))
                 interaction.OnTaskStatusChanged(task.Id, task.Status);
 
             ImplementationPrompts prompts = new(promptLibrary);
             FileClaims claims = new();
-            RunCostTracker costs = new(interaction.OnUsage);
             SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, claims, git, interaction, costs);
             AgentConversation? conversation = null;
             void Invoked(string name, string detail)
@@ -38,14 +77,16 @@ namespace CodeAssistant.Lib.Implementation
             }, cancellationToken);
             conversation = new AgentConversation(session, text => interaction.OnAgentMessage("orchestrator", text), (_, cost) => costs.Update("orchestrator", cost));
             string summary = "Orchestrator did not complete.";
-            interaction.OnAgentStarted(new AgentInfo("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort));
+            AgentInfo orchestratorInfo = new("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort);
+            costs.Register(orchestratorInfo);
+            interaction.OnAgentStarted(orchestratorInfo);
             try
             {
                 interaction.OnStateChanged(RunState.Running);
                 string resumeNote = workspace.IsResumed
                     ? "This run resumes an existing worktree. Remaining tasks: " + string.Join(", ", workspace.Plan.Phases.SelectMany(p => p.Tasks).Where(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)).Select(t => t.Id)) + ". Done and Skipped tasks are kept."
                     : string.Empty;
-                string prompt = prompts.OrchestratorStart(workspace.Plan.Title, request.RepositoryName, workspace.WorktreePath, FeaturePlanJson.Serialize(workspace.Plan), resumeNote);
+                string prompt = prompts.OrchestratorStart(workspace.Plan.Title, request.RepositoryName, workspace.WorktreePath, FeaturePlanJson.SerializeForAgent(workspace.Plan), resumeNote);
                 while (true)
                 {
                     RunCompletion completion = await conversation.AwaitCompletionAsync(prompt, orchestratorTools.TakeCompletion, prompts.OrchestratorReminder(), options.MaxCompletionReminders, cancellationToken);
@@ -68,6 +109,8 @@ namespace CodeAssistant.Lib.Implementation
                     }
 
                     interaction.OnStateChanged(RunState.Merging);
+                    costs.SetOutcome(ImplementationRunOutcome.Completed);
+                    await workspace.SaveCostsAsync(cancellationToken);
                     await workspace.CommitPlanAsync("Finalize plan statuses", cancellationToken);
                     string? targetBranch = await git.GetCurrentBranchAsync(workspace.RepositoryRoot);
                     MergeResult merge = await workspace.MergeAsync(cancellationToken);
