@@ -76,6 +76,34 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public async Task SecretSplitAcrossOutputStreams_IsRedactedAfterMerge()
+        {
+            const string name = "ConnectionStrings__CrossStreamTest";
+            const string otherName = "ConnectionStrings__CrossStreamReverseTest";
+            const string secret = "synthetic-cross-stream-secret";
+            const string reversed = "stream-secretsynthetic-cross-";
+            string? previous = Environment.GetEnvironmentVariable(name);
+            string? otherPrevious = Environment.GetEnvironmentVariable(otherName);
+            Environment.SetEnvironmentVariable(name, secret);
+            Environment.SetEnvironmentVariable(otherName, reversed);
+            try
+            {
+                string command = OperatingSystem.IsWindows()
+                    ? "[Console]::Out.Write('synthetic-cross-'); [Console]::Out.Close(); Start-Sleep -Milliseconds 200; [Console]::Error.Write('stream-secret')"
+                    : "printf synthetic-cross-; exec 1>&-; sleep 0.2; printf stream-secret >&2";
+                CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None);
+                Assert.DoesNotContain(secret, result.Output);
+                Assert.DoesNotContain(reversed, result.Output);
+                Assert.Contains("***", result.Output);
+            }
+            finally
+            {
+                Environment.SetEnvironmentVariable(name, previous);
+                Environment.SetEnvironmentVariable(otherName, otherPrevious);
+            }
+        }
+
+        [Fact]
         public async Task Timeout_KillsTheChildTreeWithinBoundedTime()
         {
             string ChildCommand(int seconds) => OperatingSystem.IsWindows()

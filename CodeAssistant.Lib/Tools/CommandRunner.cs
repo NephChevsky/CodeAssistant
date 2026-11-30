@@ -81,7 +81,7 @@ namespace CodeAssistant.Lib.Tools
             }
 
             stopwatch.Stop();
-            return new CommandResult(timedOut ? null : process.ExitCode, timedOut, output.GetOutput(), stopwatch.Elapsed);
+            return new CommandResult(timedOut ? null : process.ExitCode, timedOut, Redact(output.GetOutput(), sensitiveValues), stopwatch.Elapsed);
         }
 
         internal static string[] SensitiveEnvironmentValues(IEnumerable<string>? additionalSensitiveNames = null)
