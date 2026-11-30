@@ -70,7 +70,7 @@
           "title": "Planner cost tests",
           "description": "Create CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs, using a scripted ILLMService/ILLMSession in the style of ImplementationRunnerTests. The session yields \u0060LLMUsageUpdate\u0060 items with increasing cumulative SessionCost and calls the planner tools from \u0060options.Tools\u0060: complete_discovery, complete_alignment and submit_plan, with a plan that passes validation in a temporary git repository. A fake IPlanningInteraction sends Discovery back once with feedback, then approves. The tests:\n(a) Assert that the saved \u0060.plan.json\u0060 has \u0060costs.planning.phases\u0060 for discovery (including the feedback round), alignment, design and refinement, with the expected values; that Total equals their sum and Shared is false; and that the \u0060.plan.md\u0060 contains no cost.\n(b) Submit a plan containing a \u0060costs\u0060 argument and assert that the saved costs come from the tracker, not from the agent.\n(c) Assert that the submit_plan JSON schema (\u0060AIFunction.JsonSchema\u0060) does not contain \u0060costs\u0060.\n(d) Multi-repository: a sandbox with two git repositories and two submitted plans. Both files get the same planning Total, Shared = true, and SharedWith lists the other repository root.",
           "complexity": "high",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
           ],
