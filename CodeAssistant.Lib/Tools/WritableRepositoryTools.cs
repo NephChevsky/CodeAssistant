@@ -19,8 +19,9 @@ namespace CodeAssistant.Lib.Tools
         private readonly HashSet<string> _protectedPaths;
         private readonly GitClient _git;
         private readonly Action<string, string>? _onInvoked;
+        private readonly Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? _diff;
 
-        public WritableRepositoryTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null)
+        public WritableRepositoryTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
         {
             _sandbox = sandbox;
             _options = options;
@@ -28,6 +29,7 @@ namespace CodeAssistant.Lib.Tools
             _claims = claims;
             _git = git;
             _onInvoked = onInvoked;
+            _diff = diff;
             if (sandbox.Root is null) throw new ArgumentException("A repository root is required.", nameof(sandbox));
             _protectedPaths = new HashSet<string>(OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
             foreach (string path in protectedPaths) _protectedPaths.Add(_sandbox.ToRelative(ResolvePath(path)));
@@ -45,9 +47,9 @@ namespace CodeAssistant.Lib.Tools
             ];
         }
 
-        public static IReadOnlyList<AIFunction> CreateReviewerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null)
+        public static IReadOnlyList<AIFunction> CreateReviewerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
         {
-            WritableRepositoryTools tools = new(sandbox, options, taskId, claims, protectedPaths, git, onInvoked);
+            WritableRepositoryTools tools = new(sandbox, options, taskId, claims, protectedPaths, git, onInvoked, diff);
             return
             [
                 AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree."),
@@ -130,13 +132,13 @@ namespace CodeAssistant.Lib.Tools
                 return "Error: " + ex.Message;
             }
         }
-        public async Task<string> GitDiffAsync([Description("Optional paths to include in the diff, relative to the worktree.")] string[]? paths = null)
+        public async Task<string> GitDiffAsync([Description("Optional paths to include in the diff, relative to the worktree.")] string[]? paths = null, CancellationToken cancellationToken = default)
         {
             _onInvoked?.Invoke(GitDiffName, paths is null ? "." : string.Join(", ", paths));
             try
             {
                 string[]? relative = paths?.Select(path => _sandbox.ToRelative(ResolvePath(path))).ToArray();
-                return await _git.DiffAsync(_sandbox.Root!, relative);
+                return _diff is null ? await _git.DiffAsync(_sandbox.Root!, relative) : await _diff(relative, cancellationToken);
             }
             catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or ArgumentException or NotSupportedException or GitException or System.ComponentModel.Win32Exception)
             {

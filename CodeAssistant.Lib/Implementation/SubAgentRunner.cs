@@ -80,7 +80,7 @@ namespace CodeAssistant.Lib.Implementation
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ReviewerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _claims, _workspace.ProtectedPaths, _git, Invoked),
+                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _claims, _workspace.ProtectedPaths, _git, Invoked, _workspace.DiffAsync),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {

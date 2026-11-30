@@ -29,19 +29,23 @@ namespace CodeAssistant.Lib.Tools
         private readonly ISubAgentRunner _runner;
         private readonly IImplementationInteraction _interaction;
         private readonly ImplementationOptions _options;
+        private readonly Action<string, string>? _onInvoked;
+        private readonly CancellationToken _runCancellationToken;
         private readonly object _lock = new();
         private readonly SemaphoreSlim _transition = new(1, 1);
         private readonly Dictionary<string, TaskState> _states = new(StringComparer.Ordinal);
         private bool _feedbackRound;
         private RunCompletion? _completion;
 
-        public OrchestratorTools(ImplementationWorkspace workspace, FileClaims claims, ISubAgentRunner runner, IImplementationInteraction interaction, ImplementationOptions options)
+        public OrchestratorTools(ImplementationWorkspace workspace, FileClaims claims, ISubAgentRunner runner, IImplementationInteraction interaction, ImplementationOptions options, Action<string, string>? onInvoked = null, CancellationToken runCancellationToken = default)
         {
             _workspace = workspace;
             _claims = claims;
             _runner = runner;
             _interaction = interaction;
             _options = options;
+            _onInvoked = onInvoked;
+            _runCancellationToken = runCancellationToken;
             foreach (PlanTask task in Tasks) _states.Add(task.Id, new TaskState());
         }
 
@@ -65,6 +69,9 @@ namespace CodeAssistant.Lib.Tools
             [Description("Reasoning effort override.")] string? reasoningEffort = null,
             CancellationToken cancellationToken = default)
         {
+            Invoked(SpawnImplementerName, taskIds is null ? "" : string.Join(", ", taskIds));
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_runCancellationToken, cancellationToken);
+            cancellationToken = linked.Token;
             await _transition.WaitAsync(cancellationToken);
             List<PlanTask> selected = [];
             AgentModel selectedModel;
@@ -147,6 +154,9 @@ namespace CodeAssistant.Lib.Tools
 
         public async Task<string> SpawnReviewerAsync(string taskId, string? model = null, string? reasoningEffort = null, CancellationToken cancellationToken = default)
         {
+            Invoked(SpawnReviewerName, taskId);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_runCancellationToken, cancellationToken);
+            cancellationToken = linked.Token;
             PlanTask? task;
             TaskReport report;
             AgentModel selectedModel;
@@ -203,6 +213,9 @@ namespace CodeAssistant.Lib.Tools
 
         public async Task<string> SkipTaskAsync(string taskId, string reason, CancellationToken cancellationToken = default)
         {
+            Invoked(SkipTaskName, taskId);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_runCancellationToken, cancellationToken);
+            cancellationToken = linked.Token;
             await _transition.WaitAsync(cancellationToken);
             try
             {
@@ -222,17 +235,26 @@ namespace CodeAssistant.Lib.Tools
             finally { _transition.Release(); }
         }
 
-        public Task<string> AskUserAsync(string question, string[]? choices = null, bool allowFreeform = true, CancellationToken cancellationToken = default) =>
-            _interaction.AskUserAsync(new PlannerQuestion(question, choices ?? [], allowFreeform || choices is not { Length: > 0 }), cancellationToken);
+        public async Task<string> AskUserAsync(string question, string[]? choices = null, bool allowFreeform = true, CancellationToken cancellationToken = default)
+        {
+            Invoked(PlannerInteractionTools.AskUserName, question);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_runCancellationToken, cancellationToken);
+            return await _interaction.AskUserAsync(new PlannerQuestion(question, choices ?? [], allowFreeform || choices is not { Length: > 0 }), linked.Token);
+        }
 
         public string StopRun(string reason)
         {
+            Invoked(StopRunName, reason);
+            _runCancellationToken.ThrowIfCancellationRequested();
             lock (_lock) _completion = new(RunState.Stopped, reason);
             return "Run stopped: " + reason;
         }
 
         public async Task<string> CompleteRunAsync(string summary, CancellationToken cancellationToken = default)
         {
+            Invoked(CompleteRunName, summary);
+            using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(_runCancellationToken, cancellationToken);
+            cancellationToken = linked.Token;
             await _transition.WaitAsync(cancellationToken);
             try
             {
@@ -249,6 +271,12 @@ namespace CodeAssistant.Lib.Tools
 
         public RunCompletion? TakeCompletion() { lock (_lock) { RunCompletion? result = _completion; _completion = null; return result; } }
         public void BeginFeedbackRound() { lock (_lock) { _feedbackRound = true; _completion = null; } }
+
+        private void Invoked(string name, string? detail)
+        {
+            string summary = detail ?? string.Empty;
+            _onInvoked?.Invoke(name, summary.Length > 160 ? summary[..160] + "…" : summary);
+        }
 
         private async Task SetStatusAsync(PlanTask task, PlanTaskStatus status, CancellationToken cancellationToken)
         {
