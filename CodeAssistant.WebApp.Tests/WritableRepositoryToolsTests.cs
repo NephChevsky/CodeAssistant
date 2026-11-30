@@ -82,6 +82,30 @@ namespace CodeAssistant.WebApp.Tests
             }
         }
 
+        [Fact]
+        public void GitDirectory_RejectsExistingAndNewFiles()
+        {
+            string gitDirectory = Path.Combine(_root, ".git");
+            Directory.CreateDirectory(gitDirectory);
+            string config = Path.Combine(gitDirectory, "config");
+            File.WriteAllText(config, "before");
+            byte[] original = File.ReadAllBytes(config);
+            Assert.StartsWith("Error: ", _tools.WriteFile(".git/config", "changed"));
+            Assert.StartsWith("Error: ", _tools.EditFile(".git/config", "before", "changed"));
+            Assert.StartsWith("Error: ", _tools.DeleteFile(".git/config"));
+            Assert.StartsWith("Error: ", _tools.WriteFile(".git/newfile", "changed"));
+            Assert.Equal(original, File.ReadAllBytes(config));
+            Assert.False(File.Exists(Path.Combine(gitDirectory, "newfile")));
+            if (OperatingSystem.IsWindows())
+            {
+                Assert.StartsWith("Error: ", _tools.WriteFile(".GiT/config", "changed"));
+                Assert.StartsWith("Error: ", _tools.EditFile(".GIT/config", "before", "changed"));
+                Assert.StartsWith("Error: ", _tools.DeleteFile(".Git/config"));
+                Assert.StartsWith("Error: ", _tools.WriteFile(".GIT/newfile", "changed"));
+                Assert.Equal(original, File.ReadAllBytes(config));
+            }
+        }
+
         private static void RunGit(string directory, params string[] arguments)
         {
             var start = new System.Diagnostics.ProcessStartInfo("git") { WorkingDirectory = directory, RedirectStandardError = true, RedirectStandardOutput = true };
@@ -90,6 +114,23 @@ namespace CodeAssistant.WebApp.Tests
             string error = process.StandardError.ReadToEnd();
             process.WaitForExit();
             Assert.True(process.ExitCode == 0, error);
+        }
+
+        [DirectoryLinksFact]
+        public void DirectoryCreation_RejectsIntermediateLinkWithoutCreatingOutsideDirectories()
+        {
+            string ancestor = Path.Combine(_root, "ancestor");
+            string outside = Path.Combine(_parent, "outside");
+            Directory.CreateDirectory(ancestor);
+            Directory.CreateDirectory(outside);
+            string link = Path.Combine(ancestor, "link");
+            Assert.True(TryCreateDirectoryLink(link, outside));
+            try
+            {
+                Assert.StartsWith("Error: ", _tools.WriteFile("ancestor/link/new/deeper/file.txt", "content"));
+                Assert.Empty(Directory.GetFileSystemEntries(outside));
+            }
+            finally { Directory.Delete(link); }
         }
 
         [DirectoryLinksFact]
