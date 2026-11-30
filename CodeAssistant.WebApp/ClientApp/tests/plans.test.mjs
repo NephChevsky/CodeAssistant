@@ -71,6 +71,69 @@ test('plans view lists plans by repository and shows the selected plan', async (
   assert.equal(find(tree, byComponent('Markdown'))?.props.text, '# Plan: Cost reporting');
   assert.equal(find(tree, byComponent('PlanTasks')), undefined);
   assert.ok(text(find(tree, (node) => node.props?.className === 'plans-detail')).includes('No task data (missing .plan.json).'));
+  assert.equal(find(tree, (node) => node.type === 'button' && node.props.children === 'Implement').props.disabled, true);
+});
+
+test('plans view starts implementation and navigates to the run', async () => {
+  const implementationPlan = {
+    name: 'CodeAssistant',
+    path: 'D:\\dev\\CodeAssistant',
+    plans: [{ fileName: '20261130-implement.plan.md', title: 'Implement plan', date: '2026-11-30', taskCount: 1, doneCount: 0, hasTasks: true, inWorktree: false }],
+  };
+  const document = { repository: 'CodeAssistant', fileName: '20261130-implement.plan.md', markdown: '# Implement plan', plan, planError: null, worktreePath: null };
+  const harness = createHarness({
+    invoke: async (method) => {
+      if (method === 'ListPlans') return [implementationPlan];
+      if (method === 'GetPlan') return document;
+      if (method === 'StartImplementation') return 'run-123';
+    },
+  });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  await planButton(tree, 'Implement plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+
+  const implement = find(tree, (node) => node.type === 'button' && node.props.children === 'Implement');
+  assert.ok(implement);
+  assert.equal(implement.props.disabled, false);
+  await implement.props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['StartImplementation', { repository: 'CodeAssistant', fileName: '20261130-implement.plan.md' }]);
+  assert.deepEqual(harness.navigations, [['/runs', { state: { runId: 'run-123' } }]]);
+  tree = harness.render(PlansView, { connected: false, active: true });
+  assert.equal(find(tree, (node) => node.type === 'button' && node.props.children === 'Implement').props.disabled, true);
+});
+
+test('plans view shows worktree state and implementation hub errors inline', async () => {
+  const worktreePlan = {
+    name: 'CodeAssistant',
+    path: 'D:\\dev\\CodeAssistant',
+    plans: [{ fileName: '20261130-resume.plan.md', title: 'Resume plan', date: '2026-11-30', taskCount: 1, doneCount: 0, hasTasks: true, inWorktree: true }],
+  };
+  const document = { repository: 'CodeAssistant', fileName: '20261130-resume.plan.md', markdown: '# Resume plan', plan, planError: null, worktreePath: 'C:\\worktrees\\plan' };
+  const harness = createHarness({
+    invoke: async (method) => {
+      if (method === 'ListPlans') return [worktreePlan];
+      if (method === 'GetPlan') return document;
+      if (method === 'StartImplementation') throw new Error('A run is already active.');
+    },
+  });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.ok(text(planButton(tree, 'Resume plan')).includes('in worktree'));
+  await planButton(tree, 'Resume plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+
+  const resume = find(tree, (node) => node.type === 'button' && node.props.children === 'Resume implementation');
+  assert.ok(resume);
+  assert.equal(resume.props.disabled, false);
+  await resume.props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.ok(text(find(tree, (node) => node.props?.className === 'plans-detail')).includes('A run is already active.'));
+  assert.deepEqual(harness.navigations, []);
 });
 
 test('plans view clears the selection when the plan disappears on refresh', async () => {

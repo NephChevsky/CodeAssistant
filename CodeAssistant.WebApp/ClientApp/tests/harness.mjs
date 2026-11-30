@@ -57,9 +57,11 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
   };
   const jsx = (type, props) => ({ type, props });
   const markdownModule = { Markdown: function Markdown() {} };
+  const navigations = [];
   const modules = {
     react,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
+    'react-router-dom': { useNavigate: () => (path, options) => navigations.push([path, options]) },
     '../hub': { connection, errorMessage: String },
     '../components/Markdown': markdownModule,
     './Markdown': markdownModule,
@@ -87,6 +89,7 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
     getStream: () => stream,
     handlers,
     invocations,
+    navigations,
   };
 }
 
