@@ -269,7 +269,7 @@
           "title": "README: live reasoning and tool activity",
           "description": "Update README.md. In the \u0027Web app\u0027 section, add that the Plan and Chat views stream the model\u0027s reasoning live in a collapsible Thinking block, which collapses when the turn moves on, and show a \u0027Running \u003Ctool\u003E\u2026\u0027 status while a tool runs. Note that reasoning text depends on the model, is display-only and is not saved in plan files. In \u0027Implementation runs\u0027, say that the Runs tab shows per-agent Thinking blocks and tool activity. In the per-run limits paragraph, extend \u0027the oldest message, tool, and usage events are evicted first\u0027 to include reasoning and toolStarted events. Mention that LLMLib 0.4.0 and CopilotLib 0.7.0 or later are required.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 2.7495031,
+        "total": 2.8613240,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -634,7 +634,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.3174920
+            "cost": 0.3357658
           },
           {
             "agentId": "impl-1",
@@ -875,6 +875,26 @@
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
             "cost": 0.2412778
+          },
+          {
+            "agentId": "impl-25",
+            "role": "implementer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0655682
+          },
+          {
+            "agentId": "review-26",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0279789
           }
         ]
       }

@@ -14,6 +14,8 @@ The app asks for a GitHub token on start. Type `exit` to quit.
 
 `CodeAssistant.WebApp` is an ASP.NET Core app with a React front end (`ClientApp`), offering the chat modes and the feature planner. It only listens on `http://localhost:5080` and has no authentication. Requires Node.js. The Chat and Plan views show the current session cost, updated live, in US dollars (GitHub AI credits / 100). The Plans tab lists the plans saved in `Plans/` by the git repositories under `DevFolder`, and shows each plan's markdown and its tasks (from the `.plan.json`). Saved `.plan.md` files no longer contain the task tables, because tasks live in the `.plan.json`.
 
+The Plan and Chat views stream the model's reasoning live in a collapsible Thinking block, which collapses when the turn moves on, and show a `Running <tool>…` status while a tool runs. Reasoning text depends on the model, is display-only, and is not saved in plan files. The app requires LLMLib 0.4.0 and CopilotLib 0.7.0 or later.
+
 Planning costs are saved in the `.plan.json` `costs.planning` section, one entry per phase (Discovery, Alignment, Design, Refinement); feedback and revision rounds are added to the cost of their phase. When one session plans several repositories, each plan receives the full session cost, flagged as shared (`shared`, `sharedWith`). Costs are app-owned: they are not written to the `.plan.md`, are ignored by the plan merge check, and are hidden from agents (removed from the `submit_plan` schema and the orchestrator prompt; any costs an agent submits are discarded). The Plans tab shows each plan's total in the list and, in the detail, the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals.
 
 ```powershell
@@ -25,7 +27,7 @@ In development, the Vite dev server is started automatically and the browser ope
 
 ## Implementation runs
 
-In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events.
+In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events. It also shows a live, collapsible Thinking block per agent turn and the tool each agent is currently running. Reasoning and tool-start events are display-only and count against the replay budget described below.
 
 Each run has an orchestrator that coordinates the work, an implementer for each task, and a reviewer that checks each completed task. The default models are:
 
@@ -55,7 +57,7 @@ A best-effort command policy blocks `gh`; Git subcommands `push`, `remote`, `fet
 
 The default command timeout is 10 minutes, capped by a configurable maximum that also defaults to 10 minutes; captured output is capped at 30,000 characters by default.
 
-Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, and usage events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, usage, reasoning, and toolStarted events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
 
 ### Accepted residual risks
 
