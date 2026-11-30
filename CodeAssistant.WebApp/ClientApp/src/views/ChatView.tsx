@@ -4,11 +4,16 @@ import { connection, errorMessage } from '../hub';
 import type { ChatChunk } from '../types';
 import { Markdown } from '../components/Markdown';
 import { SessionCost } from '../components/SessionCost';
+import { ThinkingBlock } from '../components/ThinkingBlock';
 import { defaultModelSettings, ModelPicker, type ModelSettings } from '../components/ModelPicker';
 
-type Entry = { id: number; role: 'user' | 'assistant' | 'tool' | 'error'; text: string };
+type Entry = { id: number; role: 'user' | 'assistant' | 'tool' | 'error' | 'reasoning'; text: string; live?: boolean };
 
 let nextId = 0;
+
+function isReplyingOrThinking(entry: Entry | undefined) {
+  return entry?.role === 'assistant' || (entry?.role === 'reasoning' && !!entry.live);
+}
 
 export function ChatView({ connected }: { connected: boolean }) {
   const [productionMode, setProductionMode] = useState(true);
@@ -18,6 +23,7 @@ export function ChatView({ connected }: { connected: boolean }) {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [activity, setActivity] = useState<string | null>(null);
   const subscription = useRef<ISubscription<ChatChunk> | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
 
@@ -41,6 +47,29 @@ export function ChatView({ connected }: { connected: boolean }) {
         ? [...e.slice(0, -1), { ...last, text: last.text + text }]
         : [...e, { id, role: 'assistant', text }];
     });
+  }
+
+  function appendReasoning(text: string) {
+    const id = nextId++;
+    setEntries((e) => {
+      const last = e.at(-1);
+      return last?.role === 'reasoning' && last.live
+        ? [...e.slice(0, -1), { ...last, text: last.text + text }]
+        : [...e, { id, role: 'reasoning', text, live: true }];
+    });
+  }
+
+  function endTrailingReasoning() {
+    setEntries((e) => {
+      const last = e.at(-1);
+      return last?.role === 'reasoning' && last.live ? [...e.slice(0, -1), { ...last, live: false }] : e;
+    });
+    setActivity(null);
+  }
+
+  function endAllReasoning() {
+    setEntries((e) => (e.some((x) => x.live) ? e.map((x) => (x.live ? { ...x, live: false } : x)) : e));
+    setActivity(null);
   }
 
   async function send() {
@@ -68,18 +97,26 @@ export function ChatView({ connected }: { connected: boolean }) {
       next: (chunk) => {
         if (chunk.kind === 'usage') {
           setSessionCost(chunk.sessionCost ?? 0);
+        } else if (chunk.kind === 'reasoning') {
+          appendReasoning(chunk.text);
+        } else if (chunk.kind === 'toolStarted') {
+          setActivity(`Running ${chunk.toolName}…`);
         } else if (chunk.kind === 'tool') {
+          endTrailingReasoning();
           append('tool', `${chunk.toolName}: ${chunk.text}`);
         } else {
+          endTrailingReasoning();
           appendReply(chunk.text);
         }
       },
       complete: () => {
         subscription.current = null;
+        endAllReasoning();
         setBusy(false);
       },
       error: (err) => {
         subscription.current = null;
+        endAllReasoning();
         append('error', errorMessage(err));
         setBusy(false);
       },
@@ -89,6 +126,7 @@ export function ChatView({ connected }: { connected: boolean }) {
   function stop() {
     subscription.current?.dispose();
     subscription.current = null;
+    endAllReasoning();
     setBusy(false);
   }
 
@@ -117,12 +155,20 @@ export function ChatView({ connected }: { connected: boolean }) {
       </div>
       <div className="messages">
         {entries.length === 0 && <p className="hint">Ask anything. The assistant can read any file on this machine but cannot modify anything.</p>}
-        {entries.map((entry) => (
-          <div key={entry.id} className={`message message-${entry.role}`}>
-            {entry.role === 'assistant' ? <Markdown text={entry.text} /> : entry.text}
-          </div>
+        {entries.map((entry) =>
+          entry.role === 'reasoning' ? (
+            <ThinkingBlock key={entry.id} text={entry.text} live={!!entry.live} />
+          ) : (
+            <div key={entry.id} className={`message message-${entry.role}`}>
+              {entry.role === 'assistant' ? <Markdown text={entry.text} /> : entry.text}
+            </div>
+          ),
+        )}
+        {busy && (activity ? (
+          <div className="message message-thinking">{activity}</div>
+        ) : (
+          !isReplyingOrThinking(entries.at(-1)) && <div className="message message-thinking">Thinking...</div>
         ))}
-        {busy && entries.at(-1)?.role !== 'assistant' && <div className="message message-thinking">Thinking...</div>}
         <div ref={bottom} />
       </div>
       <div className="composer">

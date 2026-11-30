@@ -221,7 +221,7 @@
           "title": "Chat view: Thinking blocks and tool activity",
           "description": "In ClientApp/src/views/ChatView.tsx: add the role \u0027reasoning\u0027 to \u0060Entry\u0060, with a \u0060live\u0060 flag. In the \u0060next\u0060 handler: \u0027reasoning\u0027 appends to the last entry when it is a live reasoning entry, otherwise adds a new live one. \u0027toolStarted\u0027 sets an \u0060activity\u0060 state to \u0060Running ${toolName}\u2026\u0060. \u0027tool\u0027 and \u0027text\u0027 first mark a trailing live reasoning entry as not live and clear \u0060activity\u0060. Note that \u0060appendReply\u0060 must not merge into a reasoning entry: it already checks \u0060role === \u0027assistant\u0027\u0060. In \u0060complete\u0060, \u0060error\u0060 and \u0060stop\u0060, mark reasoning entries not live and clear \u0060activity\u0060. Render reasoning entries with ThinkingBlock. Change the busy indicator so it shows \u0060activity\u0060 when set, otherwise \u0027Thinking...\u0027 only when the last entry is neither an assistant nor a live reasoning entry.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/ChatView.tsx"
           ],
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 2.6024588,
+        "total": 2.6522939,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -864,7 +864,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0254202
+            "cost": 0.0356663
           },
           {
             "agentId": "review-24",
@@ -874,7 +874,7 @@
             ],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1044796
+            "cost": 0.1440686
           }
         ]
       }
