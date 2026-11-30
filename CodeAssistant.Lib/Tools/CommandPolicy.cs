@@ -22,6 +22,11 @@ namespace CodeAssistant.Lib.Tools
         {
             ArgumentNullException.ThrowIfNull(command);
 
+            // PowerShell accepts several typographic quote characters; reject them conservatively.
+            if (OperatingSystem.IsWindows() && command.IndexOfAny(['\u2018', '\u2019', '\u201A', '\u201B', '\u201C', '\u201D', '\u201E']) >= 0)
+            {
+                return DenialReason;
+            }
             if (Regex.IsMatch(command, @"(?<![\w.\-])\.git(?![\w.\-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
             {
                 return DenialReason;
@@ -100,7 +105,7 @@ namespace CodeAssistant.Lib.Tools
                 {
                     if (c == quote)
                     {
-                        if (OperatingSystem.IsWindows() && quote == '\'' && i + 1 < command.Length && command[i + 1] == '\'')
+                        if (OperatingSystem.IsWindows() && quote == '\u0027' && i + 1 < command.Length && command[i + 1] == '\u0027')
                         {
                             word.Append(c);
                             quoted.Append(c);
@@ -129,7 +134,7 @@ namespace CodeAssistant.Lib.Tools
                         quoted.Append(c);
                     }
                 }
-                else if (c is '\'' or '"')
+                else if (c is '\u0027' or '"')
                 {
                     quote = c;
                     wordStarted = true;
@@ -146,7 +151,7 @@ namespace CodeAssistant.Lib.Tools
                         wordStarted = true;
                     }
                 }
-                else if (char.IsWhiteSpace(c) || c is ';' or '&' or '|' or '(' or ')')
+                else if (char.IsWhiteSpace(c) || IsBoundary(c))
                 {
                     if (wordStarted)
                     {
@@ -154,7 +159,7 @@ namespace CodeAssistant.Lib.Tools
                         word.Clear();
                         wordStarted = false;
                     }
-                    if (c is ';' or '&' or '|' or '(' or ')' or '\n' or '\r')
+                    if (IsBoundary(c))
                     {
                         tokens.Add(null);
                     }
@@ -176,7 +181,7 @@ namespace CodeAssistant.Lib.Tools
             }
             foreach (string content in quotedContents)
             {
-                if (content.IndexOfAny([' ', '\t', '\r', '\n', ';', '&', '|', '(', ')']) < 0)
+                if (content.IndexOfAny([' ', '\t', '\r', '\n', ';', '&', '|', '(', ')', '{', '}', '\u0060']) < 0)
                 {
                     continue;
                 }
@@ -187,7 +192,11 @@ namespace CodeAssistant.Lib.Tools
             return tokens;
         }
 
+        private static bool IsBoundary(char c) => c is ';' or '&' or '|' or '(' or ')' or '{' or '}' or '\n' or '\r' || (!OperatingSystem.IsWindows() && c == '\u0060');
+
         private static bool IsEscape(char c) => OperatingSystem.IsWindows() ? c == '`' : c == '\\';
     }
 }
+
+
 
