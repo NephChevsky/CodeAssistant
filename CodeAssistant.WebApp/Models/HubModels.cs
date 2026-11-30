@@ -25,7 +25,7 @@ namespace CodeAssistant.WebApp.Models
     public sealed record RepositoryInfo(string Name, string Path);
 
     /// <summary>A saved plan: <see cref="FileName"/> is the .plan.md file name, <see cref="Date"/> is yyyy-MM-dd from its yyyyMMdd- prefix, and <see cref="HasTasks"/> is false when the .plan.json is missing or invalid.</summary>
-    public sealed record PlanSummary(string FileName, string Title, string? Date, int TaskCount, int DoneCount, bool HasTasks, bool InWorktree = false);
+    public sealed record PlanSummary(string FileName, string Title, string? Date, int TaskCount, int DoneCount, bool HasTasks, bool InWorktree = false, decimal? TotalCost = null);
 
     public sealed record RunSummary(string? RunId, string PlanId, string Repository, string PlanFileName, string Title, string State, DateTimeOffset? StartedAt, decimal Cost, int TaskCount, int DoneCount, bool Active, bool Resumable);
 

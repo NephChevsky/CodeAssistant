@@ -47,7 +47,7 @@
           "title": "Track and save planning cost per phase",
           "description": "Create CodeAssistant.Lib/Planning/PlanningCostTracker.cs (internal, thread-safe). It has \u0060Phase { set; }\u0060 and \u0060Update(decimal sessionCost)\u0060, which adds \u0060sessionCost - lastSessionCost\u0060 (when positive) to the current phase. It also has \u0060Build(string? model, string? effort, IReadOnlyList\u003Cstring\u003E sharedWith)\u0060, which returns a \u0060PlanningCost\u0060 with the phases in order (Discovery, Alignment, Design, Refinement), Total = sum, Shared = sharedWith.Count \u003E 0, and CompletedAt = now.\n\nIn FeaturePlanner.PlanAsync:\n- Create the tracker, and give the AgentConversation an onUsage that calls \u0060tracker.Update(sessionCost)\u0060 and then \u0060interaction.OnUsage\u0060.\n- Set \u0060tracker.Phase\u0060 wherever \u0060interaction.OnPhaseChanged\u0060 is called for Discovery, Alignment, Design and Refinement. Feedback rounds of Discovery and Alignment are then added to their phase, and plan revisions to Refinement.\n- Before writing the files, set \u0060plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, \u003CRepositoryRoot of the other plans\u003E) }\u0060 for each plan. Each plan gets its own PlanningCost instance. The markdown is unchanged.\n\nIn PlannerInteractionTools, register \u0060submit_plan\u0060 (and the other planner tools) with \u0060FeaturePlanJson.AgentOptions\u0060, and set \u0060plan.Costs = null\u0060 in SubmitPlan so values from the agent are never kept.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Planning/PlanningCostTracker.cs",
             "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
@@ -97,7 +97,7 @@
           "title": "Per-session run cost tracker",
           "description": "Extend RunCostTracker:\n- The constructor takes \u0060Action\u003Cdecimal\u003E onUsage\u0060 and \u0060DateTimeOffset startedAt\u0060.\n- \u0060Register(AgentInfo agent)\u0060 adds an \u0060AgentSessionCost\u0060 (cost 0) keyed by agent id, so sessions that report no usage are still listed.\n- \u0060Update(id, sessionCost)\u0060 keeps its behaviour (latest cumulative cost, then onUsage with the run total) and also updates the session entry.\n- \u0060SetOutcome(ImplementationRunOutcome)\u0060 sets the outcome and FinishedAt (except for InProgress).\n- \u0060Snapshot()\u0060 returns a deep-copied \u0060ImplementationRunCost\u0060 under the lock, with Total = sum of session costs and sessions in registration order.\n\nIn SubAgentRunner, call \u0060_costs.Register(info)\u0060 together with \u0060_interaction.OnAgentStarted(info)\u0060 for implementers and reviewers, reusing the same AgentInfo instance.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/RunCostTracker.cs",
             "CodeAssistant.Lib/Implementation/SubAgentRunner.cs"
@@ -168,7 +168,7 @@
           "title": "Expose the total cost in plan summaries",
           "description": "Add \u0060decimal? TotalCost = null\u0060 as the last parameter of the \u0060PlanSummary\u0060 record in HubModels.cs. In \u0060PlanLibrary.Summarize\u0060, set it to \u0060PlanCosts.Total(plan?.Costs)\u0060, using the worktree JSON when there is one, as today. Malformed or missing cost data must never stop a plan from loading: treat null cost lists as empty. \u0060PlanDocument.Plan\u0060 already carries \u0060costs\u0060 to the client.\n\nIn PlanLibraryTests:\n- A plan with planning and implementation costs gives the expected TotalCost.\n- A plan without \u0060costs\u0060 gives null and still loads its tasks.\n- A worktree JSON with extra run costs takes precedence over the original.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Models/HubModels.cs",
             "CodeAssistant.WebApp/Services/PlanLibrary.cs",
