@@ -146,6 +146,8 @@ export type RunEvent =
   | { seq: number; type: 'message'; data: { agentId: string; markdown: string } }
   | { seq: number; type: 'tool'; data: { agentId: string; toolName: string; summary: string } }
   | { seq: number; type: 'usage'; data: { cost: number } }
+ | { seq: number; type: 'reasoning'; data: { agentId: string; text: string } }
+ | { seq: number; type: 'toolStarted'; data: { agentId: string; toolName: string } }
   | { seq: number; type: 'taskStatus'; data: { taskId: string; status: PlanTaskStatus } }
   | { seq: number; type: 'question'; data: PendingQuestion }
   | { seq: number; type: 'questionAnswered'; data: { id: string; answer: string } }

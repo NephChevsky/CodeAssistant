@@ -84,6 +84,40 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public async Task ReasoningAndToolStarted_AreRecordedAndReasoningIsTruncated()
+        {
+            ImplementationOptions options = new() { MaxEventTextChars = 5 };
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            run.OnAgentReasoning("impl-1", "abcdefghij");
+            run.OnAgentToolStarted("impl-1", "run_command");
+            RunEvent[] events = run.Snapshot().Events.ToArray();
+            Assert.Equal(new[] { "reasoning", "toolStarted" }, events.Select(e => e.Type));
+            JsonElement reasoning = JsonSerializer.SerializeToElement(events[0].Data);
+            Assert.Equal("impl-1", reasoning.GetProperty("agentId").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", reasoning.GetProperty("text").GetString());
+            JsonElement tool = JsonSerializer.SerializeToElement(events[1].Data);
+            Assert.Equal("impl-1", tool.GetProperty("agentId").GetString());
+            Assert.Equal("run_command", tool.GetProperty("toolName").GetString());
+        }
+
+        [Fact]
+        public async Task ReasoningEvents_AreEvictedFirstUnderBudget()
+        {
+            ImplementationOptions options = new() { MaxRunEvents = 6, MaxRunEventTextChars = 1_000 };
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], options);
+            for (int i = 0; i < 10; i++) run.OnAgentReasoning("impl-1", $"thought {i}");
+            run.OnTaskStatusChanged("T1", PlanTaskStatus.Done);
+            RunSnapshot snapshot = run.Snapshot();
+            Assert.True(snapshot.Summary.Active);
+            Assert.Contains(snapshot.Events, e => e.Type == "taskStatus");
+            Assert.DoesNotContain(snapshot.Events, e => e.Type == "finished");
+            string[] texts = snapshot.Events.Where(e => e.Type == "reasoning").Select(e => JsonSerializer.SerializeToElement(e.Data).GetProperty("text").GetString()!).ToArray();
+            Assert.Equal(3, texts.Length);
+            Assert.Equal("thought 9", texts[^1]);
+            Assert.DoesNotContain("thought 0", texts);
+        }
+
+        [Fact]
         public async Task Truncation_DoesNotSplitSurrogatePairs()
         {
             await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxEventTextChars = 5 });

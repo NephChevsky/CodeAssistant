@@ -118,8 +118,8 @@ namespace CodeAssistant.WebApp.Services
         public void OnAgentMessage(string agentId, string markdown) => Append("message", new { agentId, markdown = Truncate(markdown) });
         public void OnToolInvoked(string agentId, string toolName, string summary) => Append("tool", new { agentId, toolName, summary = Truncate(summary) });
 
-        public void OnAgentReasoning(string agentId, string text) { }
-        public void OnAgentToolStarted(string agentId, string toolName) { }
+        public void OnAgentReasoning(string agentId, string text) => Append("reasoning", new { agentId, text = Truncate(text) });
+        public void OnAgentToolStarted(string agentId, string toolName) => Append("toolStarted", new { agentId, toolName });
 
         public void OnUsage(decimal runCost)
         {
@@ -306,7 +306,7 @@ namespace CodeAssistant.WebApp.Services
             RunEvent item = new(++_sequence, type, data);
             LinkedListNode<(RunEvent Event, long TextChars)> node = _log.AddLast((item, textChars));
             _logTextChars += textChars;
-            bool droppable = type is "message" or "tool" or "usage";
+            bool droppable = type is "message" or "tool" or "usage" or "reasoning" or "toolStarted";
             if (droppable) _droppable.Enqueue(node);
             int countLimit = terminal ? _maxRunEvents : _maxRunEvents - 2;
             long textLimit = terminal ? _maxRunEventTextChars : _maxRunEventTextChars - _reservedTextChars;
