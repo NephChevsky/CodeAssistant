@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { connection, errorMessage } from '../hub';
 import type { AgentInfo, FeaturePlan, PlanDocument, PlanTaskStatus, RunEvent, RunSnapshot, RunSummary } from '../types';
@@ -7,8 +7,66 @@ import { PlanTasks } from '../components/PlanTasks';
 import { QuestionCard } from '../components/QuestionCard';
 import { ReviewCard } from '../components/ReviewCard';
 import { SessionCost } from '../components/SessionCost';
+import { ThinkingBlock } from '../components/ThinkingBlock';
 
 type AttachedRun = { runId: string; summary: RunSummary; events: RunEvent[] };
+
+type TimelineItem =
+  | { kind: 'event'; key: string; event: RunEvent; index: number }
+  | { kind: 'reasoning'; key: string; agentId: string; text: string; open: boolean };
+
+type Timeline = { items: TimelineItem[]; activity: [agentId: string, toolName: string][] };
+
+function buildTimeline(events: RunEvent[], finished: boolean): Timeline {
+  const items: TimelineItem[] = [];
+  const openItems = new Map<string, number>();
+  const activity = new Map<string, string>();
+
+  function close(agentId: string) {
+    const index = openItems.get(agentId);
+    if (index === undefined) return;
+    const item = items[index];
+    if (item.kind === 'reasoning') items[index] = { ...item, open: false };
+    openItems.delete(agentId);
+  }
+  function closeAll() {
+    for (const agentId of [...openItems.keys()]) close(agentId);
+    activity.clear();
+  }
+
+  events.forEach((event, index) => {
+    switch (event.type) {
+      case 'reasoning': {
+        const { agentId, text } = event.data;
+        const openIndex = openItems.get(agentId);
+        const item = openIndex === undefined ? undefined : items[openIndex];
+        if (openIndex !== undefined && item?.kind === 'reasoning') {
+          items[openIndex] = { ...item, text: item.text + text };
+        } else {
+          openItems.set(agentId, items.length);
+          items.push({ kind: 'reasoning', key: `r-${event.seq}`, agentId, text, open: true });
+        }
+        return;
+      }
+      case 'toolStarted':
+        activity.delete(event.data.agentId);
+        activity.set(event.data.agentId, event.data.toolName);
+        return;
+      case 'message':
+      case 'tool':
+      case 'agentFinished':
+        close(event.data.agentId);
+        activity.delete(event.data.agentId);
+        break;
+      case 'finished':
+        closeAll();
+        break;
+    }
+    items.push({ kind: 'event', key: String(event.seq), event, index });
+  });
+  if (finished) closeAll();
+  return { items, activity: [...activity] };
+}
 
 function label(value: string) {
   const spaced = value.replace(/([a-z])([A-Z])/g, '$1 $2');
@@ -152,6 +210,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   };
   const shownTasks = livePlan?.phases.flatMap((phase) => phase.tasks);
   const runActive = !!shown && !finished;
+  const timeline = useMemo(() => buildTimeline(events, finished), [events, finished]);
 
   function agentLabel(id: string) {
     const agent = agents.get(id);
@@ -199,7 +258,11 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
               {livePlan ? <PlanTasks plan={livePlan} /> : <p className="hint">Plan tasks are unavailable.</p>}
             </details>
             <div className="timeline run-timeline">
-              {events.map((event, index) => {
+              {timeline.items.map((item) => {
+                if (item.kind === 'reasoning') {
+                  return <ThinkingBlock key={item.key} label={<span className={`agent-label agent-${roleClass(item.agentId)}`}>{agentLabel(item.agentId)}</span>} text={item.text} live={item.open && !finished} />;
+                }
+                const { event, index } = item;
                 switch (event.type) {
                   case 'agentStarted':
                     return <div key={event.seq} className={`agent-label agent-${event.data.role}`}>{label(event.data.role)} {event.data.id}{event.data.taskIds.length > 0 && ` · ${event.data.taskIds.join(', ')}`} · {event.data.model}/{event.data.reasoningEffort}</div>;
@@ -223,6 +286,9 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                   default: return null;
                 }
               })}
+              {runActive && timeline.activity.map(([agentId, toolName]) => (
+                <div key={`activity-${agentId}`} className="hint run-activity">{agentLabel(agentId)} · Running {toolName}…</div>
+              ))}
             </div>
           </>
         )}
