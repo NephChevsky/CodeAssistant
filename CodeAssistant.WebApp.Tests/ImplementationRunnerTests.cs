@@ -137,6 +137,21 @@ public sealed class ImplementationRunnerTests
             s => AssertSessionCost(s, "impl-1", AgentRole.Implementer, ["T1.1"], "medium", 0.02m));
     }
 
+    [Fact]
+    public async Task Run_ForwardsAgentReasoningWithAgentId()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false);
+
+        await CreateRunner(repo, llm).RunAsync(repo.Request, new RecordingInteraction(events), timeout.Token);
+
+        Assert.Contains("reasoning:orchestrator", events);
+        Assert.Contains("reasoning:impl-1", events);
+        Assert.Contains("reasoning:review-2", events);
+    }
+
     private static ImplementationGitFixture CreateRepo() => new(new PlanTask
     {
         Id = "T1.1", Title = "Create source", Description = "Write source", Complexity = TaskComplexity.Low, Files = ["src.txt"]
@@ -174,6 +189,8 @@ public sealed class ImplementationRunnerTests
         public void OnAgentFinished(string agentId, string summary) { }
         public void OnAgentMessage(string agentId, string markdown) { }
         public void OnToolInvoked(string agentId, string toolName, string summary) => events.Add($"tool:{agentId}:{toolName}:{summary}");
+        public void OnAgentReasoning(string agentId, string text) => events.Add($"reasoning:{agentId}");
+        public void OnAgentToolStarted(string agentId, string toolName) => events.Add($"toolStarted:{agentId}:{toolName}");
         public void OnUsage(decimal runCost) { }
         public void OnTaskStatusChanged(string taskId, PlanTaskStatus status)
         {
@@ -280,6 +297,7 @@ public sealed class ImplementationRunnerTests
                         ("verdict", verdict), ("findings", number == 1 ? new[] { Finding } : Array.Empty<string>()), ("verification", "Inspected the diff")));
                     owner._events.Add("review:" + verdict);
                 }
+                yield return new LLMReasoningChunk($"thinking as {role}");
                 yield return new LLMTextChunk("script turn complete");
                 yield return new LLMUsageUpdate(_turn == 1 ? SessionCost : 0m, SessionCost);
             }

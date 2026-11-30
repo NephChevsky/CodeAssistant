@@ -51,7 +51,8 @@ namespace CodeAssistant.Lib.Implementation
                 {
                     SystemMessage = _prompts.ImplementerSystem(), Model = model.Model, ReasoningEffort = model.ReasoningEffort, Tools = tools,
                 }, cancellationToken);
-                conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost));
+                conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost),
+            text => _interaction.OnAgentReasoning(id, text), name => _interaction.OnAgentToolStarted(id, name));
                 string prompt = _prompts.ImplementerTask(TaskDetails(task), Criteria(task), PlanContext(), previousReview ?? "None", instructions ?? "None");
                 try
                 {
@@ -90,7 +91,8 @@ namespace CodeAssistant.Lib.Implementation
                 {
                     SystemMessage = _prompts.ReviewerSystem(), Model = model.Model, ReasoningEffort = model.ReasoningEffort, Tools = tools,
                 }, cancellationToken);
-                conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost));
+                conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost),
+            text => _interaction.OnAgentReasoning(id, text), name => _interaction.OnAgentToolStarted(id, name));
                 string prompt = _prompts.ReviewerTask(TaskDetails(task), Criteria(task), OrchestratorTools.FormatReport(report), diff);
                 try
                 {

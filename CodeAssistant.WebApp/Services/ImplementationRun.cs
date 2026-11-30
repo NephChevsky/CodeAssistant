@@ -118,6 +118,9 @@ namespace CodeAssistant.WebApp.Services
         public void OnAgentMessage(string agentId, string markdown) => Append("message", new { agentId, markdown = Truncate(markdown) });
         public void OnToolInvoked(string agentId, string toolName, string summary) => Append("tool", new { agentId, toolName, summary = Truncate(summary) });
 
+        public void OnAgentReasoning(string agentId, string text) { }
+        public void OnAgentToolStarted(string agentId, string toolName) { }
+
         public void OnUsage(decimal runCost)
         {
             lock (_gate)

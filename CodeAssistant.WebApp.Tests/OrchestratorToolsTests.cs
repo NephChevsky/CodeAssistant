@@ -211,6 +211,8 @@ public sealed class OrchestratorToolsTests
         public void OnAgentFinished(string agentId, string summary) { }
         public void OnAgentMessage(string agentId, string markdown) { }
         public void OnToolInvoked(string agentId, string toolName, string summary) { }
+        public void OnAgentReasoning(string agentId, string text) { }
+        public void OnAgentToolStarted(string agentId, string toolName) { }
         public void OnUsage(decimal runCost) { }
         public void OnTaskStatusChanged(string taskId, PlanTaskStatus status) => Statuses.Enqueue((taskId, status));
         public Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken) { Questions.Enqueue(question); return Task.FromResult("answer"); }

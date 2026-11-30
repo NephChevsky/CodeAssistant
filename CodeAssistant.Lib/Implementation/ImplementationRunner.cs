@@ -75,7 +75,8 @@ namespace CodeAssistant.Lib.Implementation
                 SystemMessage = prompts.OrchestratorSystem(), Model = options.OrchestratorModel,
                 ReasoningEffort = options.OrchestratorReasoningEffort, Tools = tools,
             }, cancellationToken);
-            conversation = new AgentConversation(session, text => interaction.OnAgentMessage("orchestrator", text), (_, cost) => costs.Update("orchestrator", cost));
+            conversation = new AgentConversation(session, text => interaction.OnAgentMessage("orchestrator", text), (_, cost) => costs.Update("orchestrator", cost),
+            text => interaction.OnAgentReasoning("orchestrator", text), name => interaction.OnAgentToolStarted("orchestrator", name));
             string summary = "Orchestrator did not complete.";
             AgentInfo orchestratorInfo = new("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort);
             costs.Register(orchestratorInfo);

@@ -78,7 +78,7 @@
           "title": "Implementation interaction: per-agent reasoning and tool starts",
           "description": "Add to \u0060IImplementationInteraction\u0060 (CodeAssistant.Lib/Implementation/IImplementationInteraction.cs): \u0060void OnAgentReasoning(string agentId, string text);\u0060 and \u0060void OnAgentToolStarted(string agentId, string toolName);\u0060, with XML docs. Wire them where \u0060AgentConversation\u0060 is built: ImplementationRunner.cs (orchestrator, id \u0022orchestrator\u0022, around line 78) and SubAgentRunner.cs (implementer around line 54, reviewer around line 93). Pass \u0060text =\u003E interaction.OnAgentReasoning(id, text)\u0060 and \u0060name =\u003E interaction.OnAgentToolStarted(id, name)\u0060. Update the test fakes: implement the new members in ImplementationRunnerTests.RecordingInteraction (record as events such as \u0022reasoning:{id}\u0022) and OrchestratorToolsTests.RecordingInteraction (no-op). Add AT-05.3 in ImplementationRunnerTests: a scripted session yields an \u0060LLMReasoningChunk\u0060, and the recording shows OnAgentReasoning for the right agent id.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/IImplementationInteraction.cs",
             "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
@@ -626,7 +626,7 @@
         "startedAt": "2026-11-30T18:49:52.5974238+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.1371258,
+        "total": 1.1504527,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -734,7 +734,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0223908
+            "cost": 0.0357177
           }
         ]
       }
