@@ -192,8 +192,8 @@ test('plan costs render planning phases, the shared note, runs, role subtotals a
   const { PlanCosts } = await loadComponent('src/components/PlanCosts.tsx');
   const costs = {
     planning: {
-      total: 0.3,
-      phases: [{ phase: 'discovery', cost: 0.1 }, { phase: 'design', cost: 0.2 }],
+      total: 1,
+      phases: [{ phase: 'discovery', cost: 0.1 }, { phase: 'alignment', cost: 0.2 }, { phase: 'design', cost: 0.3 }, { phase: 'refinement', cost: 0.4 }],
       model: 'claude-opus-5.5',
       reasoningEffort: 'high',
       shared: true,
@@ -203,7 +203,7 @@ test('plan costs render planning phases, the shared note, runs, role subtotals a
     implementation: [
       {
         startedAt: '2026-11-30T11:00:00Z',
-        outcome: 'mergeFailed',
+        outcome: 'completed',
         total: 1.23456,
         sessions: [
           { agentId: 'orchestrator', role: 'orchestrator', taskIds: [], model: 'claude-opus-5.5', reasoningEffort: 'high', cost: 0.5 },
@@ -212,23 +212,35 @@ test('plan costs render planning phases, the shared note, runs, role subtotals a
           { agentId: 'review-1', role: 'reviewer', taskIds: ['T1.1'], model: 'claude-opus-5.5', reasoningEffort: 'low', cost: 0.0625 },
         ],
       },
-      { startedAt: '2026-11-30T12:00:00Z', outcome: 'completed', total: 0.01 },
+      {
+        startedAt: '2026-11-30T12:00:00Z',
+        outcome: 'stopped',
+        total: 0.4,
+        sessions: [
+          { agentId: 'orchestrator', role: 'orchestrator', taskIds: [], model: 'claude-opus-5.5', reasoningEffort: 'high', cost: 0.2 },
+          { agentId: 'impl-3', role: 'implementer', taskIds: ['T3.1'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.15 },
+          { agentId: 'review-2', role: 'reviewer', taskIds: ['T3.1'], model: 'claude-opus-5.5', reasoningEffort: 'low', cost: 0.05 },
+        ],
+      },
     ],
   };
   const markup = renderToStaticMarkup(React.createElement(PlanCosts, { costs }));
   const plain = markup.replace(/<[^>]+>/g, '');
 
   for (const expected of [
-    'Total cost: $1.5446',
+    'Total cost: $2.6346',
     'Discovery$0.1000',
-    'Design$0.2000',
-    'Planning total: $0.3000',
+    'Design$0.3000', 'Alignment$0.2000', 'Refinement$0.4000',
+    'Planning total: $1.0000',
     'claude-opus-5.5 / high',
     'Shared with 2 other plan(s) from the same planning session',
-    'Merge failed · Total: $1.2346',
-    'Completed · Total: $0.0100',
+    'Completed · Total: $1.2346',
+    'Stopped · Total: $0.4000',
     'Orchestrator: $0.5000 · Implementers: $0.3750 · Reviewers: $0.0625',
-    'Orchestrator: $0.0000 · Implementers: $0.0000 · Reviewers: $0.0000',
+    'Orchestrator: $0.2000 · Implementers: $0.1500 · Reviewers: $0.0500',
+    'orchestratororchestratorclaude-opus-5.5 / high$0.5000',
+    'impl-2implementerT2.1claude-sonnet-5.5 / medium$0.1250',
+    'impl-3implementerT3.1claude-sonnet-5.5 / medium$0.1500',
     'impl-1implementerT1.1, T1.2claude-sonnet-5.5 / medium$0.2500',
     'review-1reviewerT1.1claude-opus-5.5 / low$0.0625',
   ]) {

@@ -213,7 +213,7 @@
           "title": "Client tests for plan costs",
           "description": "In tests/harness.mjs, add the stub \u0060\u0027../components/PlanCosts\u0027: { PlanCosts: function PlanCosts() {} }\u0060.\n\nIn tests/plans.test.mjs:\n(a) Render PlanCosts with renderToStaticMarkup. Using a report with 4 phases, Shared true, and 2 runs (one completed, one stopped) with orchestrator, implementer and reviewer sessions, assert that the phase names and costs, the shared note, the run outcomes, the per-role subtotals, the session rows (agent id, task id, model) and the total cost all appear with 4 decimals.\n(b) PlanCosts renders nothing for null costs.\n(c) The PlansView list item text includes the cost when totalCost is set and stays unchanged when it is null. The detail renders the PlanCosts stub with the plan\u0027s costs.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
