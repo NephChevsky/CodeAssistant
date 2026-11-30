@@ -136,7 +136,8 @@ namespace CodeAssistant.WebApp.Tests
                         Tasks =
                         [
                             new PlanTask { Id = "T2.1", Title = "Worktree done", Status = PlanTaskStatus.Done },
-                            new PlanTask { Id = "T2.2", Title = "Worktree in progress", Status = PlanTaskStatus.InProgress },
+                            new PlanTask { Id = "T2.2", Title = "Another worktree done", Status = PlanTaskStatus.Done },
+                            new PlanTask { Id = "T2.3", Title = "Worktree in progress", Status = PlanTaskStatus.InProgress },
                         ],
                     },
                 ],
@@ -146,15 +147,15 @@ namespace CodeAssistant.WebApp.Tests
             PlanSummary summary = Assert.Single(Assert.Single(library.ListPlans()).Plans, p => p.FileName == "20261125-first.plan.md");
             Assert.True(summary.InWorktree);
             Assert.Equal("Worktree plan", summary.Title);
-            Assert.Equal(2, summary.TaskCount);
-            Assert.Equal(1, summary.DoneCount);
+            Assert.Equal(3, summary.TaskCount);
+            Assert.Equal(2, summary.DoneCount);
 
             PlanDocument document = library.GetPlan("A", "20261125-first.plan.md");
             Assert.Contains("Body of the first plan.", document.Markdown);
             Assert.Equal(worktreePath, document.WorktreePath);
             Assert.Null(document.PlanError);
             Assert.NotNull(document.Plan);
-            Assert.Equal(new[] { "T2.1", "T2.2" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
+            Assert.Equal(new[] { "T2.1", "T2.2", "T2.3" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
         }
 
         [Fact]
