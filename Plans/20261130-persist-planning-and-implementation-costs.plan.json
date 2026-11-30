@@ -70,7 +70,7 @@
           "title": "Planner cost tests",
           "description": "Create CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs, using a scripted ILLMService/ILLMSession in the style of ImplementationRunnerTests. The session yields \u0060LLMUsageUpdate\u0060 items with increasing cumulative SessionCost and calls the planner tools from \u0060options.Tools\u0060: complete_discovery, complete_alignment and submit_plan, with a plan that passes validation in a temporary git repository. A fake IPlanningInteraction sends Discovery back once with feedback, then approves. The tests:\n(a) Assert that the saved \u0060.plan.json\u0060 has \u0060costs.planning.phases\u0060 for discovery (including the feedback round), alignment, design and refinement, with the expected values; that Total equals their sum and Shared is false; and that the \u0060.plan.md\u0060 contains no cost.\n(b) Submit a plan containing a \u0060costs\u0060 argument and assert that the saved costs come from the tracker, not from the agent.\n(c) Assert that the submit_plan JSON schema (\u0060AIFunction.JsonSchema\u0060) does not contain \u0060costs\u0060.\n(d) Multi-repository: a sandbox with two git repositories and two submitted plans. Both files get the same planning Total, Shared = true, and SharedWith lists the other repository root.",
           "complexity": "high",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
           ],
@@ -139,7 +139,7 @@
           "title": "Implementation cost tests",
           "description": "ImplementationRunnerTests:\n- Make ScriptedSession yield \u0060LLMUsageUpdate\u0060 items with role-specific cumulative costs (for example orchestrator 0.10, implementers 0.02 and 0.03, reviewers 0.01 and 0.015).\n- In the completed-run test, read \u0060HEAD:Plans/feature.plan.json\u0060 from the original repository and assert one implementation run with Outcome Completed, FinishedAt set, Total equal to the sum, and 5 sessions with the expected agent ids, roles, task ids [T1.1] (none for the orchestrator), model, effort and cost. Also assert that the worktree was removed and the repository is clean.\n- Assert that the orchestrator start prompt does not contain \u0060costs\u0060.\n- In the non-completing (stopped) test, read the worktree plan JSON and assert one run with Outcome Stopped and the recorded session costs.\n\nImplementationWorkspaceTests:\n- Add a test where the original plan JSON differs from the captured one only in \u0060costs\u0060; MergeAsync must succeed.\n- Add a resume test: open a workspace, attach costs, save, then reopen with OpenAsync and attach again. The plan must now have 2 implementation runs, with the first one preserved.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs"
@@ -213,7 +213,7 @@
           "title": "Client tests for plan costs",
           "description": "In tests/harness.mjs, add the stub \u0060\u0027../components/PlanCosts\u0027: { PlanCosts: function PlanCosts() {} }\u0060.\n\nIn tests/plans.test.mjs:\n(a) Render PlanCosts with renderToStaticMarkup. Using a report with 4 phases, Shared true, and 2 runs (one completed, one stopped) with orchestrator, implementer and reviewer sessions, assert that the phase names and costs, the shared note, the run outcomes, the per-role subtotals, the session rows (agent id, task id, model) and the total cost all appear with 4 decimals.\n(b) PlanCosts renders nothing for null costs.\n(c) The PlansView list item text includes the cost when totalCost is set and stays unchanged when it is null. The detail renders the PlanCosts stub with the plan\u0027s costs.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
@@ -234,7 +234,7 @@
           "title": "Document persisted costs",
           "description": "Update README.md (Web app and Implementation runs sections). Explain that planning saves its cost per phase in the \u0060.plan.json\u0060 \u0060costs.planning\u0060 section (shared and flagged in multi-repository planning). Explain that every implementation run, including resumed, stopped, failed or cancelled ones, is appended to \u0060costs.implementation\u0060 with each agent session\u0027s role, tasks, model and cost, and committed with the plan. State that costs are not in the \u0060.plan.md\u0060, are ignored by the plan merge check, are hidden from agents, and that the Plans tab shows the total and the breakdown.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "README.md"
           ],
