@@ -25,13 +25,16 @@ export type RepositoryInfo = {
   path: string;
 };
 
-export type PlanTaskStatus = 'todo' | 'done';
+export type TaskComplexity = 'low' | 'medium' | 'high';
+
+export type PlanTaskStatus = 'todo' | 'inProgress' | 'done' | 'failed' | 'skipped';
 
 export type PlanTask = {
   id: string;
   title: string;
   description: string;
   status: PlanTaskStatus;
+  complexity?: TaskComplexity;
   files: string[];
   dependsOn: string[];
   parallelWith: string[];

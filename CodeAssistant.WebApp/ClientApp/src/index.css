@@ -491,6 +491,27 @@ main {
   text-decoration: line-through;
 }
 
+.plan-task-inProgress .plan-task-badge {
+  color: var(--accent);
+}
+
+.plan-task-failed .plan-task-badge {
+  color: var(--error);
+}
+
+.plan-task-skipped .plan-task-badge {
+  color: var(--muted);
+}
+
+.plan-task-complexity {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 1px 6px;
+  text-transform: capitalize;
+}
+
 .plan-task-meta {
   display: flex;
   flex-wrap: wrap;
