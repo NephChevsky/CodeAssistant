@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using CodeAssistant.Lib.Prompts;
 using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
 using LLMLib;
@@ -14,7 +15,7 @@ namespace CodeAssistant.WebApp.Tests
         {
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
             await using FakeLLMService service = new();
-            await using ChatConversation chat = await ChatConversation.CreateAsync(service, new ChatSettings(true, null, null), timeout.Token);
+            await using ChatConversation chat = await ChatConversation.CreateAsync(service, new PromptLibrary(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))), new ChatSettings(true, null, null), timeout.Token);
             List<ChatChunk> chunks = [];
 
             await foreach (ChatChunk chunk in chat.SendAsync("hello", timeout.Token))

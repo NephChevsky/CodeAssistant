@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using CodeAssistant.Lib;
+using CodeAssistant.Lib.Prompts;
 using CodeAssistant.WebApp.Hubs;
 using CodeAssistant.WebApp.Services;
 using CopilotLib;
@@ -29,6 +30,7 @@ namespace CodeAssistant.WebApp
                 .AddJsonProtocol(options => options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase)));
 
             WebApplication app = builder.Build();
+            app.Services.GetRequiredService<PromptLibrary>().Extract();
 
             // Local-only app without authentication: reject requests made by other sites, including WebSocket upgrades that CORS does not cover.
             app.Use(async (HttpContext context, RequestDelegate next) =>

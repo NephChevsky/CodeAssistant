@@ -1,6 +1,7 @@
 ﻿using System.Text;
 using BoxOfYellow.ConsoleMarkdownRenderer.Spectre;
 using CodeAssistant.Lib.Chat;
+using CodeAssistant.Lib.Prompts;
 using CopilotLib;
 using LLMLib;
 using LLMLib.DTO;
@@ -42,6 +43,8 @@ namespace CodeAssistant.TUI
             builder.Services.AddCopilotLib();
 
             using IHost host = builder.Build();
+            PromptLibrary prompts = new(PromptLibrary.DefaultDirectory, host.Services.GetService<ILogger<PromptLibrary>>());
+            prompts.Extract();
             await using ILLMService llm = host.Services.GetRequiredService<ILLMService>();
 
             using CancellationTokenSource exit = new();
@@ -52,7 +55,7 @@ namespace CodeAssistant.TUI
             AnsiConsole.WriteLine();
 
             IReadOnlyList<AIFunction> tools = ChatAssistant.CreateTools();
-            await RunChatAsync(llm, mode == ProductionMode, model, reasoningEffort, tools, exit.Token);
+            await RunChatAsync(llm, prompts, mode == ProductionMode, model, reasoningEffort, tools, exit.Token);
 
             AnsiConsole.MarkupLine("[grey]Goodbye.[/]");
         }
@@ -86,9 +89,9 @@ namespace CodeAssistant.TUI
             };
         }
 
-        private static async Task RunChatAsync(ILLMService llm, bool productionMode, string model, string reasoningEffort, IReadOnlyList<AIFunction> tools, CancellationToken cancellationToken)
+        private static async Task RunChatAsync(ILLMService llm, PromptLibrary prompts, bool productionMode, string model, string reasoningEffort, IReadOnlyList<AIFunction> tools, CancellationToken cancellationToken)
         {
-            string systemMessage = ChatAssistant.SystemMessage(productionMode);
+            string systemMessage = ChatAssistant.SystemMessage(prompts, productionMode);
             await using ILLMSession session = await llm.CreateSessionAsync(
                 new LLMSessionOptions { SystemMessage = systemMessage, Model = model, ReasoningEffort = reasoningEffort, Tools = tools },
                 cancellationToken);

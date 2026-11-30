@@ -1,5 +1,6 @@
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
+using CodeAssistant.Lib.Prompts;
 using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
 using LLMLib;
@@ -16,6 +17,7 @@ namespace CodeAssistant.WebApp.Hubs
     public sealed class AssistantHub : Hub
     {
         private readonly ILLMService _llm;
+        private readonly PromptLibrary _prompts;
         private readonly IFeaturePlanner _planner;
         private readonly AssistantConnections _connections;
         private readonly IHubContext<AssistantHub> _hubContext;
@@ -23,9 +25,10 @@ namespace CodeAssistant.WebApp.Hubs
         private readonly IConfiguration _configuration;
         private readonly PlanLibrary _plans;
 
-        public AssistantHub(ILLMService llm, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans)
+        public AssistantHub(ILLMService llm, PromptLibrary prompts, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans)
         {
             _llm = llm;
+            _prompts = prompts;
             _planner = planner;
             _connections = connections;
             _hubContext = hubContext;
@@ -40,7 +43,7 @@ namespace CodeAssistant.WebApp.Hubs
         {
             ConnectionState state = State;
             await state.StopChatAsync();
-            state.Chat = await ChatConversation.CreateAsync(_llm, settings, Context.ConnectionAborted);
+            state.Chat = await ChatConversation.CreateAsync(_llm, _prompts, settings, Context.ConnectionAborted);
         }
 
         public IAsyncEnumerable<ChatChunk> SendMessage(string message, CancellationToken cancellationToken)

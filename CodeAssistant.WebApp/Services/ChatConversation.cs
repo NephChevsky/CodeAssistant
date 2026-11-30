@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using CodeAssistant.Lib.Chat;
+using CodeAssistant.Lib.Prompts;
 using CodeAssistant.WebApp.Models;
 using LLMLib;
 using LLMLib.DTO;
@@ -19,12 +20,12 @@ namespace CodeAssistant.WebApp.Services
         {
         }
 
-        public static async Task<ChatConversation> CreateAsync(ILLMService llm, ChatSettings settings, CancellationToken cancellationToken)
+        public static async Task<ChatConversation> CreateAsync(ILLMService llm, PromptLibrary prompts, ChatSettings settings, CancellationToken cancellationToken)
         {
             ChatConversation chat = new();
             chat._session = await llm.CreateSessionAsync(new LLMSessionOptions
             {
-                SystemMessage = ChatAssistant.SystemMessage(settings.ProductionMode),
+                SystemMessage = ChatAssistant.SystemMessage(prompts, settings.ProductionMode),
                 Model = settings.Model,
                 ReasoningEffort = settings.ReasoningEffort,
                 Tools = ChatAssistant.CreateTools(chat.OnToolInvoked),
