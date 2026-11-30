@@ -1,0 +1,279 @@
+using System.Text.Json;
+using System.Threading.Channels;
+using CodeAssistant.Lib.Implementation;
+using CodeAssistant.Lib.Models;
+using CodeAssistant.WebApp.Hubs;
+using CodeAssistant.WebApp.Models;
+using Microsoft.AspNetCore.SignalR;
+
+namespace CodeAssistant.WebApp.Services
+{
+    /// <summary>A server-owned implementation run with a replayable, ordered event stream.</summary>
+    public sealed class ImplementationRun : IImplementationInteraction, IAsyncDisposable
+    {
+        private readonly object _gate = new();
+        private readonly IClientProxy _client;
+        private readonly ILogger _logger;
+        private readonly Channel<RunEvent> _events = Channel.CreateUnbounded<RunEvent>(new UnboundedChannelOptions { SingleReader = true });
+        private readonly List<RunEvent> _log = [];
+        private readonly Dictionary<string, PlanTaskStatus> _tasks;
+        private readonly Dictionary<string, TaskCompletionSource<string>> _questions = [];
+        private readonly CancellationTokenSource _cancellation = new();
+        private readonly Task _pump;
+        private TaskCompletionSource<PlanReview>? _review;
+        private Task _run = Task.CompletedTask;
+        private Task? _disposeTask;
+        private bool _started;
+        private bool _finished;
+        private bool _disposed;
+        private string _state = "preparing";
+        private decimal _cost;
+
+        public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks)
+        {
+            _client = hub.Clients.Group($"run:{RunId}");
+            _logger = logger;
+            PlanId = planId;
+            Repository = repository;
+            PlanFileName = planFileName;
+            Title = title;
+            StartedAt = DateTimeOffset.UtcNow;
+            _tasks = tasks.ToDictionary(task => task.Id, task => task.Status);
+            _pump = PumpAsync();
+        }
+
+        public string RunId { get; } = Guid.NewGuid().ToString("N");
+        public string PlanId { get; }
+        public string Repository { get; }
+        public string PlanFileName { get; }
+        public string Title { get; }
+        public DateTimeOffset StartedAt { get; }
+
+        public void Start(IImplementationRunner runner, ImplementationRequest request)
+        {
+            lock (_gate)
+            {
+                ObjectDisposedException.ThrowIf(_disposed, this);
+                if (_started) throw new InvalidOperationException("This run has already started.");
+                _started = true;
+                _run = Task.Run(() => RunAsync(runner, request));
+            }
+        }
+
+        public RunSnapshot Snapshot()
+        {
+            lock (_gate)
+            {
+                RunSummary summary = new(RunId, PlanId, Repository, PlanFileName, Title, _state, StartedAt, _cost,
+                    _tasks.Count, _tasks.Values.Count(status => status == PlanTaskStatus.Done), !_finished, false);
+                return new RunSnapshot(summary, _log.ToArray());
+            }
+        }
+
+        public void OnStateChanged(RunState state)
+        {
+            lock (_gate)
+            {
+                if (_finished || _disposed) return;
+                _state = CamelCase(state);
+                AppendLocked("state", new { state = _state });
+            }
+        }
+
+        public void OnAgentStarted(AgentInfo agent) => Append("agentStarted", agent);
+        public void OnAgentFinished(string agentId, string summary) => Append("agentFinished", new { agentId, summary });
+        public void OnAgentMessage(string agentId, string markdown) => Append("message", new { agentId, markdown });
+        public void OnToolInvoked(string agentId, string toolName, string summary) => Append("tool", new { agentId, toolName, summary });
+
+        public void OnUsage(decimal runCost)
+        {
+            lock (_gate)
+            {
+                if (_finished || _disposed) return;
+                _cost = runCost;
+                AppendLocked("usage", new { cost = runCost });
+            }
+        }
+
+        public void OnTaskStatusChanged(string taskId, PlanTaskStatus status)
+        {
+            lock (_gate)
+            {
+                if (_finished || _disposed) return;
+                _tasks[taskId] = status;
+                AppendLocked("taskStatus", new { taskId, status = CamelCase(status) });
+            }
+        }
+
+        public async Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            string id = Guid.NewGuid().ToString("N");
+            TaskCompletionSource<string> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_gate)
+            {
+                ThrowIfUnavailable();
+                _questions.Add(id, pending);
+                AppendLocked("question", new PendingQuestion(id, question.Question, question.Choices, question.AllowFreeform));
+            }
+            try
+            {
+                return await pending.Task.WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                lock (_gate) { _questions.Remove(id); }
+            }
+        }
+
+        public async Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            TaskCompletionSource<PlanReview> pending = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            lock (_gate)
+            {
+                ThrowIfUnavailable();
+                if (_review is not null) throw new InvalidOperationException("A review is already pending.");
+                _review = pending;
+                string markdown = $"{review.Summary}\n\nBranch: `{review.Branch}`\n\nWorktree: `{review.WorktreePath}`";
+                AppendLocked("finalReview", new { review.Summary, review.DiffStat, review.Plan, review.Branch, review.WorktreePath, markdown });
+            }
+            try
+            {
+                return await pending.Task.WaitAsync(cancellationToken);
+            }
+            finally
+            {
+                lock (_gate)
+                {
+                    if (ReferenceEquals(_review, pending)) _review = null;
+                }
+            }
+        }
+
+        public void Answer(string questionId, string answer)
+        {
+            lock (_gate)
+            {
+                if (!_questions.Remove(questionId, out TaskCompletionSource<string>? pending) || pending.Task.IsCompleted)
+                    throw new HubException("This question is no longer pending.");
+                AppendLocked("questionAnswered", new { id = questionId, answer });
+                pending.TrySetResult(answer);
+            }
+        }
+
+        public void Review(bool approved, string? feedback)
+        {
+            if (!approved && string.IsNullOrWhiteSpace(feedback)) throw new HubException("Explain what should change.");
+            lock (_gate)
+            {
+                if (_review is not { } pending || pending.Task.IsCompleted) throw new HubException("Nothing is waiting for review.");
+                _review = null;
+                AppendLocked("reviewed", new { approved, feedback });
+                pending.TrySetResult(new PlanReview(approved, feedback));
+            }
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            lock (_gate)
+            {
+                if (_disposeTask is not null) return new ValueTask(_disposeTask);
+                _disposed = true;
+                CancelPendingLocked();
+                if (!_started)
+                {
+                    _finished = true;
+                    _events.Writer.TryComplete();
+                }
+                _disposeTask = Task.Run(DisposeCoreAsync);
+                return new ValueTask(_disposeTask);
+            }
+        }
+
+        private async Task DisposeCoreAsync()
+        {
+            await _cancellation.CancelAsync();
+            await _run;
+            await _pump;
+            _cancellation.Dispose();
+        }
+
+        private async Task RunAsync(IImplementationRunner runner, ImplementationRequest request)
+        {
+            string outcome;
+            string message;
+            try
+            {
+                ImplementationResult result = await runner.RunAsync(request, this, _cancellation.Token);
+                outcome = CamelCase(result.Outcome);
+                message = result.Message;
+            }
+            catch (OperationCanceledException)
+            {
+                outcome = "cancelled";
+                message = "Implementation cancelled.";
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Implementation run failed.");
+                outcome = "failed";
+                message = ex.Message;
+            }
+            lock (_gate)
+            {
+                _state = outcome;
+                _finished = true;
+                CancelPendingLocked();
+                AppendLocked("finished", new { outcome, message });
+                _events.Writer.TryComplete();
+            }
+        }
+
+        private void CancelPendingLocked()
+        {
+            foreach (TaskCompletionSource<string> pending in _questions.Values) pending.TrySetCanceled();
+            _questions.Clear();
+            _review?.TrySetCanceled();
+            _review = null;
+        }
+
+        private void ThrowIfUnavailable()
+        {
+            if (_disposed || _finished) throw new OperationCanceledException("The run is no longer active.");
+        }
+
+        private void Append(string type, object? data)
+        {
+            lock (_gate)
+            {
+                if (!_finished && !_disposed) AppendLocked(type, data);
+            }
+        }
+
+        // The lock couples sequence assignment, snapshot state, and channel insertion.
+        private void AppendLocked(string type, object? data)
+        {
+            RunEvent item = new(_log.Count + 1L, type, data);
+            _log.Add(item);
+            _events.Writer.TryWrite(item);
+        }
+
+        private async Task PumpAsync()
+        {
+            await foreach (RunEvent item in _events.Reader.ReadAllAsync())
+            {
+                try
+                {
+                    await _client.SendCoreAsync("RunEvent", [RunId, item]);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Could not send RunEvent to the client.");
+                }
+            }
+        }
+
+        private static string CamelCase<T>(T value) where T : Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
+    }
+}
