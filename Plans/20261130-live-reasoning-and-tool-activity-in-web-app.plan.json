@@ -21,7 +21,7 @@
           "title": "Upgrade to LLMLib 0.4.0 and CopilotLib 0.7.0",
           "description": "Depends on GenericLibs.Net plan task T3.1: LLMLib 0.4.0 and CopilotLib 0.7.0 must be packed into D:\\dev\\GenericLibs.Net\\local-nuget-feed. Set \u0060Neph.GenericLibs.Net.LLMLib\u0060 to 0.4.0 in CodeAssistant.Lib/CodeAssistant.Lib.csproj, and \u0060Neph.GenericLibs.Net.CopilotLib\u0060 to 0.7.0 in CodeAssistant.WebApp/CodeAssistant.WebApp.csproj and CodeAssistant.TUI/CodeAssistant.TUI.csproj, so one CopilotLib version is used across the solution. The TUI behavior does not change. Run \u0060dotnet restore CodeAssistant.slnx\u0060 and \u0060dotnet build CodeAssistant.slnx\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/CodeAssistant.Lib.csproj",
             "CodeAssistant.WebApp/CodeAssistant.WebApp.csproj",
@@ -180,7 +180,7 @@
           "title": "Reusable ThinkingBlock component and styles",
           "description": "Create ClientApp/src/components/ThinkingBlock.tsx: \u0060ThinkingBlock({ text, live, label }: { text: string; live: boolean; label?: ReactNode })\u0060, built on a \u0060\u003Cdetails\u003E\u0060 element. Keep an \u0060open\u0060 state that starts at \u0060live\u0060 and is set to false when \u0060live\u0060 changes from true to false (useEffect), so the block collapses when the turn ends; the user can still toggle it with onToggle. The summary shows \u0060label\u0060, then \u0027Thinking\u2026\u0027 while live (with a subtle pulsing indicator) or \u0027Thought\u0027 when done. The body shows the text as pre-wrap plain text (not Markdown, to avoid re-parsing on every chunk), with a max-height and its own scroll that auto-scrolls to the bottom while live. Add \u0060.message-reasoning\u0060 styles to src/index.css using the existing muted palette (\u0060var(--muted)\u0060, 13px, like \u0060.message-tool\u0060) and a left border to set it apart from assistant messages.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/components/ThinkingBlock.tsx",
             "CodeAssistant.WebApp/ClientApp/src/index.css"
@@ -621,6 +621,63 @@
       ],
       "completedAt": "2026-11-30T17:29:54.142747+01:00"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-11-30T18:49:52.5974238+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.3219018,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1392826
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0604858
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0611152
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0255260
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0354922
+          }
+        ]
+      }
+    ]
   }
 }

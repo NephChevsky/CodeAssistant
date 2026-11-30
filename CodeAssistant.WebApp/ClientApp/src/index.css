@@ -226,6 +226,41 @@ main {
   font-style: italic;
 }
 
+.message-reasoning {
+  color: var(--muted);
+  font-size: 13px;
+  padding: 2px 12px;
+  border-left: 2px solid var(--muted);
+}
+
+.message-reasoning summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.message-reasoning .reasoning-body {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 200px;
+  overflow-y: auto;
+  margin-top: 4px;
+}
+
+.reasoning-pulse {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: reasoning-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes reasoning-pulse {
+  0%, 100% { opacity: 0.3; }
+  50% { opacity: 1; }
+}
+
 .message-error,
 .message-status-error,
 .error {
