@@ -50,10 +50,10 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(5, llm.Sessions.Count);
         Assert.Collection(llm.Sessions,
             s => AssertModel(s, "orchestrator", "claude-opus-5.5", "high"),
-            s => AssertModel(s, "implementer", "claude-sonnet-5.5", "medium"),
-            s => AssertModel(s, "reviewer", "claude-sonnet-5.5", "medium"),
-            s => AssertModel(s, "implementer", "claude-sonnet-5.5", "medium"),
-            s => AssertModel(s, "reviewer", "claude-sonnet-5.5", "medium"));
+            s => AssertModel(s, "implementer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "implementer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"));
         string[] parents = repo.Git(repo.Root, "rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(" ");
         Assert.Equal(3, parents.Length);
         Assert.Equal(initialHead, parents[1]);
@@ -88,7 +88,7 @@ public sealed class ImplementationRunnerTests
         Assert.DoesNotContain("status:Done", events);
         Assert.Equal(2, llm.Sessions.Count);
         AssertModel(llm.Sessions[0], "orchestrator", "claude-opus-5.5", "high");
-        AssertModel(llm.Sessions[1], "implementer", "claude-sonnet-5.5", "medium");
+        AssertModel(llm.Sessions[1], "implementer", "claude-opus-5.5", "medium");
     }
 
     private static ImplementationGitFixture CreateRepo() => new(new PlanTask
@@ -98,7 +98,7 @@ public sealed class ImplementationRunnerTests
 
     private static ImplementationRunner CreateRunner(ImplementationGitFixture repo, ILLMService llm)
     {
-        repo.Options.ComplexityModels[TaskComplexity.Medium] = new AgentModel { Model = "claude-opus-5.5", ReasoningEffort = "high" };
+        repo.Options.ComplexityModels[TaskComplexity.Low] = new AgentModel { Model = "claude-opus-5.5", ReasoningEffort = "medium" };
         return new(llm, repo.Options, new PlannerOptions(), new PromptLibrary(Path.Combine(repo.Root, "missing-prompts")));
     }
 
