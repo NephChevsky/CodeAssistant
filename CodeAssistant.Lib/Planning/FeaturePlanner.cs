@@ -1,10 +1,10 @@
 using System.Text;
+using CodeAssistant.Lib.Agents;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Prompts;
 using CodeAssistant.Lib.Rendering;
 using CodeAssistant.Lib.Tools;
 using LLMLib;
-using LLMLib.DTO;
 using Microsoft.Extensions.AI;
 
 namespace CodeAssistant.Lib.Planning
@@ -37,13 +37,13 @@ namespace CodeAssistant.Lib.Planning
             PlannerPrompts plannerPrompts = new(_promptLibrary);
             RepositorySandbox sandbox = new(request.RepositoryRoot ?? _options.RepositoryRoot, _options.ExcludedDirectories);
             bool multiRepository = request.MultiRepository && sandbox.Root is not null;
-            MessageBuffer buffer = new(interaction);
-            PlannerInteractionTools interactionTools = new(interaction, sandbox, buffer.Flush, cancellationToken, multiRepository);
+            AgentConversation? conversation = null;
+            PlannerInteractionTools interactionTools = new(interaction, sandbox, () => conversation!.Flush(), cancellationToken, multiRepository);
             List<AIFunction> tools =
             [
                 .. ReadOnlyRepositoryTools.Create(sandbox, _options, (name, summary) =>
                 {
-                    buffer.Flush();
+                    conversation!.Flush();
                     interaction.OnToolInvoked(name, summary);
                 }),
                 .. interactionTools.CreateFunctions(),
@@ -57,12 +57,14 @@ namespace CodeAssistant.Lib.Planning
                 Tools = tools,
             }, cancellationToken);
 
-            await RunPhaseAsync(session, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, buffer, cancellationToken);
-            await RunPhaseAsync(session, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, buffer, cancellationToken);
+            conversation = new AgentConversation(session, interaction.OnAssistantMessage, interaction.OnUsage);
+
+            await RunPhaseAsync(conversation, PlanningPhase.Discovery, plannerPrompts.Discovery(request.Description), plannerPrompts, interactionTools, interaction, cancellationToken);
+            await RunPhaseAsync(conversation, PlanningPhase.Alignment, plannerPrompts.Alignment(), plannerPrompts, interactionTools, interaction, cancellationToken);
 
             interaction.OnPhaseChanged(PlanningPhase.Design);
             interactionTools.Phase = PlanningPhase.Design;
-            List<FeaturePlan> plans = [.. await AwaitCompletionAsync(session, plannerPrompts.Design(), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), interaction, buffer, cancellationToken)];
+            List<FeaturePlan> plans = [.. await conversation.AwaitCompletionAsync(plannerPrompts.Design(), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), _options.MaxCompletionReminders, cancellationToken)];
 
             interaction.OnPhaseChanged(PlanningPhase.Refinement);
             interactionTools.Phase = PlanningPhase.Refinement;
@@ -76,7 +78,7 @@ namespace CodeAssistant.Lib.Planning
                     break;
                 }
 
-                IReadOnlyList<FeaturePlan> revised = await AwaitCompletionAsync(session, plannerPrompts.Revision(GetFeedback(review)), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), interaction, buffer, cancellationToken);
+                IReadOnlyList<FeaturePlan> revised = await conversation.AwaitCompletionAsync(plannerPrompts.Revision(GetFeedback(review)), interactionTools.TakeSubmittedPlans, plannerPrompts.SubmitReminder(), _options.MaxCompletionReminders, cancellationToken);
                 foreach (FeaturePlan plan in revised)
                 {
                     int index = plans.FindIndex(p => string.Equals(p.RepositoryRoot, plan.RepositoryRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
@@ -151,14 +153,14 @@ namespace CodeAssistant.Lib.Planning
         }
 
         /// <summary>Runs a reviewed phase: the agent works until it declares the phase complete, then the user approves or sends it back with feedback.</summary>
-        private async Task RunPhaseAsync(ILLMSession session, PlanningPhase phase, string prompt, PlannerPrompts plannerPrompts, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, MessageBuffer buffer, CancellationToken cancellationToken)
+        private async Task RunPhaseAsync(AgentConversation conversation, PlanningPhase phase, string prompt, PlannerPrompts plannerPrompts, PlannerInteractionTools interactionTools, IPlanningInteraction interaction, CancellationToken cancellationToken)
         {
             interaction.OnPhaseChanged(phase);
             interactionTools.Phase = phase;
             string reminder = plannerPrompts.CompletionReminder(phase);
             while (true)
             {
-                string summary = await AwaitCompletionAsync(session, prompt, interactionTools.TakePhaseSummary, reminder, interaction, buffer, cancellationToken);
+                string summary = await conversation.AwaitCompletionAsync(prompt, interactionTools.TakePhaseSummary, reminder, _options.MaxCompletionReminders, cancellationToken);
                 PlanReview review = await interaction.ReviewPhaseAsync(phase, summary, cancellationToken);
                 if (review.Approved)
                 {
@@ -169,84 +171,10 @@ namespace CodeAssistant.Lib.Planning
             }
         }
 
-        /// <summary>Sends <paramref name="prompt"/>, then reminds the agent until it signals completion through a tool (<paramref name="takeResult"/> returns non-null).</summary>
-        private async Task<T> AwaitCompletionAsync<T>(ILLMSession session, string prompt, Func<T?> takeResult, string reminder, IPlanningInteraction interaction, MessageBuffer buffer, CancellationToken cancellationToken)
-            where T : class
-        {
-            await AskAsync(session, prompt, interaction, buffer, cancellationToken);
-            for (int reminders = 0; ; reminders++)
-            {
-                if (takeResult() is { } result)
-                {
-                    return result;
-                }
-
-                if (reminders >= _options.MaxCompletionReminders)
-                {
-                    throw new InvalidOperationException($"The agent did not complete the phase after {reminders} reminder(s).");
-                }
-
-                await AskAsync(session, reminder, interaction, buffer, cancellationToken);
-            }
-        }
-
         private static string GetFeedback(PlanReview review)
         {
             return string.IsNullOrWhiteSpace(review.Feedback) ? "Improve it." : review.Feedback;
         }
 
-        private static async Task AskAsync(ILLMSession session, string prompt, IPlanningInteraction interaction, MessageBuffer buffer, CancellationToken cancellationToken)
-        {
-            await foreach (LLMStreamItem item in session.AskStreamingAsync(prompt, cancellationToken: cancellationToken))
-            {
-                switch (item)
-                {
-                    case LLMTextChunk t:
-                        buffer.Append(t.Text);
-                        break;
-                    case LLMUsageUpdate u:
-                        interaction.OnUsage(u.ResponseCost, u.SessionCost);
-                        break;
-                }
-            }
-
-            buffer.Flush();
-        }
-
-        /// <summary>Accumulates streamed chunks and delivers them as whole messages.</summary>
-        private sealed class MessageBuffer
-        {
-            private readonly IPlanningInteraction _interaction;
-            private readonly StringBuilder _pending = new();
-            private readonly Lock _lock = new();
-
-            public MessageBuffer(IPlanningInteraction interaction)
-            {
-                _interaction = interaction;
-            }
-
-            public void Append(string chunk)
-            {
-                lock (_lock)
-                {
-                    _pending.Append(chunk);
-                }
-            }
-
-            public void Flush()
-            {
-                string text;
-                lock (_lock)
-                {
-                    text = _pending.ToString();
-                    _pending.Clear();
-                }
-
-                if (!string.IsNullOrWhiteSpace(text))
-                {
-                    _interaction.OnAssistantMessage(text.Trim());
-                }
-            }
-        }
     }
 }
