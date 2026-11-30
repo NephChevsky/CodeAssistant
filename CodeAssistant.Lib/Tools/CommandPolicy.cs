@@ -27,10 +27,19 @@ namespace CodeAssistant.Lib.Tools
                 return DenialReason;
             }
 
-            List<string> tokens = Tokenize(command);
+            List<string?> tokens = Tokenize(command);
             for (int i = 0; i < tokens.Count; i++)
             {
-                string executable = tokens[i].Replace('\\', '/').Split('/')[^1];
+                string? token = tokens[i];
+                if (token is null)
+                {
+                    continue;
+                }
+                if (Regex.IsMatch(token, @"(?<![\w.\-])\.git(?![\w.\-])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant))
+                {
+                    return DenialReason;
+                }
+                string executable = token.Replace('\\', '/').Split('/')[^1];
                 if (executable.Equals("gh", StringComparison.OrdinalIgnoreCase) || executable.Equals("gh.exe", StringComparison.OrdinalIgnoreCase))
                 {
                     return DenialReason;
@@ -42,30 +51,30 @@ namespace CodeAssistant.Lib.Tools
                 }
 
                 int subcommand = i + 1;
-                while (subcommand < tokens.Count && tokens[subcommand] != "|" && tokens[subcommand].StartsWith('-'))
+                while (subcommand < tokens.Count && tokens[subcommand] is string option && option.StartsWith('-'))
                 {
-                    string option = tokens[subcommand++];
-                    if (GitOptionsWithValues.Contains(option) && subcommand < tokens.Count && tokens[subcommand] != "|")
+                    subcommand++;
+                    if (GitOptionsWithValues.Contains(option) && subcommand < tokens.Count && tokens[subcommand] is not null)
                     {
                         subcommand++;
                     }
                 }
 
-                if (subcommand >= tokens.Count || tokens[subcommand] == "|")
+                if (subcommand >= tokens.Count || tokens[subcommand] is not string gitCommand)
                 {
                     continue;
                 }
 
-                if (DeniedGitCommands.Contains(tokens[subcommand]))
+                if (DeniedGitCommands.Contains(gitCommand))
                 {
                     return DenialReason;
                 }
 
-                if (tokens[subcommand].Equals("restore", StringComparison.OrdinalIgnoreCase))
+                if (gitCommand.Equals("restore", StringComparison.OrdinalIgnoreCase))
                 {
-                    for (int j = subcommand + 1; j < tokens.Count && tokens[j] != "|"; j++)
+                    for (int j = subcommand + 1; j < tokens.Count && tokens[j] is not null; j++)
                     {
-                        if (tokens[j].Equals("--staged", StringComparison.OrdinalIgnoreCase) || tokens[j].Equals("-S", StringComparison.OrdinalIgnoreCase))
+                        if (string.Equals(tokens[j], "--staged", StringComparison.OrdinalIgnoreCase) || string.Equals(tokens[j], "-S", StringComparison.OrdinalIgnoreCase))
                         {
                             return DenialReason;
                         }
@@ -76,13 +85,14 @@ namespace CodeAssistant.Lib.Tools
             return null;
         }
 
-        private static List<string> Tokenize(string command, int depth = 0)
+        private static List<string?> Tokenize(string command, int depth = 0)
         {
-            List<string> tokens = [];
-            StringBuilder word = new();
+            List<string?> tokens = [];
             List<string> quotedContents = [];
+            StringBuilder word = new();
             StringBuilder quoted = new();
             char quote = '\0';
+            bool wordStarted = false;
             for (int i = 0; i < command.Length; i++)
             {
                 char c = command[i];
@@ -90,15 +100,28 @@ namespace CodeAssistant.Lib.Tools
                 {
                     if (c == quote)
                     {
-                        quote = '\0';
-                        quotedContents.Add(quoted.ToString());
-                        quoted.Clear();
+                        if (OperatingSystem.IsWindows() && quote == '\'' && i + 1 < command.Length && command[i + 1] == '\'')
+                        {
+                            word.Append(c);
+                            quoted.Append(c);
+                            i++;
+                        }
+                        else
+                        {
+                            quote = '\0';
+                            quotedContents.Add(quoted.ToString());
+                            quoted.Clear();
+                        }
                     }
-                    else if ((c == '`' || (c == '\\' && !OperatingSystem.IsWindows())) && i + 1 < command.Length)
+                    else if (quote == '"' && IsEscape(c) && i + 1 < command.Length &&
+                        (OperatingSystem.IsWindows() || command[i + 1] is '"' or '\\' or '$' or '`' or '\n'))
                     {
                         char escaped = command[++i];
-                        word.Append(escaped);
-                        quoted.Append(escaped);
+                        if (escaped != '\n')
+                        {
+                            word.Append(escaped);
+                            quoted.Append(escaped);
+                        }
                     }
                     else
                     {
@@ -109,26 +132,45 @@ namespace CodeAssistant.Lib.Tools
                 else if (c is '\'' or '"')
                 {
                     quote = c;
+                    wordStarted = true;
+                }
+                else if (IsEscape(c))
+                {
+                    if (++i == command.Length)
+                    {
+                        return ["gh"];
+                    }
+                    if (command[i] != '\n')
+                    {
+                        word.Append(command[i]);
+                        wordStarted = true;
+                    }
                 }
                 else if (char.IsWhiteSpace(c) || c is ';' or '&' or '|' or '(' or ')')
                 {
-                    if (word.Length > 0)
+                    if (wordStarted)
                     {
                         tokens.Add(word.ToString());
                         word.Clear();
+                        wordStarted = false;
                     }
                     if (c is ';' or '&' or '|' or '(' or ')' or '\n' or '\r')
                     {
-                        tokens.Add("|");
+                        tokens.Add(null);
                     }
                 }
                 else
                 {
                     word.Append(c);
+                    wordStarted = true;
                 }
             }
 
-            if (word.Length > 0)
+            if (quote != '\0')
+            {
+                return ["gh"];
+            }
+            if (wordStarted)
             {
                 tokens.Add(word.ToString());
             }
@@ -138,13 +180,14 @@ namespace CodeAssistant.Lib.Tools
                 {
                     continue;
                 }
-                tokens.Add("|");
+                tokens.Add(null);
                 // Excessive nested quoting is conservatively denied instead of recursing without bound.
                 tokens.AddRange(depth >= 16 ? ["gh"] : Tokenize(content, depth + 1));
             }
             return tokens;
         }
+
+        private static bool IsEscape(char c) => OperatingSystem.IsWindows() ? c == '`' : c == '\\';
     }
 }
-
 
