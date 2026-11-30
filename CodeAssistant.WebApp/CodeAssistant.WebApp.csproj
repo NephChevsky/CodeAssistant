@@ -13,7 +13,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.SpaProxy" Version="10.0.15" />
-    <PackageReference Include="Neph.GenericLibs.Net.CopilotLib" Version="0.6.0" />
+    <PackageReference Include="Neph.GenericLibs.Net.CopilotLib" Version="0.7.0" />
   </ItemGroup>
 
   <ItemGroup>
