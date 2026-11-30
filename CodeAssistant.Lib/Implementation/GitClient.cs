@@ -43,13 +43,17 @@ namespace CodeAssistant.Lib.Implementation
         public async Task DeleteBranchAsync(string repo, string branch) =>
             _ = await RunAsync(repo, ["branch", "-D", "--", branch]);
 
+        // Ignored files are disposable build output; all tracked and non-ignored untracked changes are retained.
+        public async Task<string> OutstandingChangesAsync(string dir) =>
+            (await RunAsync(dir, ["status", "--porcelain=v1", "--untracked-files=all"])).StandardOutput;
+
         public async Task<string> DiffStatAsync(string dir, string fromRef, string toRef) =>
             (await RunAsync(dir, ["diff", "--stat", "--end-of-options", fromRef, toRef, "--"])).StandardOutput;
 
         public async Task<string> MergeBaseAsync(string dir, string a, string b) =>
             (await RunAsync(dir, ["merge-base", "--", a, b])).StandardOutput.Trim();
 
-        public async Task<string?> CommitAsync(string dir, IReadOnlyCollection<string> relativePaths, string message)
+        public async Task<string?> CommitAsync(string dir, IReadOnlyCollection<string> relativePaths, string message, bool allowEmpty = false)
         {
             if (relativePaths.Count == 0) return null;
             var selected = new List<string>();
@@ -68,14 +72,16 @@ namespace CodeAssistant.Lib.Implementation
                     selected.Add(path);
                 }
             }
-            if (selected.Count == 0) return null;
+            if (selected.Count == 0 && !allowEmpty) return null;
             if (toAdd.Count > 0) await RunAsync(dir, new[] { "add", "-A", "--" }.Concat(toAdd));
             var diff = await RunAsync(dir, new[] { "diff", "--cached", "--quiet", "--" }.Concat(selected), false);
-            if (diff.ExitCode == 0) return null;
-            if (diff.ExitCode != 1) EnsureSuccess(diff);
+            if (diff.ExitCode == 0 && !allowEmpty) return null;
+            if (diff.ExitCode != 0 && diff.ExitCode != 1) EnsureSuccess(diff);
 
             var args = await GetIdentityOptionsAsync(dir);
-            args.AddRange(["commit", "-m", message, "--"]);
+            args.AddRange(["commit", "-m", message]);
+            if (allowEmpty) args.Add("--allow-empty");
+            args.Add("--");
             args.AddRange(selected);
             await RunAsync(dir, args);
             return (await RunAsync(dir, ["rev-parse", "--short", "HEAD"])).StandardOutput.Trim();

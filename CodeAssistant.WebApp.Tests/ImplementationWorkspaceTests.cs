@@ -46,6 +46,108 @@ public sealed class ImplementationWorkspaceTests
     }
 
     [Fact]
+    public Task Open_RejectsLinkedPlansDirectory() => RejectLinkedPlansAsync(true);
+
+    [FileLinkFact]
+    public Task Open_RejectsLinkedJsonFile() => RejectLinkedPlansAsync(false);
+
+    private static async Task RejectLinkedPlansAsync(bool directoryLink)
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        string plans = Path.Combine(workspace.WorktreePath, "Plans");
+        string outside = Path.Combine(Path.GetDirectoryName(repo.Root)!, "outside");
+        Directory.CreateDirectory(outside);
+        var plan = repo.ReadPlan(workspace);
+        plan.Phases[0].Tasks[0].Status = PlanTaskStatus.InProgress;
+        string sentinel = Path.Combine(outside, "feature.plan.json");
+        string original = FeaturePlanJson.Serialize(plan);
+        File.WriteAllText(sentinel, original);
+        File.WriteAllText(Path.Combine(outside, "feature.plan.md"), "sentinel");
+        string link = directoryLink ? plans : Path.Combine(plans, "feature.plan.json");
+        if (directoryLink) Directory.Delete(plans, true); else File.Delete(link);
+        try
+        {
+            try
+            {
+                if (directoryLink) CreateDirectoryLink(link, outside);
+                else File.CreateSymbolicLink(link, sentinel);
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+            { throw new InvalidOperationException("Link creation failed after capability check.", ex); }
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => repo.OpenAsync());
+            Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(original, File.ReadAllText(sentinel));
+        }
+        finally
+        {
+            if (directoryLink && Directory.Exists(link)) Directory.Delete(link);
+            else if (!directoryLink && File.Exists(link)) File.Delete(link);
+        }
+    }
+
+    [FileLinkFact]
+    public Task Open_RejectsCheckedOutPlansLinkBeforeCopy() => RejectCheckedOutLinkAsync(true);
+
+    [FileLinkFact]
+    public Task Open_RejectsCheckedOutPlanFileLinkBeforeCopy() => RejectCheckedOutLinkAsync(false);
+
+    private static async Task RejectCheckedOutLinkAsync(bool directoryLink)
+    {
+        using var repo = new ImplementationGitFixture();
+        string outside = Path.Combine(Path.GetDirectoryName(repo.Root)!, "outside");
+        Directory.CreateDirectory(outside);
+        string sentinel = Path.Combine(outside, "feature.plan.json");
+        File.WriteAllText(sentinel, "external sentinel");
+        File.WriteAllText(Path.Combine(outside, "feature.plan.md"), "external markdown");
+        string linkPath = directoryLink ? "Plans" : "Plans/feature.plan.json";
+        repo.Git(repo.Root, "config", "core.symlinks", "true");
+        if (directoryLink) repo.Git(repo.Root, "rm", "--cached", "-r", "--", "Plans");
+        else repo.Git(repo.Root, "rm", "--cached", "--", linkPath);
+        string blobFile = Path.Combine(Path.GetDirectoryName(repo.Root)!, "link-target");
+        File.WriteAllText(blobFile, directoryLink ? outside : sentinel);
+        string blob = repo.Git(repo.Root, "hash-object", "-w", "--", blobFile).Trim();
+        repo.Git(repo.Root, "update-index", "--add", "--cacheinfo", $"120000,{blob},{linkPath}");
+        repo.Git(repo.Root, "commit", "-m", "Add link to checkout");
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => repo.OpenAsync());
+        Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("external sentinel", File.ReadAllText(sentinel));
+        Assert.Equal("external markdown", File.ReadAllText(Path.Combine(outside, "feature.plan.md")));
+    }
+
+    [Fact]
+    public async Task Open_RejectsWorktreeParentLinkBeforeCreation()
+    {
+        using var repo = new ImplementationGitFixture();
+        string outside = Path.Combine(Path.GetDirectoryName(repo.Root)!, "outside");
+        Directory.CreateDirectory(outside);
+        string sentinel = Path.Combine(outside, "sentinel.txt");
+        File.WriteAllText(sentinel, "do not change");
+        Directory.CreateDirectory(repo.Options.WorktreesRoot);
+        string parent = Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId);
+        try
+        {
+            CreateDirectoryLink(parent, outside);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => repo.OpenAsync());
+            Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("do not change", File.ReadAllText(sentinel));
+            Assert.False(Directory.Exists(Path.Combine(outside, repo.Request.RepositoryName)));
+        }
+        finally { if (Directory.Exists(parent)) Directory.Delete(parent); }
+    }
+
+    private static void CreateDirectoryLink(string link, string target)
+    {
+        if (!OperatingSystem.IsWindows()) { Directory.CreateSymbolicLink(link, target); return; }
+        var info = new ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        info.Arguments = $"/c mklink /J \"{link}\" \"{target}\"";
+        using var process = Process.Start(info)!;
+        string output = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        if (process.ExitCode != 0) throw new IOException("Creating directory junction failed: " + output);
+    }
+
+    [Fact]
     public async Task CommitTask_CommitsOnlySelectedFileAndPlan()
     {
         using var repo = new ImplementationGitFixture();
@@ -60,6 +162,73 @@ public sealed class ImplementationWorkspaceTests
         Assert.DoesNotContain("other.txt", names);
         Assert.Contains("other.txt", repo.Git(workspace.WorktreePath, "status", "--porcelain"));
         Assert.Equal("unrelated change\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "other.txt")));
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Merge_SubstantiveJsonEditBlocksAndPreservesWorkingTreeAndIndex(bool staged, bool criterion)
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.CommitPlanAsync("Save completed task");
+        string path = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
+        var plan = FeaturePlanJson.Deserialize(File.ReadAllText(path));
+        if (criterion) plan.AcceptanceCriteria.Add(new AcceptanceCriterion { Id = "AC-1", Description = "User criterion" });
+        else plan.Phases[0].Tasks[0].DependsOn.Add("T2");
+        File.WriteAllText(path, FeaturePlanJson.Serialize(plan));
+        if (staged) repo.Git(repo.Root, "add", "--", "Plans/feature.plan.json");
+        byte[] before = File.ReadAllBytes(path);
+        string index = repo.Git(repo.Root, "ls-files", "--stage", "--", "Plans/feature.plan.json");
+        var result = await workspace.MergeAsync();
+        Assert.False(result.Succeeded);
+        Assert.Contains("feature.plan.json", result.Output);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(index, repo.Git(repo.Root, "ls-files", "--stage", "--", "Plans/feature.plan.json"));
+        Assert.True(Directory.Exists(workspace.WorktreePath));
+    }
+
+    [Fact]
+    public async Task Merge_IndexOnlySubstantiveEditIsNotOverwritten()
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        string path = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
+        string original = File.ReadAllText(path);
+        var plan = FeaturePlanJson.Deserialize(original);
+        plan.Phases[0].Tasks[0].Description = "Staged user edit";
+        File.WriteAllText(path, FeaturePlanJson.Serialize(plan));
+        repo.Git(repo.Root, "add", "--", "Plans/feature.plan.json");
+        string index = repo.Git(repo.Root, "ls-files", "--stage", "--", "Plans/feature.plan.json");
+        File.WriteAllText(path, original);
+        var result = await workspace.MergeAsync();
+        Assert.False(result.Succeeded);
+        Assert.Contains("feature.plan.json", result.Output);
+        Assert.Equal(original, File.ReadAllText(path));
+        Assert.Equal(index, repo.Git(repo.Root, "ls-files", "--stage", "--", "Plans/feature.plan.json"));
+        Assert.True(Directory.Exists(workspace.WorktreePath));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Merge_StatusOnlyOriginalJsonEditIsAllowed(bool staged)
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        string path = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
+        var plan = FeaturePlanJson.Deserialize(File.ReadAllText(path));
+        plan.Phases[0].Tasks[0].Status = PlanTaskStatus.InProgress;
+        File.WriteAllText(path, FeaturePlanJson.Serialize(plan));
+        if (staged) repo.Git(repo.Root, "add", "--", "Plans/feature.plan.json");
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.CommitPlanAsync("Save completed task");
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        Assert.Equal(PlanTaskStatus.Done, FeaturePlanJson.Deserialize(File.ReadAllText(path)).Phases[0].Tasks[0].Status);
     }
 
     [Fact]
@@ -77,6 +246,22 @@ public sealed class ImplementationWorkspaceTests
         Assert.Equal(original, parents[1]);
         Assert.False(Directory.Exists(workspace.WorktreePath));
         Assert.Equal("", repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
+    }
+
+    [Fact]
+    public async Task Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput()
+    {
+        using var repo = new ImplementationGitFixture();
+        File.WriteAllText(Path.Combine(repo.Root, ".gitignore"), "bin/\n");
+        repo.Git(repo.Root, "add", ".gitignore");
+        repo.Git(repo.Root, "commit", "-m", "Ignore build output");
+        var workspace = await repo.OpenAsync();
+        Directory.CreateDirectory(Path.Combine(workspace.WorktreePath, "bin"));
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "bin", "output.txt"), "disposable");
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        Assert.False(Directory.Exists(workspace.WorktreePath));
+        Assert.Empty(repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
     }
 
     [Fact]
@@ -303,6 +488,24 @@ public sealed class ImplementationWorkspaceTests
         Assert.False(File.Exists(Path.Combine(repo.Root, ".git", "MERGE_HEAD")));
         Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain", "--untracked-files=no").Trim());
         Assert.Equal("original\n", File.ReadAllText(Path.Combine(repo.Root, "task.txt")));
+    }
+}
+
+internal sealed class FileLinkFactAttribute : FactAttribute
+{
+    public FileLinkFactAttribute()
+    {
+        string directory = Path.Combine(Path.GetTempPath(), "link-probe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            string target = Path.Combine(directory, "target");
+            File.WriteAllText(target, "probe");
+            File.CreateSymbolicLink(Path.Combine(directory, "link"), target);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or PlatformNotSupportedException)
+        { Skip = "OS refused file symbolic link creation: " + ex.Message; }
+        finally { Directory.Delete(directory, true); }
     }
 }
 

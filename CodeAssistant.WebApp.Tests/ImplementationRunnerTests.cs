@@ -65,6 +65,32 @@ public sealed class ImplementationRunnerTests
     }
 
     [Fact]
+    public async Task Run_ReviewsAndKeepsUncommittedWorkAfterMerge()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        string worktree = Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId, repo.Request.RepositoryName);
+        var interaction = new RecordingInteraction(events, () =>
+        {
+            File.WriteAllText(Path.Combine(worktree, "task.txt"), "uncommitted tracked edit");
+            File.WriteAllText(Path.Combine(worktree, "user-notes.txt"), "uncommitted user file");
+        });
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false);
+        ImplementationResult result = await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+        Assert.Equal(RunState.Completed, result.Outcome);
+        Assert.Contains("Uncommitted changes in the worktree (not included in the merge):", interaction.LastReview!.DiffStat);
+        Assert.Contains("task.txt", interaction.LastReview.DiffStat);
+        Assert.Contains("user-notes.txt", interaction.LastReview.DiffStat);
+        Assert.Contains(worktree, result.Message);
+        Assert.Contains("uncommitted", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("uncommitted tracked edit", File.ReadAllText(Path.Combine(worktree, "task.txt")));
+        Assert.Equal("uncommitted user file", File.ReadAllText(Path.Combine(worktree, "user-notes.txt")));
+        Assert.NotEmpty(repo.Git(repo.Root, "branch", "--list", result.Branch).Trim());
+        Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
+    }
+
+    [Fact]
     public async Task Run_ReportsNonCompletingImplementerAfterReminders()
     {
         using var repo = CreateRepo();
@@ -109,10 +135,11 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(effort, session.Options.ReasoningEffort);
     }
 
-    private sealed class RecordingInteraction(List<string> events) : IImplementationInteraction
+    private sealed class RecordingInteraction(List<string> events, Action? beforeReview = null) : IImplementationInteraction
     {
         public int FinalReviews { get; private set; }
-        public void OnStateChanged(RunState state) { }
+        public RunReview? LastReview { get; private set; }
+        public void OnStateChanged(RunState state) { if (state == RunState.AwaitingFinalReview) beforeReview?.Invoke(); }
         public void OnAgentStarted(AgentInfo agent) { }
         public void OnAgentFinished(string agentId, string summary) { }
         public void OnAgentMessage(string agentId, string markdown) { }
@@ -127,6 +154,7 @@ public sealed class ImplementationRunnerTests
         public Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken)
         {
             FinalReviews++;
+            LastReview = review;
             return Task.FromResult(new PlanReview(true));
         }
     }

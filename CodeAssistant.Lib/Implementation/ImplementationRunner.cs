@@ -55,6 +55,9 @@ namespace CodeAssistant.Lib.Implementation
 
                     interaction.OnStateChanged(RunState.AwaitingFinalReview);
                     string diffStat = await workspace.DiffStatAsync(cancellationToken);
+                    string outstanding = await workspace.OutstandingChangesAsync(cancellationToken);
+                    if (outstanding.Length > 0)
+                        diffStat += "\nUncommitted changes in the worktree (not included in the merge):\n" + outstanding;
                     PlanReview review = await interaction.ReviewRunAsync(new RunReview(completion.Summary, diffStat, workspace.Plan, workspace.Branch, workspace.WorktreePath), cancellationToken);
                     if (!review.Approved)
                     {
@@ -69,7 +72,7 @@ namespace CodeAssistant.Lib.Implementation
                     string? targetBranch = await git.GetCurrentBranchAsync(workspace.RepositoryRoot);
                     MergeResult merge = await workspace.MergeAsync(cancellationToken);
                     return merge.Succeeded
-                        ? new ImplementationResult(RunState.Completed, $"Merged into {targetBranch}", workspace.Branch, workspace.WorktreePath)
+                        ? new ImplementationResult(RunState.Completed, $"Merged into {targetBranch}\n{merge.Output}", workspace.Branch, workspace.WorktreePath)
                         : new ImplementationResult(RunState.MergeFailed, merge.Output, workspace.Branch, workspace.WorktreePath);
                 }
             }
