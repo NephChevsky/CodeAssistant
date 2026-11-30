@@ -10,6 +10,8 @@ namespace CodeAssistant.Lib.Implementation
         private readonly GitClient _git;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly string _planDirectory;
+        private Func<ImplementationRunCost>? _runCosts;
+        private int _runCostIndex = -1;
 
         private ImplementationWorkspace(string repositoryRoot, string worktreePath, string branch, string baseCommit,
             string planId, FeaturePlan plan, bool isResumed, GitClient git)
@@ -113,6 +115,30 @@ namespace CodeAssistant.Lib.Implementation
                 await File.WriteAllTextAsync(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.json"), FeaturePlanJson.Serialize(plan), cancellationToken);
             string baseCommit = await git.MergeBaseAsync(repositoryRoot, branch, originalHead);
             return new ImplementationWorkspace(repositoryRoot, worktreePath, branch, baseCommit, request.PlanId, plan, resumed, git);
+        }
+
+        /// <summary>Appends a run entry to the plan costs; every later plan write replaces it with a fresh snapshot.</summary>
+        public void AttachRunCosts(Func<ImplementationRunCost> snapshot)
+        {
+            ArgumentNullException.ThrowIfNull(snapshot);
+            _gate.Wait();
+            try
+            {
+                PlanCostReport? existing = Plan.Costs;
+                List<ImplementationRunCost> runs = [.. existing?.Implementation ?? []];
+                runs.Add(snapshot());
+                Plan.Costs = new PlanCostReport { Planning = existing?.Planning, Implementation = runs };
+                _runCostIndex = runs.Count - 1;
+                _runCosts = snapshot;
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task SaveCostsAsync(CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try { await WritePlanAsync(cancellationToken); }
+            finally { _gate.Release(); }
         }
 
         public async Task SetStatusAsync(string taskId, PlanTaskStatus status, CancellationToken cancellationToken = default)
@@ -366,6 +392,13 @@ namespace CodeAssistant.Lib.Implementation
 
         private async Task WritePlanAsync(CancellationToken cancellationToken)
         {
+            if (_runCosts is not null && Plan.Costs is { } costs && _runCostIndex < (costs.Implementation?.Count ?? 0))
+            {
+                // A new report instead of an in-place update keeps concurrent readers of Plan consistent.
+                List<ImplementationRunCost> runs = [.. costs.Implementation!];
+                runs[_runCostIndex] = _runCosts();
+                Plan.Costs = new PlanCostReport { Planning = costs.Planning, Implementation = runs };
+            }
             string path = Path.Combine(WorktreePath, PlanJsonRelativePath);
             RejectLinks(path);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -422,6 +455,7 @@ namespace CodeAssistant.Lib.Implementation
         private static string NormalizePlan(string json)
         {
             FeaturePlan plan = FeaturePlanJson.Deserialize(json);
+            plan.Costs = null;
             foreach (PlanTask task in plan.Phases.SelectMany(phase => phase.Tasks)) task.Status = PlanTaskStatus.Todo;
             return FeaturePlanJson.Serialize(plan);
         }
