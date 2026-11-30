@@ -1,0 +1,273 @@
+using System.ComponentModel;
+using System.Text;
+using CodeAssistant.Lib.Implementation;
+using CodeAssistant.Lib.Models;
+using Microsoft.Extensions.AI;
+
+namespace CodeAssistant.Lib.Tools
+{
+    internal sealed record RunCompletion(RunState Outcome, string Summary);
+
+    internal sealed class OrchestratorTools
+    {
+        public const string SpawnImplementerName = "spawn_implementer";
+        public const string SpawnReviewerName = "spawn_reviewer";
+        public const string SkipTaskName = "skip_task";
+        public const string StopRunName = "stop_run";
+        public const string CompleteRunName = "complete_run";
+
+        private sealed class TaskState
+        {
+            public int Attempts;
+            public string? LastReview;
+            public TaskReport? PendingReport;
+            public bool Running;
+        }
+
+        private readonly ImplementationWorkspace _workspace;
+        private readonly FileClaims _claims;
+        private readonly ISubAgentRunner _runner;
+        private readonly IImplementationInteraction _interaction;
+        private readonly ImplementationOptions _options;
+        private readonly object _lock = new();
+        private readonly SemaphoreSlim _transition = new(1, 1);
+        private readonly Dictionary<string, TaskState> _states = new(StringComparer.Ordinal);
+        private bool _feedbackRound;
+        private RunCompletion? _completion;
+
+        public OrchestratorTools(ImplementationWorkspace workspace, FileClaims claims, ISubAgentRunner runner, IImplementationInteraction interaction, ImplementationOptions options)
+        {
+            _workspace = workspace;
+            _claims = claims;
+            _runner = runner;
+            _interaction = interaction;
+            _options = options;
+            foreach (PlanTask task in Tasks) _states.Add(task.Id, new TaskState());
+        }
+
+        private IEnumerable<PlanTask> Tasks => _workspace.Plan.Phases.SelectMany(phase => phase.Tasks);
+
+        public IReadOnlyList<AIFunction> CreateFunctions() =>
+        [
+            AIFunctionFactory.Create(SpawnImplementerAsync, SpawnImplementerName, "Run one implementer per task, concurrently when allowed.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(SpawnReviewerAsync, SpawnReviewerName, "Review a completed implementer report.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(SkipTaskAsync, SkipTaskName, "Skip a failed task and restore its files.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(AskUserAsync, PlannerInteractionTools.AskUserName, "Ask the user a question.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(StopRun, StopRunName, "Stop the implementation run.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(CompleteRunAsync, CompleteRunName, "Complete the run when every task is approved or skipped.", FeaturePlanJson.Options),
+        ];
+
+        public async Task<string> SpawnImplementerAsync(
+            [Description("Task IDs to implement.")] string[] taskIds,
+            [Description("Additional instructions.")] string? instructions = null,
+            [Description("Complexity override: low, medium, or high.")] string? complexity = null,
+            [Description("Model override.")] string? model = null,
+            [Description("Reasoning effort override.")] string? reasoningEffort = null,
+            CancellationToken cancellationToken = default)
+        {
+            await _transition.WaitAsync(cancellationToken);
+            List<PlanTask> selected = [];
+            AgentModel selectedModel;
+            try
+            {
+                List<string> errors = [];
+                TaskComplexity? complexityOverride = null;
+                if (complexity is not null)
+                {
+                    if (string.Equals(complexity, "low", StringComparison.OrdinalIgnoreCase)) complexityOverride = TaskComplexity.Low;
+                    else if (string.Equals(complexity, "medium", StringComparison.OrdinalIgnoreCase)) complexityOverride = TaskComplexity.Medium;
+                    else if (string.Equals(complexity, "high", StringComparison.OrdinalIgnoreCase)) complexityOverride = TaskComplexity.High;
+                    else errors.Add("complexity must be low, medium, or high.");
+                }
+                if (taskIds is not { Length: > 0 }) errors.Add("at least one task ID is required.");
+                else
+                {
+                    foreach (string id in taskIds)
+                    {
+                        PlanTask? task = Tasks.FirstOrDefault(t => t.Id == id);
+                        if (task is null) { errors.Add($"task '{id}' does not exist."); continue; }
+                        if (selected.Contains(task)) { errors.Add($"task '{id}' is duplicated."); continue; }
+                        selected.Add(task);
+                        TaskState state = _states[id];
+                        lock (_lock)
+                        {
+                            if (state.Running) errors.Add($"task '{id}' is running.");
+                            else if (state.PendingReport is not null) errors.Add($"task '{id}' is awaiting review.");
+                            else if (task.Status == PlanTaskStatus.Done && !_feedbackRound) errors.Add($"task '{id}' is done and may only be reopened during feedback.");
+                            else if (task.Status == PlanTaskStatus.Skipped) errors.Add($"task '{id}' cannot be started from {task.Status}.");
+                        }
+                        foreach (string dependency in task.DependsOn)
+                        {
+                            PlanTask? required = Tasks.FirstOrDefault(t => t.Id == dependency);
+                            if (required is null || required.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)) errors.Add($"task '{id}' dependency '{dependency}' is not Done or Skipped.");
+                        }
+                    }
+                    for (int i = 0; i < selected.Count; i++)
+                        for (int j = i + 1; j < selected.Count; j++)
+                            if (!selected[i].ParallelWith.Contains(selected[j].Id) && !selected[j].ParallelWith.Contains(selected[i].Id)) errors.Add($"tasks '{selected[i].Id}' and '{selected[j].Id}' are not linked by parallelWith.");
+                }
+                selectedModel = ModelSelector.Select(_options, selected, complexityOverride, model, reasoningEffort, out string? modelError);
+                if (modelError is not null) errors.Add(modelError);
+                if (errors.Count > 0) return "Rejected:\n- " + string.Join("\n- ", errors);
+                lock (_lock)
+                {
+                    foreach (PlanTask task in selected)
+                    {
+                        TaskState state = _states[task.Id];
+                        if (task.Status is PlanTaskStatus.Failed or PlanTaskStatus.Done) state.Attempts = 0;
+                        state.Running = true;
+                    }
+                }
+                try
+                {
+                    foreach (PlanTask task in selected) await SetStatusAsync(task, PlanTaskStatus.InProgress, cancellationToken);
+                }
+                catch
+                {
+                    lock (_lock) foreach (PlanTask task in selected) _states[task.Id].Running = false;
+                    throw;
+                }
+            }
+            finally { _transition.Release(); }
+
+            TaskReport[] reports = await Task.WhenAll(selected.Select(async task =>
+            {
+                try
+                {
+                    string? previous;
+                    lock (_lock) previous = _states[task.Id].LastReview;
+                    TaskReport report = await _runner.RunImplementerAsync([task], instructions, previous, selectedModel, cancellationToken);
+                    lock (_lock) _states[task.Id].PendingReport = report.Completed ? report : null;
+                    return report;
+                }
+                finally { lock (_lock) _states[task.Id].Running = false; }
+            }));
+            return string.Join("\n\n", reports.Select(FormatReport));
+        }
+
+        public async Task<string> SpawnReviewerAsync(string taskId, string? model = null, string? reasoningEffort = null, CancellationToken cancellationToken = default)
+        {
+            PlanTask? task;
+            TaskReport report;
+            AgentModel selectedModel;
+            await _transition.WaitAsync(cancellationToken);
+            try
+            {
+                task = Tasks.FirstOrDefault(t => t.Id == taskId);
+                if (task is null) return $"Rejected: task '{taskId}' does not exist.";
+                TaskState state = _states[taskId];
+                lock (_lock)
+                {
+                    if (state.Running) return $"Rejected: task '{taskId}' is running.";
+                    if (state.PendingReport is null) return $"Rejected: task '{taskId}' has no pending report.";
+                    report = state.PendingReport;
+                }
+                selectedModel = ModelSelector.Select(_options, [task], null, model, reasoningEffort, out string? error);
+                if (error is not null) return "Rejected: " + error;
+                lock (_lock) state.Running = true;
+            }
+            finally { _transition.Release(); }
+
+            try
+            {
+                ReviewReport? review = await _runner.RunReviewerAsync(task, report, selectedModel, cancellationToken);
+                await _transition.WaitAsync(cancellationToken);
+                try
+                {
+                    TaskState state = _states[taskId];
+                    if (review?.Verdict == ReviewVerdict.Approve)
+                    {
+                        await SetStatusAsync(task, PlanTaskStatus.Done, cancellationToken);
+                        string? sha;
+                        try { sha = await _workspace.CommitTaskAsync(task, _claims.GetFiles(taskId), cancellationToken); }
+                        catch { await SetStatusAsync(task, PlanTaskStatus.InProgress, CancellationToken.None); throw; }
+                        _claims.Release(taskId);
+                        lock (_lock) { state.PendingReport = null; state.LastReview = null; }
+                        return $"{taskId}: approved, committed {sha ?? "(no changes)"}";
+                    }
+                    string findings = review is null ? "reviewer did not submit a review" : string.Join("\n", review.Findings);
+                    int attempts;
+                    lock (_lock) { state.PendingReport = null; state.LastReview = findings; attempts = ++state.Attempts; }
+                    if (attempts >= _options.MaxAttemptsPerTask)
+                    {
+                        await SetStatusAsync(task, PlanTaskStatus.Failed, cancellationToken);
+                        await _workspace.CommitPlanAsync($"{task.Id}: failed after {attempts} attempts", cancellationToken);
+                        return $"{findings}\nTask failed after {attempts} attempts: ask the user with ask_user whether to Skip, Retry or Stop.";
+                    }
+                    return $"{findings}\nattempt {attempts}/{_options.MaxAttemptsPerTask}, re-spawn the implementer with these findings";
+                }
+                finally { _transition.Release(); }
+            }
+            finally { lock (_lock) _states[taskId].Running = false; }
+        }
+
+        public async Task<string> SkipTaskAsync(string taskId, string reason, CancellationToken cancellationToken = default)
+        {
+            await _transition.WaitAsync(cancellationToken);
+            try
+            {
+                PlanTask? task = Tasks.FirstOrDefault(t => t.Id == taskId);
+                if (task is null || task.Status != PlanTaskStatus.Failed) return "Rejected: only Failed tasks can be skipped.";
+                lock (_lock) { if (_states[taskId].Running) return "Rejected: task is running."; _states[taskId].Running = true; }
+                try
+                {
+                    await _workspace.RestoreAsync(_claims.GetFiles(taskId), cancellationToken);
+                    await SetStatusAsync(task, PlanTaskStatus.Skipped, cancellationToken);
+                    await _workspace.CommitPlanAsync($"{task.Id}: skipped", cancellationToken);
+                    _claims.Release(taskId);
+                    return $"Skipped {taskId}: {reason}";
+                }
+                finally { lock (_lock) _states[taskId].Running = false; }
+            }
+            finally { _transition.Release(); }
+        }
+
+        public Task<string> AskUserAsync(string question, string[]? choices = null, bool allowFreeform = true, CancellationToken cancellationToken = default) =>
+            _interaction.AskUserAsync(new PlannerQuestion(question, choices ?? [], allowFreeform || choices is not { Length: > 0 }), cancellationToken);
+
+        public string StopRun(string reason)
+        {
+            lock (_lock) _completion = new(RunState.Stopped, reason);
+            return "Run stopped: " + reason;
+        }
+
+        public async Task<string> CompleteRunAsync(string summary, CancellationToken cancellationToken = default)
+        {
+            await _transition.WaitAsync(cancellationToken);
+            try
+            {
+                lock (_lock)
+                {
+                    if (Tasks.Any(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)) || _states.Values.Any(s => s.Running || s.PendingReport is not null))
+                        return "Rejected: every task must be Done or Skipped and no agent may be running or awaiting review.";
+                    _completion = new(RunState.Completed, summary);
+                    return "Run completed.";
+                }
+            }
+            finally { _transition.Release(); }
+        }
+
+        public RunCompletion? TakeCompletion() { lock (_lock) { RunCompletion? result = _completion; _completion = null; return result; } }
+        public void BeginFeedbackRound() { lock (_lock) { _feedbackRound = true; _completion = null; } }
+
+        private async Task SetStatusAsync(PlanTask task, PlanTaskStatus status, CancellationToken cancellationToken)
+        {
+            await _workspace.SetStatusAsync(task.Id, status, cancellationToken);
+            _interaction.OnTaskStatusChanged(task.Id, status);
+        }
+
+        internal static string FormatReport(TaskReport report)
+        {
+            StringBuilder result = new();
+            result.AppendLine($"### {report.TaskId}: {(report.Completed ? "completed" : "not completed")}");
+            result.AppendLine(report.Summary);
+            result.AppendLine("Commands:");
+            foreach (CommandReport command in report.Commands) result.AppendLine($"- {command.Command}: {command.Outcome}");
+            result.AppendLine("Files: " + (report.FilesChanged.Count == 0 ? "None" : string.Join(", ", report.FilesChanged)));
+            result.AppendLine("Open questions: " + (report.OpenQuestions.Count == 0 ? "None" : string.Join("; ", report.OpenQuestions)));
+            if (!string.IsNullOrWhiteSpace(report.Notes)) result.AppendLine("Notes: " + report.Notes);
+            if (!report.Completed) result.AppendLine("No report is awaiting review; this task remains InProgress and may be re-spawned without consuming an attempt.");
+            return result.ToString().TrimEnd();
+        }
+    }
+}

@@ -114,7 +114,19 @@ namespace CodeAssistant.Lib.Prompts
                 [PlannerInteractionTools.AskUserName] = PlannerInteractionTools.AskUserName,
                 [PlannerInteractionTools.CompleteDiscoveryName] = PlannerInteractionTools.CompleteDiscoveryName,
                 [PlannerInteractionTools.CompleteAlignmentName] = PlannerInteractionTools.CompleteAlignmentName,
-                [PlannerInteractionTools.SubmitPlanName] = PlannerInteractionTools.SubmitPlanName
+                [PlannerInteractionTools.SubmitPlanName] = PlannerInteractionTools.SubmitPlanName,
+                [WritableRepositoryTools.WriteFileName] = WritableRepositoryTools.WriteFileName,
+                [WritableRepositoryTools.EditFileName] = WritableRepositoryTools.EditFileName,
+                [WritableRepositoryTools.DeleteFileName] = WritableRepositoryTools.DeleteFileName,
+                [WritableRepositoryTools.RunCommandName] = WritableRepositoryTools.RunCommandName,
+                [WritableRepositoryTools.GitDiffName] = WritableRepositoryTools.GitDiffName,
+                [OrchestratorTools.SpawnImplementerName] = OrchestratorTools.SpawnImplementerName,
+                [OrchestratorTools.SpawnReviewerName] = OrchestratorTools.SpawnReviewerName,
+                [OrchestratorTools.SkipTaskName] = OrchestratorTools.SkipTaskName,
+                [OrchestratorTools.StopRunName] = OrchestratorTools.StopRunName,
+                [OrchestratorTools.CompleteRunName] = OrchestratorTools.CompleteRunName,
+                [ImplementerTools.CompleteTaskName] = ImplementerTools.CompleteTaskName,
+                [ReviewerTools.SubmitReviewName] = ReviewerTools.SubmitReviewName
             };
             if (values != null)
             {

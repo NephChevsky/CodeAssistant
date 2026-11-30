@@ -36,7 +36,7 @@ namespace CodeAssistant.WebApp.Tests
                 .Where(field => field.IsLiteral && field.FieldType == typeof(string))
                 .Select(field => (string)field.GetRawConstantValue()!)
                 .OrderBy(name => name, StringComparer.Ordinal).ToArray();
-            Assert.Equal(10, promptNames.Length);
+            Assert.Equal(20, promptNames.Length);
             Assert.Equal(promptNames, resourceNames.Select(name => name[ResourcePrefix.Length..]).ToArray());
             Assert.False(Directory.Exists(directory));
 
