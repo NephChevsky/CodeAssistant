@@ -68,11 +68,52 @@ export type PlanPhase = {
   tasks: PlanTask[];
 };
 
+export type PlanningPhaseCost = {
+  phase: PlanningPhase;
+  cost: number;
+};
+
+export type PlanningCost = {
+  total: number;
+  phases: PlanningPhaseCost[];
+  model?: string | null;
+  reasoningEffort?: string | null;
+  shared: boolean;
+  sharedWith: string[];
+  completedAt: string;
+};
+
+export type AgentSessionCost = {
+  agentId: string;
+  role: AgentRole;
+  taskIds: string[];
+  model: string;
+  reasoningEffort: string;
+  cost: number;
+};
+
+export type ImplementationRunOutcome = 'inProgress' | 'completed' | 'stopped' | 'mergeFailed' | 'failed' | 'cancelled';
+
+export type ImplementationRunCost = {
+  startedAt: string;
+  finishedAt?: string | null;
+  outcome: ImplementationRunOutcome;
+  total: number;
+  sessions: AgentSessionCost[];
+};
+
+/** App-owned cost data of a plan, in US dollars. */
+export type PlanCostReport = {
+  planning?: PlanningCost | null;
+  implementation: ImplementationRunCost[];
+};
+
 export type FeaturePlan = {
   title: string;
   repositoryRoot: string;
   summary: string;
   phases: PlanPhase[];
+  costs?: PlanCostReport | null;
 };
 
 export type RunReview = {
@@ -125,6 +166,7 @@ export type PlanSummary = {
   doneCount: number;
   hasTasks: boolean;
   inWorktree: boolean;
+  totalCost?: number | null;
 };
 
 export type RepositoryPlans = {

@@ -188,6 +188,100 @@ test('a plan opened while the list refreshes stays selected', async () => {
   assert.equal(find(tree, byComponent('Markdown'))?.props.text, 'B');
 });
 
+test('plan costs render planning phases, the shared note, runs, role subtotals and sessions with 4 decimals', async () => {
+  const { PlanCosts } = await loadComponent('src/components/PlanCosts.tsx');
+  const costs = {
+    planning: {
+      total: 0.3,
+      phases: [{ phase: 'discovery', cost: 0.1 }, { phase: 'design', cost: 0.2 }],
+      model: 'claude-opus-5.5',
+      reasoningEffort: 'high',
+      shared: true,
+      sharedWith: ['D:\\dev\\Other', 'D:\\dev\\Third'],
+      completedAt: '2026-11-30T10:00:00Z',
+    },
+    implementation: [
+      {
+        startedAt: '2026-11-30T11:00:00Z',
+        outcome: 'mergeFailed',
+        total: 1.23456,
+        sessions: [
+          { agentId: 'orchestrator', role: 'orchestrator', taskIds: [], model: 'claude-opus-5.5', reasoningEffort: 'high', cost: 0.5 },
+          { agentId: 'impl-1', role: 'implementer', taskIds: ['T1.1', 'T1.2'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.25 },
+          { agentId: 'impl-2', role: 'implementer', taskIds: ['T2.1'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.125 },
+          { agentId: 'review-1', role: 'reviewer', taskIds: ['T1.1'], model: 'claude-opus-5.5', reasoningEffort: 'low', cost: 0.0625 },
+        ],
+      },
+      { startedAt: '2026-11-30T12:00:00Z', outcome: 'completed', total: 0.01 },
+    ],
+  };
+  const markup = renderToStaticMarkup(React.createElement(PlanCosts, { costs }));
+  const plain = markup.replace(/<[^>]+>/g, '');
+
+  for (const expected of [
+    'Total cost: $1.5446',
+    'Discovery$0.1000',
+    'Design$0.2000',
+    'Planning total: $0.3000',
+    'claude-opus-5.5 / high',
+    'Shared with 2 other plan(s) from the same planning session',
+    'Merge failed · Total: $1.2346',
+    'Completed · Total: $0.0100',
+    'Orchestrator: $0.5000 · Implementers: $0.3750 · Reviewers: $0.0625',
+    'Orchestrator: $0.0000 · Implementers: $0.0000 · Reviewers: $0.0000',
+    'impl-1implementerT1.1, T1.2claude-sonnet-5.5 / medium$0.2500',
+    'review-1reviewerT1.1claude-opus-5.5 / low$0.0625',
+  ]) {
+    assert.ok(plain.includes(expected), `missing ${expected}`);
+  }
+  assert.ok(markup.includes('title="D:\\dev\\Other\nD:\\dev\\Third"'));
+  assert.ok(markup.includes('title="AI credits / 100"'));
+  assert.ok(!markup.includes('<input') && !markup.includes('<button'));
+
+  assert.equal(renderToStaticMarkup(React.createElement(PlanCosts, { costs: null })), '');
+  assert.equal(renderToStaticMarkup(React.createElement(PlanCosts, { costs: { implementation: [] } })), '');
+  const unshared = renderToStaticMarkup(React.createElement(PlanCosts, { costs: { planning: { total: 0.5, shared: false } } })).replace(/<[^>]+>/g, '');
+  assert.ok(unshared.includes('Total cost: $0.5000') && !unshared.includes('Shared with') && !unshared.includes('Implementation'));
+});
+
+test('plans view shows the total cost in the list and the cost breakdown in the detail', async () => {
+  const costs = { planning: { total: 0.5, phases: [], shared: false, sharedWith: [] }, implementation: [] };
+  const costedPlan = { ...plan, costs };
+  const listed = [
+    {
+      name: 'CodeAssistant',
+      path: 'D:\\dev\\CodeAssistant',
+      plans: [
+        { fileName: '20261130-costed.plan.md', title: 'Costed plan', date: '2026-11-30', taskCount: 3, doneCount: 1, hasTasks: true, totalCost: 1.23456 },
+        { fileName: '20261130-free.plan.md', title: 'Free plan', date: '2026-11-30', taskCount: 3, doneCount: 1, hasTasks: true, totalCost: null },
+      ],
+    },
+  ];
+  const documents = {
+    '20261130-costed.plan.md': { repository: 'CodeAssistant', fileName: '20261130-costed.plan.md', markdown: 'A', plan: costedPlan, planError: null },
+    '20261130-free.plan.md': { repository: 'CodeAssistant', fileName: '20261130-free.plan.md', markdown: 'B', plan, planError: null },
+  };
+  const harness = createHarness({ invoke: async (method, _repository, fileName) => (method === 'ListPlans' ? listed : documents[fileName]) });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.equal(text(planButton(tree, 'Costed plan')), 'Costed plan2026-11-30 · 1/3 · $1.2346');
+  assert.equal(text(planButton(tree, 'Free plan')), 'Free plan2026-11-30 · 1/3');
+
+  await planButton(tree, 'Costed plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  const detail = find(tree, (node) => node.props?.className === 'plans-detail');
+  const children = detail.props.children[1].props.children.filter((child) => child && typeof child === 'object');
+  assert.deepEqual(children.map((child) => (typeof child.type === 'function' ? child.type.name : child.props.className)), ['plans-detail-toolbar', 'plan-document', 'PlanCosts', 'PlanTasks']);
+  assert.equal(find(tree, byComponent('PlanCosts')).props.costs, costs);
+
+  await planButton(tree, 'Free plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.equal(find(tree, byComponent('PlanCosts')), undefined);
+  assert.ok(find(tree, byComponent('PlanTasks')));
+});
+
 test('plan question card invokes the answer callback and retains the answer', async () => {
   globalThis.localStorage = { getItem: () => '', setItem() {} };
   const harness = createHarness();
