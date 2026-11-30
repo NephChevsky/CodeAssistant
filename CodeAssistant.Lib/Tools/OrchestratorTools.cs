@@ -280,6 +280,7 @@ namespace CodeAssistant.Lib.Tools
 
         private async Task SetStatusAsync(PlanTask task, PlanTaskStatus status, CancellationToken cancellationToken)
         {
+            if (task.Status == status) return;
             await _workspace.SetStatusAsync(task.Id, status, cancellationToken);
             _interaction.OnTaskStatusChanged(task.Id, status);
         }

@@ -21,7 +21,7 @@ public sealed class ImplementationRunnerTests
     [Fact]
     public Task Run_RejectsThenApprovesAndMergesOnlyReviewedTask() => RunReviewedTask(assertExactEvents: false);
 
-    [Fact(Skip = "Production bug: re-spawning after rejection emits a duplicate InProgress event.")]
+    [Fact]
     public Task Run_EmitsExactlyOneEventPerStatusTransition() => RunReviewedTask(assertExactEvents: true);
 
     private static async Task RunReviewedTask(bool assertExactEvents)
