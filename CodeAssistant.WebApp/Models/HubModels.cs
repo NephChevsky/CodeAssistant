@@ -1,0 +1,32 @@
+using CodeAssistant.Lib.Models;
+
+namespace CodeAssistant.WebApp.Models
+{
+    public sealed record ChatSettings(bool ProductionMode, string? Model, string? ReasoningEffort);
+
+    public sealed record PlanSettings(string Description, string RepositoryRoot, string? Model, string? ReasoningEffort);
+
+    public enum ChatChunkKind
+    {
+        Text,
+        Tool,
+        Usage,
+    }
+
+    /// <summary>A piece of a streamed chat reply: assistant text, a tool call summary (<see cref="ToolName"/> set), or a usage update with empty text and costs in US dollars.</summary>
+    public sealed record ChatChunk(ChatChunkKind Kind, string Text, string? ToolName = null, decimal? ResponseCost = null, decimal? SessionCost = null);
+
+    public sealed record PendingQuestion(string Id, string Question, IReadOnlyList<string> Choices, bool AllowFreeform);
+
+    public sealed record SavedPlan(string MarkdownPath, string JsonPath);
+
+    public sealed record RepositoryInfo(string Name, string Path);
+
+    /// <summary>A saved plan: <see cref="FileName"/> is the .plan.md file name, <see cref="Date"/> is yyyy-MM-dd from its yyyyMMdd- prefix, and <see cref="HasTasks"/> is false when the .plan.json is missing or invalid.</summary>
+    public sealed record PlanSummary(string FileName, string Title, string? Date, int TaskCount, int DoneCount, bool HasTasks);
+
+    public sealed record RepositoryPlans(string Name, string Path, IReadOnlyList<PlanSummary> Plans);
+
+    /// <summary>A saved plan's markdown and tasks; <see cref="Plan"/> is null when the .plan.json is missing or unreadable, and <see cref="PlanError"/> then says why.</summary>
+    public sealed record PlanDocument(string Repository, string FileName, string Markdown, FeaturePlan? Plan, string? PlanError);
+}

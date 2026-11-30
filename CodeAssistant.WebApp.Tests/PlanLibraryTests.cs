@@ -1,0 +1,128 @@
+using CodeAssistant.Lib.Models;
+using CodeAssistant.WebApp.Models;
+using CodeAssistant.WebApp.Services;
+using Xunit;
+
+namespace CodeAssistant.WebApp.Tests
+{
+    public sealed class PlanLibraryTests : IDisposable
+    {
+        private readonly string _devFolder = Path.Combine(Path.GetTempPath(), "PlanLibraryTests-" + Guid.NewGuid().ToString("N"));
+        private readonly PlanLibrary _library;
+
+        public PlanLibraryTests()
+        {
+            string repoA = Path.Combine(_devFolder, "A");
+            string plansA = Path.Combine(repoA, "Plans");
+            Directory.CreateDirectory(Path.Combine(repoA, ".git"));
+            Directory.CreateDirectory(plansA);
+            File.WriteAllText(Path.Combine(plansA, "20261125-first.plan.md"), "# Plan: First from markdown\n\nBody of the first plan.\n");
+            File.WriteAllText(Path.Combine(plansA, "20261125-first.plan.json"), FeaturePlanJson.Serialize(new FeaturePlan
+            {
+                Title = "First plan",
+                Phases =
+                [
+                    new PlanPhase
+                    {
+                        Name = "Phase 1",
+                        Tasks =
+                        [
+                            new PlanTask { Id = "T1.1", Title = "Done task", Status = PlanTaskStatus.Done },
+                            new PlanTask { Id = "T1.2", Title = "Open task" },
+                        ],
+                    },
+                ],
+            }));
+            File.WriteAllText(Path.Combine(plansA, "20261126-second.plan.md"), "# Plan: Second plan\n");
+            File.WriteAllText(Path.Combine(plansA, "20261127-broken.plan.md"), "No heading here\n");
+            File.WriteAllText(Path.Combine(plansA, "20261127-broken.plan.json"), "{ not json");
+            File.WriteAllText(Path.Combine(plansA, "notes.md"), "# Plan: Notes\n");
+            File.WriteAllText(Path.Combine(repoA, "root.plan.md"), "# Plan: Root\n");
+
+            Directory.CreateDirectory(Path.Combine(_devFolder, "B", ".git"));
+
+            Directory.CreateDirectory(Path.Combine(_devFolder, "C", "Plans"));
+            File.WriteAllText(Path.Combine(_devFolder, "C", "Plans", "20261125-c.plan.md"), "# Plan: C\n");
+
+            _library = new PlanLibrary(_devFolder);
+        }
+
+        public void Dispose()
+        {
+            Directory.Delete(_devFolder, recursive: true);
+        }
+
+        [Fact]
+        public void ListPlans_ReturnsPlansOfGitRepositoriesNewestFirst()
+        {
+            RepositoryPlans repository = Assert.Single(_library.ListPlans());
+            Assert.Equal("A", repository.Name);
+            Assert.Equal(Path.Combine(_devFolder, "A"), repository.Path);
+            Assert.Collection(repository.Plans,
+                broken => Assert.Equal(new PlanSummary("20261127-broken.plan.md", "20261127-broken", "2026-11-27", 0, 0, false), broken),
+                second => Assert.Equal(new PlanSummary("20261126-second.plan.md", "Second plan", "2026-11-26", 0, 0, false), second),
+                first => Assert.Equal(new PlanSummary("20261125-first.plan.md", "First plan", "2026-11-25", 2, 1, true), first));
+        }
+
+        [Fact]
+        public void ListPlans_IsEmptyWithoutDevFolder()
+        {
+            Assert.Empty(new PlanLibrary((string?)null).ListPlans());
+            Assert.Empty(new PlanLibrary(Path.Combine(_devFolder, "missing")).ListPlans());
+        }
+
+        [Fact]
+        public void GetPlan_ReturnsMarkdownAndTasks()
+        {
+            PlanDocument document = _library.GetPlan("a", "20261125-first.plan.md");
+
+            Assert.Equal("A", document.Repository);
+            Assert.Equal("20261125-first.plan.md", document.FileName);
+            Assert.Contains("Body of the first plan.", document.Markdown);
+            Assert.Null(document.PlanError);
+            Assert.NotNull(document.Plan);
+            Assert.Equal(2, document.Plan.Phases.SelectMany(p => p.Tasks).Count());
+        }
+
+        [Theory]
+        [InlineData("20261126-second.plan.md", "No task data (missing .plan.json).")]
+        [InlineData("20261127-broken.plan.md", "Could not read the .plan.json:")]
+        public void GetPlan_ReportsMissingOrInvalidJson(string fileName, string error)
+        {
+            PlanDocument document = _library.GetPlan("A", fileName);
+
+            Assert.NotEmpty(document.Markdown);
+            Assert.Null(document.Plan);
+            Assert.NotNull(document.PlanError);
+            Assert.StartsWith(error, document.PlanError);
+        }
+
+        [Theory]
+        [InlineData("A", "..\\B\\x.plan.md")]
+        [InlineData("A", "../B/x.plan.md")]
+        [InlineData("A", "Plans/x.plan.md")]
+        [InlineData("A", "Plans\\20261125-first.plan.md")]
+        [InlineData("A", "..\\root.plan.md")]
+        [InlineData("A", "notes.md")]
+        [InlineData("A", "20261125-first.plan.json")]
+        [InlineData("A", "")]
+        [InlineData("C", "20261125-c.plan.md")]
+        [InlineData("..", "A\\Plans\\20261125-first.plan.md")]
+        public void GetPlan_RejectsInvalidInput(string repository, string fileName)
+        {
+            Assert.Throws<ArgumentException>(() => _library.GetPlan(repository, fileName));
+        }
+
+        [Fact]
+        public void GetPlan_RejectsAbsolutePath()
+        {
+            Assert.Throws<ArgumentException>(() => _library.GetPlan("A", Path.Combine(_devFolder, "A", "Plans", "20261125-first.plan.md")));
+        }
+
+        [Fact]
+        public void GetPlan_ThrowsWhenThePlanDoesNotExist()
+        {
+            Assert.Throws<FileNotFoundException>(() => _library.GetPlan("A", "20261128-missing.plan.md"));
+        }
+    }
+}

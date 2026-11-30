@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <RootNamespace>CodeAssistant.Lib</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Neph.GenericLibs.Net.LLMLib" Version="0.3.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CodeAssistant.Lib.Tests" />
+    <InternalsVisibleTo Include="CodeAssistant.WebApp.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Prompts/*.md" LogicalName="CodeAssistant.Lib.Prompts.%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

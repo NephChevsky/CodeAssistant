@@ -1,0 +1,115 @@
+import { useEffect, useRef, useState } from 'react';
+import { connection, errorMessage } from '../hub';
+import type { PlanDocument, RepositoryPlans } from '../types';
+import { Markdown } from '../components/Markdown';
+import { PlanTasks } from '../components/PlanTasks';
+
+type Selection = { repository: string; fileName: string };
+
+function isSame(a: Selection | null, b: Selection | null) {
+  return !!a && !!b && a.repository === b.repository && a.fileName === b.fileName;
+}
+
+/** Browses the plans saved in Plans/ by the git repositories under DevFolder. */
+export function PlansView({ connected, active }: { connected: boolean; active: boolean }) {
+  const [repositories, setRepositories] = useState<RepositoryPlans[]>([]);
+  const [selected, setSelected] = useState<Selection | null>(null);
+  const [document, setDocument] = useState<PlanDocument | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // Only the latest GetPlan response is shown, whatever order the responses arrive in.
+  const latestRequest = useRef(0);
+
+  useEffect(() => {
+    if (connected && active) {
+      refresh();
+    }
+  }, [connected, active]);
+
+  async function refresh() {
+    setLoading(true);
+    setError(null);
+    const startRequest = latestRequest.current;
+    try {
+      const found = await connection.invoke<RepositoryPlans[]>('ListPlans');
+      setRepositories(found);
+      // A plan opened while the list was loading takes precedence over the selection this refresh started with.
+      if (selected && latestRequest.current === startRequest) {
+        if (found.some((r) => r.name === selected.repository && r.plans.some((p) => p.fileName === selected.fileName))) {
+          await open(selected);
+        } else {
+          latestRequest.current++;
+          setSelected(null);
+          setDocument(null);
+        }
+      }
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function open(selection: Selection) {
+    const request = ++latestRequest.current;
+    setSelected(selection);
+    setError(null);
+    try {
+      const found = await connection.invoke<PlanDocument>('GetPlan', selection.repository, selection.fileName);
+      if (request === latestRequest.current) {
+        setDocument(found);
+      }
+    } catch (err) {
+      if (request === latestRequest.current) {
+        setDocument(null);
+        setError(errorMessage(err));
+      }
+    }
+  }
+
+  const shown = document && isSame(selected, { repository: document.repository, fileName: document.fileName }) ? document : null;
+
+  return (
+    <div className="plans">
+      <aside className="plans-list">
+        <div className="plans-toolbar">
+          <button onClick={refresh} disabled={!connected || loading}>
+            Refresh
+          </button>
+        </div>
+        {!loading && repositories.length === 0 && <p className="hint">No plans found in DevFolder repositories.</p>}
+        {repositories.map((repository) => (
+          <section key={repository.path} className="plans-group">
+            <h3 title={repository.path}>{repository.name}</h3>
+            {repository.plans.map((plan) => {
+              const selection = { repository: repository.name, fileName: plan.fileName };
+              return (
+                <button key={plan.fileName} className={isSame(selected, selection) ? 'active' : ''} title={plan.fileName} onClick={() => open(selection)}>
+                  <span className="plans-item-title">{plan.title}</span>
+                  <span className="plans-item-meta">
+                    {[plan.date, plan.hasTasks ? `${plan.doneCount}/${plan.taskCount}` : 'no tasks'].filter(Boolean).join(' · ')}
+                  </span>
+                </button>
+              );
+            })}
+          </section>
+        ))}
+      </aside>
+      <section className="plans-detail">
+        {error && <p className="error">{error}</p>}
+        {!selected ? (
+          <p className="hint">Select a plan.</p>
+        ) : shown ? (
+          <>
+            <div className="plan-document">
+              <Markdown text={shown.markdown} />
+            </div>
+            {shown.plan ? <PlanTasks plan={shown.plan} /> : <p className="hint">{shown.planError}</p>}
+          </>
+        ) : (
+          !error && <p className="hint">Loading...</p>
+        )}
+      </section>
+    </div>
+  );
+}

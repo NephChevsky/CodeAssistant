@@ -1,7 +1,11 @@
 ﻿using System.Text;
 using BoxOfYellow.ConsoleMarkdownRenderer.Spectre;
+using CodeAssistant.Lib.Chat;
+using CodeAssistant.Lib.Prompts;
 using CopilotLib;
 using LLMLib;
+using LLMLib.DTO;
+using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -17,19 +21,14 @@ namespace CodeAssistant.TUI
     {
         private const string ProductionMode = "Production mode";
         private const string FullControlMode = "Full control";
-        private const int AssistantPrefixWidth = 11;
+        internal const int AssistantPrefixWidth = 11;
         private const string SonnetModel = "claude-sonnet-5.5";
         private const string OpusModel = "claude-opus-5.5";
-
-        private const string ProductionSystemMessage =
-            "You are running in a production environment. You may freely consult and read things (files, configuration, logs, data, web pages), " +
-            "but you must never modify anything (create, edit, delete or move files, run commands with side effects, change configuration or data) " +
-            "without first asking the user for explicit permission and receiving it.";
 
         public static async Task Main(string[] args)
         {
             string token = PromptForToken();
-            bool productionMode = PromptForMode();
+            string mode = PromptForMode();
             string model = PromptForModel();
             string reasoningEffort = PromptForReasoningEffort(model);
             AnsiConsole.Clear();
@@ -41,23 +40,28 @@ namespace CodeAssistant.TUI
             });
             builder.Logging.ClearProviders();
             builder.UseSerilogLib(writeToConsole: false);
-            builder.Services.AddCopilotLib(options =>
-            {
-                options.EnableBuiltInTools = true;
-                options.WorkingDirectory = Environment.CurrentDirectory;
-                options.ApproveAllPermissions = true;
-                options.UserInputHandler = UserInputPrompt.HandleAsync;
-            });
+            builder.Services.AddCopilotLib();
 
             using IHost host = builder.Build();
+            PromptLibrary prompts = new(PromptLibrary.DefaultDirectory, host.Services.GetService<ILogger<PromptLibrary>>());
+            prompts.Extract();
             await using ILLMService llm = host.Services.GetRequiredService<ILLMService>();
 
-            await RunChatAsync(llm, productionMode, model, reasoningEffort);
+            using CancellationTokenSource exit = new();
+            RegisterShutdown(llm, exit);
+
+            AnsiConsole.Write(new FigletText("CodeAssistant").Color(Color.DeepSkyBlue1));
+            AnsiConsole.MarkupLine("[grey]Type [bold]exit[/] to quit.[/]");
+            AnsiConsole.WriteLine();
+
+            IReadOnlyList<AIFunction> tools = ChatAssistant.CreateTools();
+            await RunChatAsync(llm, prompts, mode == ProductionMode, model, reasoningEffort, tools, exit.Token);
+
+            AnsiConsole.MarkupLine("[grey]Goodbye.[/]");
         }
 
-        private static async Task RunChatAsync(ILLMService llm, bool productionMode, string model, string reasoningEffort)
+        private static void RegisterShutdown(ILLMService llm, CancellationTokenSource exit)
         {
-            using CancellationTokenSource exit = new();
             int shuttingDown = 0;
             Console.CancelKeyPress += (_, e) =>
             {
@@ -83,16 +87,16 @@ namespace CodeAssistant.TUI
                 Log.CloseAndFlush();
                 Environment.Exit(0);
             };
+        }
 
-            AnsiConsole.Write(new FigletText("CodeAssistant").Color(Color.DeepSkyBlue1));
-            AnsiConsole.MarkupLine("[grey]Type [bold]exit[/] to quit.[/]");
-            AnsiConsole.WriteLine();
-
+        private static async Task RunChatAsync(ILLMService llm, PromptLibrary prompts, bool productionMode, string model, string reasoningEffort, IReadOnlyList<AIFunction> tools, CancellationToken cancellationToken)
+        {
+            string systemMessage = ChatAssistant.SystemMessage(prompts, productionMode);
             await using ILLMSession session = await llm.CreateSessionAsync(
-                new LLMSessionOptions { SystemMessage = productionMode ? ProductionSystemMessage : null, Model = model, ReasoningEffort = reasoningEffort },
-                exit.Token);
+                new LLMSessionOptions { SystemMessage = systemMessage, Model = model, ReasoningEffort = reasoningEffort, Tools = tools },
+                cancellationToken);
 
-            while (!exit.IsCancellationRequested)
+            while (!cancellationToken.IsCancellationRequested)
             {
                 string input;
                 try
@@ -116,7 +120,7 @@ namespace CodeAssistant.TUI
 
                 try
                 {
-                    await StreamReplyAsync(session, input, exit.Token);
+                    await StreamReplyAsync(session, input, cancellationToken);
                 }
                 catch (OperationCanceledException)
                 {
@@ -132,8 +136,6 @@ namespace CodeAssistant.TUI
 
                 AnsiConsole.WriteLine();
             }
-
-            AnsiConsole.MarkupLine("[grey]Goodbye.[/]");
         }
 
         private static async Task StreamReplyAsync(ILLMSession session, string input, CancellationToken cancellationToken = default)
@@ -141,8 +143,7 @@ namespace CodeAssistant.TUI
             AnsiConsole.Markup("[bold green]Assistant>[/] ");
             AnsiConsole.Markup("[grey italic]Thinking...[/]");
 
-            // Text is buffered and rendered as markdown. It is also flushed before any authorization prompt,
-            // because Spectre cannot show a prompt while a live display is active.
+            // Text is buffered and rendered as markdown once the reply is complete.
             StringBuilder pending = new();
             bool thinkingShown = true;
             bool prefixShown = false;
@@ -186,14 +187,16 @@ namespace CodeAssistant.TUI
                 Console.Out.Write(rendered.TrimEnd() + Environment.NewLine);
             }
 
-            UserInputPrompt.BeforePrompt = Flush;
             try
             {
-                await foreach (string chunk in session.AskStreamingAsync(input, cancellationToken: cancellationToken))
+                await foreach (LLMStreamItem item in session.AskStreamingAsync(input, cancellationToken: cancellationToken))
                 {
-                    lock (pending)
+                    if (item is LLMTextChunk text)
                     {
-                        pending.Append(chunk);
+                        lock (pending)
+                        {
+                            pending.Append(text.Text);
+                        }
                     }
                 }
 
@@ -201,8 +204,6 @@ namespace CodeAssistant.TUI
             }
             finally
             {
-                UserInputPrompt.BeforePrompt = null;
-
                 // On failure the "Assistant> Thinking..." line is still displayed; clear it so the error starts on a clean line.
                 if (thinkingShown)
                 {
@@ -212,7 +213,7 @@ namespace CodeAssistant.TUI
             }
         }
 
-        private static string RenderToString(IRenderable renderable, int width)
+        internal static string RenderToString(IRenderable renderable, int width)
         {
             StringWriter writer = new();
             IAnsiConsole console = AnsiConsole.Create(new AnsiConsoleSettings
@@ -226,12 +227,11 @@ namespace CodeAssistant.TUI
             return writer.ToString();
         }
 
-        private static bool PromptForMode()
+        private static string PromptForMode()
         {
-            string mode = AnsiConsole.Prompt(new SelectionPrompt<string>()
+            return AnsiConsole.Prompt(new SelectionPrompt<string>()
                 .Title("[bold]Select a mode:[/]")
                 .AddChoices(ProductionMode, FullControlMode));
-            return mode == ProductionMode;
         }
 
         private static string PromptForModel()
