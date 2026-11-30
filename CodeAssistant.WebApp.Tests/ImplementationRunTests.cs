@@ -33,6 +33,8 @@ namespace CodeAssistant.WebApp.Tests
             run.Answer(question.Id, "yes");
 
             await hub.Client.ReadThroughAsync("finalReview");
+            HubException emptyException = Assert.Throws<HubException>(() => run.Review(false, ""));
+            Assert.Equal("Explain what should change.", emptyException.Message);
             HubException exception = Assert.Throws<HubException>(() => run.Review(false, "  "));
             Assert.Equal("Explain what should change.", exception.Message);
             Assert.True(run.Snapshot().Summary.Active);
