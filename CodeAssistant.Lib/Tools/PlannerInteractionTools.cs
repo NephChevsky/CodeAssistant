@@ -52,10 +52,10 @@ namespace CodeAssistant.Lib.Tools
         {
             return
             [
-                AIFunctionFactory.Create(AskUserAsync, AskUserName, "Ask the user a clarifying question and wait for the answer.", FeaturePlanJson.Options),
-                AIFunctionFactory.Create(CompleteDiscovery, CompleteDiscoveryName, "Declare the discovery phase complete, once you understand everything relevant to the request. The user reviews your findings before alignment starts.", FeaturePlanJson.Options),
-                AIFunctionFactory.Create(CompleteAlignment, CompleteAlignmentName, "Declare the alignment phase complete, once every decision that shapes the plan is settled. The user reviews them before design starts.", FeaturePlanJson.Options),
-                AIFunctionFactory.Create(SubmitPlan, SubmitPlanName, "Submit the complete feature plan for validation and user review.", FeaturePlanJson.Options),
+                AIFunctionFactory.Create(AskUserAsync, AskUserName, "Ask the user a clarifying question and wait for the answer.", FeaturePlanJson.AgentOptions),
+                AIFunctionFactory.Create(CompleteDiscovery, CompleteDiscoveryName, "Declare the discovery phase complete, once you understand everything relevant to the request. The user reviews your findings before alignment starts.", FeaturePlanJson.AgentOptions),
+                AIFunctionFactory.Create(CompleteAlignment, CompleteAlignmentName, "Declare the alignment phase complete, once every decision that shapes the plan is settled. The user reviews them before design starts.", FeaturePlanJson.AgentOptions),
+                AIFunctionFactory.Create(SubmitPlan, SubmitPlanName, "Submit the complete feature plan for validation and user review.", FeaturePlanJson.AgentOptions),
             ];
         }
 
@@ -165,6 +165,7 @@ namespace CodeAssistant.Lib.Tools
             }
 
             plan.RepositoryRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.RepositoryRoot));
+            plan.Costs = null;
             lock (_plansLock)
             {
                 _submittedPlans.RemoveAll(p => string.Equals(p.RepositoryRoot, plan.RepositoryRoot, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
