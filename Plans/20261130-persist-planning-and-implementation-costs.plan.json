@@ -1,0 +1,543 @@
+{
+  "title": "Persist planning and implementation costs",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Add an app-owned \u0060costs\u0060 section to the \u0060.plan.json\u0060. For planning, it records the cost of each phase (Discovery, Alignment, Design, Refinement); a feedback or revision round is added to the cost of its phase. When one session plans several repositories, each plan gets the full cost, flagged as shared. For implementation, it records one entry per run, and each run lists every orchestrator, implementer and reviewer session (agent id, role, task ids, model, reasoning effort, cost). The planner and implementation runner already receive the cumulative cost of each session. A new \u0060PlanningCostTracker\u0060 and an extended \u0060RunCostTracker\u0060 record those values in the plan JSON. The cost section is hidden from the agents: it is removed from the submit_plan schema and from the orchestrator prompt. The merge check ignores it, and it is saved before the final commit so the worktree stays clean. The Plans tab shows each plan\u0027s total in the list and the full breakdown in the plan detail.",
+  "findings": [
+    "\u0060FeaturePlan\u0060 (CodeAssistant.Lib/Models/FeaturePlan.cs) is both the persisted \u0060.plan.json\u0060 model (serialized by \u0060FeaturePlanJson\u0060, camelCase, string enums) and the \u0060submit_plan\u0060 tool parameter. Its JSON schema is built from \u0060FeaturePlanJson.Options\u0060, so a new property would be visible to the agent unless it is removed for the tools.",
+    "\u0060AgentConversation\u0060 forwards \u0060LLMUsageUpdate(ResponseCost, SessionCost)\u0060, where SessionCost is the cumulative cost of the session. \u0060FeaturePlanner\u0060 uses one session for all phases and announces each phase through \u0060interaction.OnPhaseChanged\u0060 (in \u0060RunPhaseAsync\u0060 and before Design and Refinement). It writes one \u0060.plan.json\u0060 per plan after approval.",
+    "\u0060RunCostTracker\u0060 already keeps the latest cumulative cost for each session key (\u0027orchestrator\u0027, \u0027impl-N\u0027, \u0027review-N\u0027) and sends the run total to \u0060IImplementationInteraction.OnUsage\u0060. \u0060SubAgentRunner\u0060 and \u0060ImplementationRunner\u0060 create the sessions and call \u0060OnAgentStarted(AgentInfo)\u0060 with the role, task ids, model and reasoning effort.",
+    "\u0060ImplementationWorkspace.WritePlanAsync\u0060 rewrites the worktree plan JSON atomically under \u0060_gate\u0060, from \u0060SetStatusAsync\u0060. The JSON is committed with approved, failed and skipped tasks and by \u0027Finalize plan statuses\u0027 just before the merge. After the merge, the worktree is removed only when it has no uncommitted changes, so costs must be written before the final commit.",
+    "\u0060ImplementationWorkspace.NormalizePlan\u0060 makes the merge check ignore task-status differences only, so cost differences would currently block a merge. The orchestrator start prompt embeds \u0060FeaturePlanJson.Serialize(workspace.Plan)\u0060.",
+    "A resumed run reads the worktree plan JSON (\u0060OpenAsync\u0060), so cost entries saved there survive a stopped run or an app restart.",
+    "\u0060PlanLibrary\u0060 loads the worktree JSON first, then the original, and returns \u0060PlanSummary\u0060 (list) and \u0060PlanDocument\u0060 (detail) to \u0060PlansView.tsx\u0060, which renders \u0060Markdown\u0060 and \u0060PlanTasks\u0060. Client tests run with \u0060node --test\u0060 and a harness (\u0060tests/harness.mjs\u0060) that stubs the components each view imports."
+  ],
+  "phases": [
+    {
+      "name": "Cost model",
+      "goal": "Define the persisted cost schema and keep it away from the agents.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Cost model and agent-safe JSON options",
+          "description": "Create CodeAssistant.Lib/Models/PlanCosts.cs with:\n- \u0060PlanCostReport { PlanningCost? Planning; List\u003CImplementationRunCost\u003E Implementation = [] }\u0060.\n- \u0060PlanningCost { decimal Total; List\u003CPlanningPhaseCost\u003E Phases = []; string? Model; string? ReasoningEffort; bool Shared; List\u003Cstring\u003E SharedWith = [] (repository roots of the other plans from the same session); DateTimeOffset CompletedAt }\u0060.\n- \u0060PlanningPhaseCost { PlanningPhase Phase; decimal Cost }\u0060.\n- \u0060ImplementationRunCost { DateTimeOffset StartedAt; DateTimeOffset? FinishedAt; ImplementationRunOutcome Outcome; decimal Total; List\u003CAgentSessionCost\u003E Sessions = [] }\u0060.\n- \u0060enum ImplementationRunOutcome { InProgress, Completed, Stopped, MergeFailed, Failed, Cancelled }\u0060.\n- \u0060AgentSessionCost { string AgentId; AgentRole Role (from CodeAssistant.Lib.Implementation); List\u003Cstring\u003E TaskIds = []; string Model; string ReasoningEffort; decimal Cost }\u0060.\n- A static helper \u0060PlanCosts.Total(PlanCostReport?)\u0060 that returns the planning total plus the sum of the run totals, treating null lists or entries as 0, and null when there is no report.\n\nIn FeaturePlan.cs, add \u0060public PlanCostReport? Costs { get; set; }\u0060 with \u0060[JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]\u0060 so files without costs stay unchanged. Do not add a \u0060[Description]\u0060.\n\nIn FeaturePlanJson.cs, add \u0060AgentOptions\u0060: the same settings as \u0060Options\u0060, but with a \u0060DefaultJsonTypeInfoResolver\u0060 modifier that removes the \u0060costs\u0060 property from \u0060FeaturePlan\u0060\u0027s JsonTypeInfo. Also add \u0060SerializeForAgent(FeaturePlan)\u0060, which uses AgentOptions. Old JSON without \u0060costs\u0060 must still deserialize.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.Lib/Models/PlanCosts.cs",
+            "CodeAssistant.Lib/Models/FeaturePlan.cs",
+            "CodeAssistant.Lib/Models/FeaturePlanJson.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-03",
+            "AC-04",
+            "AC-07"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Planning costs",
+      "goal": "Save the cost of each planning phase in every saved plan.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Track and save planning cost per phase",
+          "description": "Create CodeAssistant.Lib/Planning/PlanningCostTracker.cs (internal, thread-safe). It has \u0060Phase { set; }\u0060 and \u0060Update(decimal sessionCost)\u0060, which adds \u0060sessionCost - lastSessionCost\u0060 (when positive) to the current phase. It also has \u0060Build(string? model, string? effort, IReadOnlyList\u003Cstring\u003E sharedWith)\u0060, which returns a \u0060PlanningCost\u0060 with the phases in order (Discovery, Alignment, Design, Refinement), Total = sum, Shared = sharedWith.Count \u003E 0, and CompletedAt = now.\n\nIn FeaturePlanner.PlanAsync:\n- Create the tracker, and give the AgentConversation an onUsage that calls \u0060tracker.Update(sessionCost)\u0060 and then \u0060interaction.OnUsage\u0060.\n- Set \u0060tracker.Phase\u0060 wherever \u0060interaction.OnPhaseChanged\u0060 is called for Discovery, Alignment, Design and Refinement. Feedback rounds of Discovery and Alignment are then added to their phase, and plan revisions to Refinement.\n- Before writing the files, set \u0060plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, \u003CRepositoryRoot of the other plans\u003E) }\u0060 for each plan. Each plan gets its own PlanningCost instance. The markdown is unchanged.\n\nIn PlannerInteractionTools, register \u0060submit_plan\u0060 (and the other planner tools) with \u0060FeaturePlanJson.AgentOptions\u0060, and set \u0060plan.Costs = null\u0060 in SubmitPlan so values from the agent are never kept.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.Lib/Planning/PlanningCostTracker.cs",
+            "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
+            "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T3.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Planner cost tests",
+          "description": "Create CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs, using a scripted ILLMService/ILLMSession in the style of ImplementationRunnerTests. The session yields \u0060LLMUsageUpdate\u0060 items with increasing cumulative SessionCost and calls the planner tools from \u0060options.Tools\u0060: complete_discovery, complete_alignment and submit_plan, with a plan that passes validation in a temporary git repository. A fake IPlanningInteraction sends Discovery back once with feedback, then approves. The tests:\n(a) Assert that the saved \u0060.plan.json\u0060 has \u0060costs.planning.phases\u0060 for discovery (including the feedback round), alignment, design and refinement, with the expected values; that Total equals their sum and Shared is false; and that the \u0060.plan.md\u0060 contains no cost.\n(b) Submit a plan containing a \u0060costs\u0060 argument and assert that the saved costs come from the tracker, not from the agent.\n(c) Assert that the submit_plan JSON schema (\u0060AIFunction.JsonSchema\u0060) does not contain \u0060costs\u0060.\n(d) Multi-repository: a sandbox with two git repositories and two submitted plans. Both files get the same planning Total, Shared = true, and SharedWith lists the other repository root.",
+          "complexity": "high",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T3.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Implementation run costs",
+      "goal": "Record every agent session of every run in the plan JSON, commit it with the plan and keep it across resumes.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Per-session run cost tracker",
+          "description": "Extend RunCostTracker:\n- The constructor takes \u0060Action\u003Cdecimal\u003E onUsage\u0060 and \u0060DateTimeOffset startedAt\u0060.\n- \u0060Register(AgentInfo agent)\u0060 adds an \u0060AgentSessionCost\u0060 (cost 0) keyed by agent id, so sessions that report no usage are still listed.\n- \u0060Update(id, sessionCost)\u0060 keeps its behaviour (latest cumulative cost, then onUsage with the run total) and also updates the session entry.\n- \u0060SetOutcome(ImplementationRunOutcome)\u0060 sets the outcome and FinishedAt (except for InProgress).\n- \u0060Snapshot()\u0060 returns a deep-copied \u0060ImplementationRunCost\u0060 under the lock, with Total = sum of session costs and sessions in registration order.\n\nIn SubAgentRunner, call \u0060_costs.Register(info)\u0060 together with \u0060_interaction.OnAgentStarted(info)\u0060 for implementers and reviewers, reusing the same AgentInfo instance.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.Lib/Implementation/RunCostTracker.cs",
+            "CodeAssistant.Lib/Implementation/SubAgentRunner.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T3.2",
+          "title": "Save run costs in the worktree plan JSON",
+          "description": "ImplementationWorkspace:\n- Add \u0060AttachRunCosts(Func\u003CImplementationRunCost\u003E snapshot)\u0060. It appends a new run entry to \u0060Plan.Costs.Implementation\u0060 (creating \u0060Costs\u0060 when null and keeping earlier runs and the planning cost) and remembers its index.\n- In \u0060WritePlanAsync\u0060 (always under \u0060_gate\u0060), replace that entry with \u0060snapshot()\u0060 before serializing. Replace \u0060Plan.Costs\u0060 with a new PlanCostReport that has a copied list, rather than mutating it in place, so concurrent readers such as the final-review serialization see a consistent object.\n- Add a public \u0060SaveCostsAsync(CancellationToken)\u0060 that takes \u0060_gate\u0060 and calls \u0060WritePlanAsync\u0060.\n- In \u0060NormalizePlan\u0060, also set \u0060plan.Costs = null\u0060, so cost-only differences never block a merge.\n\nImplementationRunner:\n- Create \u0060RunCostTracker(interaction.OnUsage, DateTimeOffset.UtcNow)\u0060 and call \u0060workspace.AttachRunCosts(costs.Snapshot)\u0060 right after opening the workspace.\n- Register the orchestrator AgentInfo with the tracker.\n- Build the orchestrator start prompt with \u0060FeaturePlanJson.SerializeForAgent(workspace.Plan)\u0060.\n- Before \u0060CommitPlanAsync(\u0022Finalize plan statuses\u0022)\u0060, set the outcome to Completed and call \u0060SaveCostsAsync\u0060, so the costs are part of the final commit and the worktree stays clean.\n- Wrap the orchestration so that every exit other than a successful merge sets the outcome and best-effort saves the costs with \u0060CancellationToken.None\u0060, catching and ignoring IO, JSON or InvalidOperation errors so the original exception or result is kept. The outcomes are: Stopped (stop_run), MergeFailed (merge result failed), Cancelled (OperationCanceledException), and Failed (any other exception).\n- After a successful merge, nothing is written, because the worktree may be removed. A resumed run opens the worktree JSON with its earlier runs and appends a new entry.",
+          "complexity": "high",
+          "status": "done",
+          "files": [
+            "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+            "CodeAssistant.Lib/Implementation/ImplementationRunner.cs"
+          ],
+          "dependsOn": [
+            "T3.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-03",
+            "AC-04",
+            "AC-05",
+            "AC-06"
+          ]
+        },
+        {
+          "id": "T3.3",
+          "title": "Implementation cost tests",
+          "description": "ImplementationRunnerTests:\n- Make ScriptedSession yield \u0060LLMUsageUpdate\u0060 items with role-specific cumulative costs (for example orchestrator 0.10, implementers 0.02 and 0.03, reviewers 0.01 and 0.015).\n- In the completed-run test, read \u0060HEAD:Plans/feature.plan.json\u0060 from the original repository and assert one implementation run with Outcome Completed, FinishedAt set, Total equal to the sum, and 5 sessions with the expected agent ids, roles, task ids [T1.1] (none for the orchestrator), model, effort and cost. Also assert that the worktree was removed and the repository is clean.\n- Assert that the orchestrator start prompt does not contain \u0060costs\u0060.\n- In the non-completing (stopped) test, read the worktree plan JSON and assert one run with Outcome Stopped and the recorded session costs.\n\nImplementationWorkspaceTests:\n- Add a test where the original plan JSON differs from the captured one only in \u0060costs\u0060; MergeAsync must succeed.\n- Add a resume test: open a workspace, attach costs, save, then reopen with OpenAsync and attach again. The plan must now have 2 implementation runs, with the first one preserved.",
+          "complexity": "high",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-03",
+            "AC-04",
+            "AC-05",
+            "AC-06"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plans tab display",
+      "goal": "Show the total of each plan in the Plans list and the full breakdown in the plan detail.",
+      "tasks": [
+        {
+          "id": "T4.1",
+          "title": "Expose the total cost in plan summaries",
+          "description": "Add \u0060decimal? TotalCost = null\u0060 as the last parameter of the \u0060PlanSummary\u0060 record in HubModels.cs. In \u0060PlanLibrary.Summarize\u0060, set it to \u0060PlanCosts.Total(plan?.Costs)\u0060, using the worktree JSON when there is one, as today. Malformed or missing cost data must never stop a plan from loading: treat null cost lists as empty. \u0060PlanDocument.Plan\u0060 already carries \u0060costs\u0060 to the client.\n\nIn PlanLibraryTests:\n- A plan with planning and implementation costs gives the expected TotalCost.\n- A plan without \u0060costs\u0060 gives null and still loads its tasks.\n- A worktree JSON with extra run costs takes precedence over the original.",
+          "complexity": "low",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/Models/HubModels.cs",
+            "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+            "CodeAssistant.WebApp.Tests/PlanLibraryTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T2.1",
+            "T3.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T4.2",
+          "title": "PlanCosts component and Plans view",
+          "description": "In types.ts, add \u0060PlanningPhaseCost\u0060, \u0060PlanningCost\u0060, \u0060AgentSessionCost\u0060, \u0060ImplementationRunOutcome\u0060 (\u0027inProgress\u0027 | \u0027completed\u0027 | \u0027stopped\u0027 | \u0027mergeFailed\u0027 | \u0027failed\u0027 | \u0027cancelled\u0027), \u0060ImplementationRunCost\u0060 and \u0060PlanCostReport\u0060 (camelCase). Also add \u0060costs?: PlanCostReport | null\u0060 to \u0060FeaturePlan\u0060 and \u0060totalCost?: number | null\u0060 to \u0060PlanSummary\u0060.\n\nCreate src/components/PlanCosts.tsx, \u0060PlanCosts({ costs })\u0060, which returns null when there are no costs. It shows:\n- A total line (\u0027Total cost: $x.xxxx\u0027).\n- A Planning section: a table of phase and cost, the planning total, the model and effort, and when shared the note \u0027Shared with N other plan(s) from the same planning session\u0027 with the repository roots in a title.\n- An Implementation section with one block per run: started date, outcome label, run total, per-role subtotals (orchestrator, implementers, reviewers, computed from the sessions), and a sessions table (agent id, role, tasks, model/effort, cost).\n\nAll amounts use 4 decimals in US dollars, like SessionCost, with the title \u0027AI credits / 100\u0027. The component is read-only and tolerates missing lists.\n\nIn PlansView.tsx:\n- Append \u0060$x.xxxx\u0060 to the list item meta when \u0060plan.totalCost\u0060 is a number.\n- Render \u0060\u003CPlanCosts costs={shown.plan.costs} /\u003E\u0060 in the detail, between the markdown and PlanTasks, when shown.plan has costs.\n\nAdd minimal styles in index.css, reusing the existing table and hint styles.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/types.ts",
+            "CodeAssistant.WebApp/ClientApp/src/components/PlanCosts.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/index.css"
+          ],
+          "dependsOn": [
+            "T4.1"
+          ],
+          "parallelWith": [
+            "T3.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-07",
+            "AC-08"
+          ]
+        },
+        {
+          "id": "T4.3",
+          "title": "Client tests for plan costs",
+          "description": "In tests/harness.mjs, add the stub \u0060\u0027../components/PlanCosts\u0027: { PlanCosts: function PlanCosts() {} }\u0060.\n\nIn tests/plans.test.mjs:\n(a) Render PlanCosts with renderToStaticMarkup. Using a report with 4 phases, Shared true, and 2 runs (one completed, one stopped) with orchestrator, implementer and reviewer sessions, assert that the phase names and costs, the shared note, the run outcomes, the per-role subtotals, the session rows (agent id, task id, model) and the total cost all appear with 4 decimals.\n(b) PlanCosts renders nothing for null costs.\n(c) The PlansView list item text includes the cost when totalCost is set and stays unchanged when it is null. The detail renders the PlanCosts stub with the plan\u0027s costs.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
+            "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
+          ],
+          "dependsOn": [
+            "T4.2"
+          ],
+          "parallelWith": [
+            "T3.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-07",
+            "AC-08"
+          ]
+        },
+        {
+          "id": "T4.4",
+          "title": "Document persisted costs",
+          "description": "Update README.md (Web app and Implementation runs sections). Explain that planning saves its cost per phase in the \u0060.plan.json\u0060 \u0060costs.planning\u0060 section (shared and flagged in multi-repository planning). Explain that every implementation run, including resumed, stopped, failed or cancelled ones, is appended to \u0060costs.implementation\u0060 with each agent session\u0027s role, tasks, model and cost, and committed with the plan. State that costs are not in the \u0060.plan.md\u0060, are ignored by the plan merge check, are hidden from agents, and that the Plans tab shows the total and the breakdown.",
+          "complexity": "low",
+          "status": "done",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [
+            "T3.2",
+            "T4.2"
+          ],
+          "parallelWith": [
+            "T4.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-08"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a planning session with usage updates, when the plan is approved and saved, then its .plan.json contains costs.planning with one entry per phase (Discovery, Alignment, Design, Refinement), the cost of each feedback or revision round added to its phase, and a Total equal to the sum. The .plan.md is unchanged.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "Scripted planner session emitting cumulative usage, with one Discovery feedback round.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~FeaturePlannerTests",
+          "expectedResult": "The saved JSON phase costs match the deltas reported in each phase, Total equals their sum, and the markdown contains no cost."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given multi-repository planning that produces two plans, when they are saved, then each .plan.json contains the full planning cost with Shared = true and SharedWith listing the other repository root.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "Scripted multi-repository planning across two temporary git repositories.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~FeaturePlannerTests",
+          "expectedResult": "Both files have the same planning Total, Shared is true, and SharedWith contains the other repository\u0027s root."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given the planner and orchestrator agents, then the submit_plan schema has no costs property, costs submitted by an agent are discarded, and the orchestrator start prompt contains no cost data.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "Inspect the submit_plan JsonSchema and submit a plan that includes costs.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~FeaturePlannerTests",
+          "expectedResult": "The schema has no \u0027costs\u0027 property, and the saved costs come only from the tracker."
+        },
+        {
+          "id": "AT-03.2",
+          "kind": "unit",
+          "description": "Check the orchestrator start prompt in the scripted implementation run.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~ImplementationRunnerTests",
+          "expectedResult": "The prompt does not contain \u0027costs\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given an implementation run that completes and merges, then the merged .plan.json contains a costs.implementation run entry with Outcome completed, FinishedAt, a Total, and one session per orchestrator, implementer and reviewer (agent id, role, task ids, model, reasoning effort, cost). The worktree is still removed because it is clean.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "unit",
+          "description": "Scripted run with usage updates per role, then a merge.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~ImplementationRunnerTests",
+          "expectedResult": "HEAD:Plans/feature.plan.json has 1 run with 5 sessions and the expected costs and metadata, Total is their sum, the worktree directory is gone, and git status is clean."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given a run that stops (or fails or is cancelled), then its costs and outcome are saved in the worktree plan JSON. When the plan is later resumed, a new run entry is appended and the earlier ones are kept.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "unit",
+          "description": "Non-completing scripted run that ends with stop_run.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~ImplementationRunnerTests",
+          "expectedResult": "The worktree plan JSON has one run with Outcome \u0027stopped\u0027 and the session costs."
+        },
+        {
+          "id": "AT-05.2",
+          "kind": "unit",
+          "description": "Open the workspace, attach and save costs, then reopen it as a resume and attach again.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~ImplementationWorkspaceTests",
+          "expectedResult": "The plan has 2 implementation runs, and the first one is unchanged."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given an original plan JSON that differs from the captured plan only in costs, when the run merges, then the merge is not blocked.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "unit",
+          "description": "Workspace merge with a cost-only edit to the original plan JSON.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~ImplementationWorkspaceTests",
+          "expectedResult": "MergeAsync succeeds."
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "Given plans with and without cost data, when the Plans tab lists them, then plans with costs show their total in US dollars and plans without costs load normally without a cost.",
+      "tests": [
+        {
+          "id": "AT-07.1",
+          "kind": "unit",
+          "description": "PlanLibrary summaries for plans with costs, without costs, and with a worktree copy.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~PlanLibraryTests",
+          "expectedResult": "TotalCost equals planning plus run totals (from the worktree copy when present), and is null when there are no costs; tasks still load."
+        },
+        {
+          "id": "AT-07.2",
+          "kind": "unit",
+          "description": "PlansView list item rendering.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "The list item meta includes \u0027$x.xxxx\u0027 only when totalCost is set."
+        }
+      ]
+    },
+    {
+      "id": "AC-08",
+      "description": "Given a plan with cost data, when it is opened in the Plans tab, then the detail shows the planning phase costs (with the shared note when applicable) and each implementation run with its outcome, total, per-role subtotals and per-session rows.",
+      "tests": [
+        {
+          "id": "AT-08.1",
+          "kind": "unit",
+          "description": "Render the PlanCosts component and the PlansView detail.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "The markup contains the phases, shared note, run outcomes, role subtotals, session rows and total with 4 decimals, and nothing renders for null costs."
+        },
+        {
+          "id": "AT-08.2",
+          "kind": "manual",
+          "description": "Plan a feature in the web app, implement it, then open the plan in the Plans tab.",
+          "howToRun": "dotnet run --project CodeAssistant.WebApp; plan a feature, approve it, implement it, then open Plans \u003E the plan.",
+          "expectedResult": "The list shows the total cost; the detail shows the planning phase costs and the run with its orchestrator, implementer and reviewer sessions."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Models/PlanCosts.cs",
+      "change": "create",
+      "purpose": "Persisted cost model and total helper."
+    },
+    {
+      "path": "CodeAssistant.Lib/Models/FeaturePlan.cs",
+      "change": "modify",
+      "purpose": "Add the Costs property."
+    },
+    {
+      "path": "CodeAssistant.Lib/Models/FeaturePlanJson.cs",
+      "change": "modify",
+      "purpose": "AgentOptions and SerializeForAgent that remove costs for agents."
+    },
+    {
+      "path": "CodeAssistant.Lib/Planning/PlanningCostTracker.cs",
+      "change": "create",
+      "purpose": "Per-phase planning cost accumulation."
+    },
+    {
+      "path": "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
+      "change": "modify",
+      "purpose": "Track phase costs and save them with each plan."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs",
+      "change": "modify",
+      "purpose": "Use agent options for the tool schemas and discard submitted costs."
+    },
+    {
+      "path": "CodeAssistant.Lib/Agents/AgentConversation.cs",
+      "change": "reference",
+      "purpose": "Source of the cumulative session cost updates."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/RunCostTracker.cs",
+      "change": "modify",
+      "purpose": "Per-session entries, outcome and snapshot."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
+      "change": "modify",
+      "purpose": "Register implementer and reviewer sessions."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+      "change": "modify",
+      "purpose": "Attach run costs, set the outcome, and save costs before the final commit and on other exits."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "modify",
+      "purpose": "Write run costs into the plan JSON; the merge normalization ignores costs."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationModels.cs",
+      "change": "reference",
+      "purpose": "AgentRole, AgentInfo and RunState."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Models/HubModels.cs",
+      "change": "modify",
+      "purpose": "PlanSummary.TotalCost."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+      "change": "modify",
+      "purpose": "Compute the total cost for plan summaries."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/types.ts",
+      "change": "modify",
+      "purpose": "Cost types on FeaturePlan and PlanSummary."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/components/PlanCosts.tsx",
+      "change": "create",
+      "purpose": "Cost breakdown display."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+      "change": "modify",
+      "purpose": "Show the total in the list and the breakdown in the detail."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/index.css",
+      "change": "modify",
+      "purpose": "Breakdown styles."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/components/SessionCost.tsx",
+      "change": "reference",
+      "purpose": "Existing cost formatting convention."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
+      "change": "modify",
+      "purpose": "Stub PlanCosts in view tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs",
+      "change": "modify",
+      "purpose": "PlanCosts and PlansView cost tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs",
+      "change": "create",
+      "purpose": "Planning cost persistence tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+      "change": "modify",
+      "purpose": "Run cost persistence tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+      "change": "modify",
+      "purpose": "Merge normalization and resume tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlanLibraryTests.cs",
+      "change": "modify",
+      "purpose": "TotalCost tests."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document persisted costs."
+    }
+  ],
+  "decisions": [
+    "Costs are stored in an app-owned \u0060costs\u0060 section of the .plan.json: per-phase planning costs, and implementation runs with one entry per agent session (id, role, task ids, model, effort, cost).",
+    "Feedback and revision rounds are added to the cost of their planning phase.",
+    "Multi-repository planning saves the full session cost in each plan, flagged with Shared and SharedWith.",
+    "Resumed runs append a new run entry; earlier entries are never overwritten.",
+    "Everything is shown in the Plans tab: the total in the list and the breakdown in the detail. The Runs tab is unchanged.",
+    "Costs are removed from the agent-facing JSON (tool schemas and orchestrator prompt) through FeaturePlanJson.AgentOptions, and are not written to the .plan.md, which must stay identical for the merge check.",
+    "Implementation costs are written with each plan JSON write and before the final commit; non-merge exits (stopped, merge failed, failed, cancelled) best-effort save them uncommitted in the worktree JSON.",
+    "Amounts are US dollars (AI credits / 100), shown with 4 decimals."
+  ],
+  "outOfScope": [
+    "Changes to the Runs tab, including showing the saved cost for runs found only on disk (still $0).",
+    "Displaying saved costs in the TUI (TUI planning will still write them to the JSON).",
+    "Cost budgets, limits or alerts.",
+    "Splitting multi-repository planning costs between plans.",
+    "Recovering the cost of sessions interrupted by an app crash beyond the last plan JSON write."
+  ],
+  "furtherConsiderations": [
+    "The Runs tab could show saved costs for resumable runs found on disk, using the same PlanCosts.Total helper.",
+    "Implementation costs are saved at each status change and at the end of the run. If the app crashes in the middle of a long session, the cost since the last write is lost; the cost could be saved periodically instead.",
+    "After the \u0027Finalize plan statuses\u0027 commit, the run\u0027s FinishedAt is the approval time, not the end of the merge."
+  ]
+}

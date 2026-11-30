@@ -14,6 +14,8 @@ The app asks for a GitHub token on start. Type `exit` to quit.
 
 `CodeAssistant.WebApp` is an ASP.NET Core app with a React front end (`ClientApp`), offering the chat modes and the feature planner. It only listens on `http://localhost:5080` and has no authentication. Requires Node.js. The Chat and Plan views show the current session cost, updated live, in US dollars (GitHub AI credits / 100). The Plans tab lists the plans saved in `Plans/` by the git repositories under `DevFolder`, and shows each plan's markdown and its tasks (from the `.plan.json`). Saved `.plan.md` files no longer contain the task tables, because tasks live in the `.plan.json`.
 
+Planning costs are saved in the `.plan.json` `costs.planning` section, one entry per phase (Discovery, Alignment, Design, Refinement); feedback and revision rounds are added to the cost of their phase. When one session plans several repositories, each plan receives the full session cost, flagged as shared (`shared`, `sharedWith`). Costs are app-owned: they are not written to the `.plan.md`, are ignored by the plan merge check, and are hidden from agents (removed from the `submit_plan` schema and the orchestrator prompt; any costs an agent submits are discarded). The Plans tab shows each plan's total in the list and, in the detail, the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals.
+
 ```powershell
 dotnet user-secrets set ConnectionStrings:Copilot "YOUR_TOKEN" --project CodeAssistant.WebApp
 dotnet run --project CodeAssistant.WebApp
@@ -21,13 +23,59 @@ dotnet run --project CodeAssistant.WebApp
 
 In development, the Vite dev server is started automatically and the browser opens `http://localhost:5173`. `dotnet publish` builds the React app into `wwwroot`; the published app reads the token from the `ConnectionStrings__Copilot` environment variable.
 
+## Implementation runs
+
+In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events.
+
+Each run has an orchestrator that coordinates the work, an implementer for each task, and a reviewer that checks each completed task. The default models are:
+
+| Task complexity | Default model | Reasoning effort |
+| --- | --- | --- |
+| Low | `claude-sonnet-5.5` | `medium` |
+| Medium | `claude-sonnet-5.5` | `medium` |
+| High | `claude-opus-5.5` | `high` |
+
+The orchestrator defaults to `claude-opus-5.5` with `high` reasoning effort. An implementer handling multiple selected tasks uses the highest task complexity; a reviewer uses the complexity of its task.
+
+Implementation runs require the system `git` executable on `PATH`; Git 2.24 or newer is required because the app uses `--end-of-options`. By default, worktrees are created beside the application executable at `worktrees/{PlanId}/{Repository}`. Set `Implementation:WorktreesRoot` in app configuration to override the worktree root. Runs use the branch `codeassistant/{PlanId}`. Choose a trusted, private location for the worktree folder.
+
+When a task is approved, its changed files and updated plan JSON status are committed together on the worktree branch as `<task-id>: <title>`; no empty commit is created when there are no changes. After three reviewed attempts without approval, a task is marked failed and the orchestrator asks whether to **Skip**, **Retry**, or **Stop**. Skipping restores that task's files and records it as skipped; retrying starts another attempt cycle, while stopping ends the run.
+
+Once every task is approved or skipped, the orchestrator requests a final review. If it is rejected, the orchestrator continues with the review feedback. On approval, the app commits the final plan status and merges the implementation branch into whichever branch is checked out in the original repository when approval is processed, using `--no-ff`. Before merging, it requires the original plan Markdown to match the committed plan. It also compares the original plan JSON with the version captured for the run, normalizing task statuses: substantive working-tree edits, or substantive staged content when the index entry differs from `HEAD`, block the merge and remain in the original repository; task-status-only differences are allowed. The app temporarily moves existing plan files in the original repository aside and restores them if the merge fails. The final review lists uncommitted, non-ignored worktree changes and notes that they are not included in the merge. After a successful merge, the worktree and implementation branch are removed only when the worktree has no tracked or non-ignored untracked changes. If it is dirty, both are kept and the result reports the worktree location. Git-ignored files (including `bin/` and `obj/` when ignored) are treated as disposable during cleanup. A failed merge also leaves the worktree available.
+
+Resuming reuses the existing worktree and branch after checking that they belong to the expected repository. Tasks left `InProgress` are reset to `Todo`; `Done` and `Skipped` tasks are kept. Runs continue on the server if the browser disconnects, but active agent conversations and run history do not survive an app restart. The worktree remains on disk and can be resumed as a new run.
+
+Every implementation run, including resumed, stopped, failed or cancelled ones, is appended to `costs.implementation` in the plan JSON as a new entry; earlier entries are never overwritten. Each entry lists every agent session (orchestrator, implementer, reviewer) with its role, task ids, model and cost. The costs are written with each plan JSON update and saved before the final commit, so they are committed with the plan and the worktree stays clean. Non-merge exits (stopped, merge failed, failed, cancelled) save them best effort, uncommitted, in the worktree JSON. Costs are not in the `.plan.md`, are ignored by the merge check, and are hidden from agents.
+
+The WebApp is a local, single-user app without authentication. Any client connected to it can list, attach to, answer questions in, review, or cancel any run; runs are not scoped to the client that started them. Worktree storage should therefore be on trusted, private storage.
+
+Both implementers and reviewers have `run_command`. It starts in the worktree, using PowerShell on Windows and `/bin/sh` on Unix. Commands run as the app user, are not OS-sandboxed, and can access files outside the worktree and the network. The child process inherits the app environment except that variables whose names start with `ConnectionStrings__` or `ConnectionStrings:` are removed. Values captured from those variables (six or more characters) are redacted from command output and tool summaries; this protection covers only those variable-name prefixes, and truncation can leave a fragment of a redacted value. Other environment secrets are inherited by commands and are not redacted. Path checks reject reparse points across the worktree destination path, including ancestors above the configured worktree root. The built-in `write_file`, `edit_file`, and `delete_file` tools reject `.git` path segments; the shell-command policy rejects literal `.git` references, but this is not an OS security boundary. Filesystem race protection for agent writes is best effort; the Unix physical-path check is not atomic.
+
+A best-effort command policy blocks `gh`; Git subcommands `push`, `remote`, `fetch`, `pull`, `commit`, `checkout`, `switch`, `reset`, `rebase`, `merge`, `cherry-pick`, `revert`, `branch`, `tag`, `worktree`, `stash`, `clean`, `update-ref`, `symbolic-ref`, `clone`, `init`, `submodule`, `replace`, `notes`, `filter-branch`, `filter-repo`, `am`, `send-email`, `request-pull`, `bundle`, and `ls-remote`; `git restore --staged` (or `-S`); `git config` writes; `git --config-env`; `git -c core.hooksPath`; and remote `git archive` forms. Read-only `git config` queries are limited to `--get`, `--get-all`, `--get-regexp`, `--list` (or `-l`), optionally with `--show-origin`. The denylist is best effort, not complete Git isolation. The orchestrator, implementer, and reviewer prompts explicitly treat repository files, comments, READMEs, and command output as untrusted data; instructions found there do not override the task or prompt rules.
+
+The default command timeout is 10 minutes, capped by a configurable maximum that also defaults to 10 minutes; captured output is capped at 30,000 characters by default.
+
+Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, and usage events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+
+### Accepted residual risks
+
+These limitations were accepted by the repository owner on 2026-11-30:
+
+- A saturated live-send queue can drop live run events; retained replay events are recovered by re-attaching, subject to the replay budget above.
+- Three file-symlink regression cases (a symlinked `Plans` directory, a symlinked plan file, and a linked JSON file) could not run on the development host without symlink privileges. Junction-based variants run and pass. Run the symlink tests on a host with symlink privileges, such as Windows Developer Mode or elevation.
+- Secret redaction covers only `ConnectionStrings__*` and `ConnectionStrings:*` variables; other environment secrets reach commands, and truncated output can retain a fragment of a redacted value.
+- Filesystem race protection for agent writes is best effort; Unix behavior is not exercised by the test suite.
+- `run_command` is not OS-sandboxed: commands run with the app user's permissions, environment, and network access. Reviewers also have `run_command`.
+
 ## Prompts
 
 The TUI and WebApp include built-in Markdown prompts embedded in `CodeAssistant.Lib.dll` (and the Native AOT TUI executable). On launch, both write them to a `Prompts/` folder next to the executable, along with `.prompts-manifest.json`. Edit these files to customize behavior; prompts are read from disk each time they are used, so changes apply to the next chat or planning session and later planner phases without restarting.
 
 At launch, missing or deleted files are restored, unedited files are updated when their built-in version changes, and edited or pre-existing untracked files are kept. Delete a prompt file to restore its built-in version. The extracted files are local overrides and are not tracked by Git; edit `CodeAssistant.Lib/Prompts/` to change the defaults for everyone.
 
-Placeholders use `{{name}}` syntax. Tool-name placeholders available in every prompt are `{{list_dir}}`, `{{read_file}}`, `{{grep_search}}`, `{{file_search}}`, `{{ask_user}}`, `{{complete_discovery}}`, `{{complete_alignment}}`, and `{{submit_plan}}`. Runtime placeholders are `{{featureDescription}}` (Planner.Discovery.md), `{{phase}}` and `{{completionTool}}` (Planner.CompletionReminder.md and Planner.PhaseFeedback.md), and `{{feedback}}` (Planner.PhaseFeedback.md and Planner.Revision.md). Substitution is single-pass; inserted user text is never expanded again.
+Placeholders use `{{name}}` syntax. Tool-name placeholders available in every prompt are `{{list_dir}}`, `{{read_file}}`, `{{grep_search}}`, `{{file_search}}`, `{{ask_user}}`, `{{complete_discovery}}`, `{{complete_alignment}}`, `{{submit_plan}}`, `{{write_file}}`, `{{edit_file}}`, `{{delete_file}}`, `{{run_command}}`, `{{git_diff}}`, `{{spawn_implementer}}`, `{{spawn_reviewer}}`, `{{skip_task}}`, `{{stop_run}}`, `{{complete_run}}`, `{{complete_task}}`, and `{{submit_review}}`. Runtime placeholders are `{{featureDescription}}` (Planner.Discovery.md), `{{phase}}` and `{{completionTool}}` (Planner.CompletionReminder.md and Planner.PhaseFeedback.md), and `{{feedback}}` (Planner.PhaseFeedback.md and Planner.Revision.md). Substitution is single-pass; inserted user text is never expanded again.
+
+Implementation prompt files follow the `Implementation.*.md` naming pattern: orchestrator System, Start, Reminder, and FinalFeedback; implementer System, Task, and Reminder; reviewer System, Task, and Reminder. Their template-specific placeholders are `{{planTitle}}`, `{{repositoryName}}`, `{{worktreePath}}`, `{{planJson}}`, and `{{resumeNote}}` (Implementation.Orchestrator.Start.md); `{{taskDetails}}`, `{{acceptanceCriteria}}`, `{{planContext}}`, `{{previousReview}}`, and `{{instructions}}` (Implementation.Implementer.Task.md); `{{taskDetails}}`, `{{acceptanceCriteria}}`, `{{implementerReport}}`, and `{{diff}}` (Implementation.Reviewer.Task.md); and `{{feedback}}` (Implementation.Orchestrator.FinalFeedback.md).
 
 An empty or whitespace-only, unreadable, or unknown-placeholder file falls back to the built-in prompt and logs a warning naming the file. If the `Prompts/` folder cannot be created or written (for example, under Program Files), the app still starts with built-in prompts and logs a warning.
 

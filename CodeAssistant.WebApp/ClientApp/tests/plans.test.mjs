@@ -71,6 +71,69 @@ test('plans view lists plans by repository and shows the selected plan', async (
   assert.equal(find(tree, byComponent('Markdown'))?.props.text, '# Plan: Cost reporting');
   assert.equal(find(tree, byComponent('PlanTasks')), undefined);
   assert.ok(text(find(tree, (node) => node.props?.className === 'plans-detail')).includes('No task data (missing .plan.json).'));
+  assert.equal(find(tree, (node) => node.type === 'button' && node.props.children === 'Implement').props.disabled, true);
+});
+
+test('plans view starts implementation and navigates to the run', async () => {
+  const implementationPlan = {
+    name: 'CodeAssistant',
+    path: 'D:\\dev\\CodeAssistant',
+    plans: [{ fileName: '20261130-implement.plan.md', title: 'Implement plan', date: '2026-11-30', taskCount: 1, doneCount: 0, hasTasks: true, inWorktree: false }],
+  };
+  const document = { repository: 'CodeAssistant', fileName: '20261130-implement.plan.md', markdown: '# Implement plan', plan, planError: null, worktreePath: null };
+  const harness = createHarness({
+    invoke: async (method) => {
+      if (method === 'ListPlans') return [implementationPlan];
+      if (method === 'GetPlan') return document;
+      if (method === 'StartImplementation') return 'run-123';
+    },
+  });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  await planButton(tree, 'Implement plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+
+  const implement = find(tree, (node) => node.type === 'button' && node.props.children === 'Implement');
+  assert.ok(implement);
+  assert.equal(implement.props.disabled, false);
+  await implement.props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['StartImplementation', { repository: 'CodeAssistant', fileName: '20261130-implement.plan.md' }]);
+  assert.deepEqual(harness.navigations, [['/runs', { state: { runId: 'run-123' } }]]);
+  tree = harness.render(PlansView, { connected: false, active: true });
+  assert.equal(find(tree, (node) => node.type === 'button' && node.props.children === 'Implement').props.disabled, true);
+});
+
+test('plans view shows worktree state and implementation hub errors inline', async () => {
+  const worktreePlan = {
+    name: 'CodeAssistant',
+    path: 'D:\\dev\\CodeAssistant',
+    plans: [{ fileName: '20261130-resume.plan.md', title: 'Resume plan', date: '2026-11-30', taskCount: 1, doneCount: 0, hasTasks: true, inWorktree: true }],
+  };
+  const document = { repository: 'CodeAssistant', fileName: '20261130-resume.plan.md', markdown: '# Resume plan', plan, planError: null, worktreePath: 'C:\\worktrees\\plan' };
+  const harness = createHarness({
+    invoke: async (method) => {
+      if (method === 'ListPlans') return [worktreePlan];
+      if (method === 'GetPlan') return document;
+      if (method === 'StartImplementation') throw new Error('A run is already active.');
+    },
+  });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.ok(text(planButton(tree, 'Resume plan')).includes('in worktree'));
+  await planButton(tree, 'Resume plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+
+  const resume = find(tree, (node) => node.type === 'button' && node.props.children === 'Resume implementation');
+  assert.ok(resume);
+  assert.equal(resume.props.disabled, false);
+  await resume.props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.ok(text(find(tree, (node) => node.props?.className === 'plans-detail')).includes('A run is already active.'));
+  assert.deepEqual(harness.navigations, []);
 });
 
 test('plans view clears the selection when the plan disappears on refresh', async () => {
@@ -125,7 +188,131 @@ test('a plan opened while the list refreshes stays selected', async () => {
   assert.equal(find(tree, byComponent('Markdown'))?.props.text, 'B');
 });
 
-test('plan review card shows the task list of each submitted plan', async () => {
+test('plan costs render planning phases, the shared note, runs, role subtotals and sessions with 4 decimals', async () => {
+  const { PlanCosts } = await loadComponent('src/components/PlanCosts.tsx');
+  const costs = {
+    planning: {
+      total: 1,
+      phases: [{ phase: 'discovery', cost: 0.1 }, { phase: 'alignment', cost: 0.2 }, { phase: 'design', cost: 0.3 }, { phase: 'refinement', cost: 0.4 }],
+      model: 'claude-opus-5.5',
+      reasoningEffort: 'high',
+      shared: true,
+      sharedWith: ['D:\\dev\\Other', 'D:\\dev\\Third'],
+      completedAt: '2026-11-30T10:00:00Z',
+    },
+    implementation: [
+      {
+        startedAt: '2026-11-30T11:00:00Z',
+        outcome: 'completed',
+        total: 1.23456,
+        sessions: [
+          { agentId: 'orchestrator', role: 'orchestrator', taskIds: [], model: 'claude-opus-5.5', reasoningEffort: 'high', cost: 0.5 },
+          { agentId: 'impl-1', role: 'implementer', taskIds: ['T1.1', 'T1.2'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.25 },
+          { agentId: 'impl-2', role: 'implementer', taskIds: ['T2.1'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.125 },
+          { agentId: 'review-1', role: 'reviewer', taskIds: ['T1.1'], model: 'claude-opus-5.5', reasoningEffort: 'low', cost: 0.0625 },
+        ],
+      },
+      {
+        startedAt: '2026-11-30T12:00:00Z',
+        outcome: 'stopped',
+        total: 0.4,
+        sessions: [
+          { agentId: 'orchestrator', role: 'orchestrator', taskIds: [], model: 'claude-opus-5.5', reasoningEffort: 'high', cost: 0.2 },
+          { agentId: 'impl-3', role: 'implementer', taskIds: ['T3.1'], model: 'claude-sonnet-5.5', reasoningEffort: 'medium', cost: 0.15 },
+          { agentId: 'review-2', role: 'reviewer', taskIds: ['T3.1'], model: 'claude-opus-5.5', reasoningEffort: 'low', cost: 0.05 },
+        ],
+      },
+    ],
+  };
+  const markup = renderToStaticMarkup(React.createElement(PlanCosts, { costs }));
+  const plain = markup.replace(/<[^>]+>/g, '');
+
+  for (const expected of [
+    'Total cost: $2.6346',
+    'Discovery$0.1000',
+    'Design$0.3000', 'Alignment$0.2000', 'Refinement$0.4000',
+    'Planning total: $1.0000',
+    'claude-opus-5.5 / high',
+    'Shared with 2 other plan(s) from the same planning session',
+    'Completed · Total: $1.2346',
+    'Stopped · Total: $0.4000',
+    'Orchestrator: $0.5000 · Implementers: $0.3750 · Reviewers: $0.0625',
+    'Orchestrator: $0.2000 · Implementers: $0.1500 · Reviewers: $0.0500',
+    'orchestratororchestratorclaude-opus-5.5 / high$0.5000',
+    'impl-2implementerT2.1claude-sonnet-5.5 / medium$0.1250',
+    'impl-3implementerT3.1claude-sonnet-5.5 / medium$0.1500',
+    'impl-1implementerT1.1, T1.2claude-sonnet-5.5 / medium$0.2500',
+    'review-1reviewerT1.1claude-opus-5.5 / low$0.0625',
+  ]) {
+    assert.ok(plain.includes(expected), `missing ${expected}`);
+  }
+  assert.ok(markup.includes('title="D:\\dev\\Other\nD:\\dev\\Third"'));
+  assert.ok(markup.includes('title="AI credits / 100"'));
+  assert.ok(!markup.includes('<input') && !markup.includes('<button'));
+
+  assert.equal(renderToStaticMarkup(React.createElement(PlanCosts, { costs: null })), '');
+  assert.equal(renderToStaticMarkup(React.createElement(PlanCosts, { costs: { implementation: [] } })), '');
+  const unshared = renderToStaticMarkup(React.createElement(PlanCosts, { costs: { planning: { total: 0.5, shared: false } } })).replace(/<[^>]+>/g, '');
+  assert.ok(unshared.includes('Total cost: $0.5000') && !unshared.includes('Shared with') && !unshared.includes('Implementation'));
+});
+
+test('plans view shows the total cost in the list and the cost breakdown in the detail', async () => {
+  const costs = { planning: { total: 0.5, phases: [], shared: false, sharedWith: [] }, implementation: [] };
+  const costedPlan = { ...plan, costs };
+  const listed = [
+    {
+      name: 'CodeAssistant',
+      path: 'D:\\dev\\CodeAssistant',
+      plans: [
+        { fileName: '20261130-costed.plan.md', title: 'Costed plan', date: '2026-11-30', taskCount: 3, doneCount: 1, hasTasks: true, totalCost: 1.23456 },
+        { fileName: '20261130-free.plan.md', title: 'Free plan', date: '2026-11-30', taskCount: 3, doneCount: 1, hasTasks: true, totalCost: null },
+      ],
+    },
+  ];
+  const documents = {
+    '20261130-costed.plan.md': { repository: 'CodeAssistant', fileName: '20261130-costed.plan.md', markdown: 'A', plan: costedPlan, planError: null },
+    '20261130-free.plan.md': { repository: 'CodeAssistant', fileName: '20261130-free.plan.md', markdown: 'B', plan, planError: null },
+  };
+  const harness = createHarness({ invoke: async (method, _repository, fileName) => (method === 'ListPlans' ? listed : documents[fileName]) });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  let tree = harness.render(PlansView, { connected: true, active: true });
+  await flush();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.equal(text(planButton(tree, 'Costed plan')), 'Costed plan2026-11-30 · 1/3 · $1.2346');
+  assert.equal(text(planButton(tree, 'Free plan')), 'Free plan2026-11-30 · 1/3');
+
+  await planButton(tree, 'Costed plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  const detail = find(tree, (node) => node.props?.className === 'plans-detail');
+  const children = detail.props.children[1].props.children.filter((child) => child && typeof child === 'object');
+  assert.deepEqual(children.map((child) => (typeof child.type === 'function' ? child.type.name : child.props.className)), ['plans-detail-toolbar', 'plan-document', 'PlanCosts', 'PlanTasks']);
+  assert.equal(find(tree, byComponent('PlanCosts')).props.costs, costs);
+
+  await planButton(tree, 'Free plan').props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.equal(find(tree, byComponent('PlanCosts')), undefined);
+  assert.ok(find(tree, byComponent('PlanTasks')));
+});
+
+test('plan question card invokes the answer callback and retains the answer', async () => {
+  globalThis.localStorage = { getItem: () => '', setItem() {} };
+  const harness = createHarness();
+  const { PlanView } = await loadComponent('src/views/PlanView.tsx', harness.requireModule);
+  harness.render(PlanView);
+  const question = { id: 'QUESTION-001', question: 'Choose an option', choices: ['A', 'B'], allowFreeform: true };
+  harness.handlers.get('PlanQuestion')(question);
+  const tree = harness.render(PlanView);
+  const card = find(tree, byComponent('QuestionCard'));
+  assert.deepEqual(card.props.question, question);
+
+  const cardTree = card.type({ ...card.props, active: true });
+  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'A').props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['AnswerQuestion', 'QUESTION-001', 'A']);
+  assert.equal(find(harness.render(PlanView), byComponent('QuestionCard'))?.props.answer, 'A');
+  delete globalThis.localStorage;
+});
+
+test('plan review card renders plan tasks and invokes the review callback', async () => {
   globalThis.localStorage = { getItem: () => '', setItem() {} };
   const harness = createHarness();
   const { PlanView } = await loadComponent('src/views/PlanView.tsx', harness.requireModule);
@@ -133,12 +320,18 @@ test('plan review card shows the task list of each submitted plan', async () => 
   const second = { ...plan, title: 'Second plan', repositoryRoot: 'D:\\dev\\Other' };
   harness.handlers.get('PlanReview')('# Plan', [plan, second]);
   const tree = harness.render(PlanView);
-  const card = find(tree, (node) => typeof node.type === 'function' && node.type.name === 'ReviewCard');
-  assert.deepEqual(card.props.entry.plans, [plan, second]);
+  const card = find(tree, byComponent('ReviewCard'));
+  assert.equal(card.props.title, 'Plan for review');
+  assert.equal(card.props.markdown, '# Plan');
+  assert.equal(card.props.approveLabel, 'Approve and save');
 
-  const cardTree = card.type(card.props);
+  const cardTree = card.type({ ...card.props, active: true });
   assert.equal(find(cardTree, byComponent('Markdown'))?.props.text, '# Plan');
   assert.deepEqual(findAll(cardTree, byComponent('PlanTasks')).map((node) => node.props.plan), [plan, second]);
   assert.ok(text(cardTree).includes('Second plan'));
+  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'Approve and save').props.onClick();
+  assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', true, null]);
+  await card.props.onReview(false, 'Please clarify');
+  assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', false, 'Please clarify']);
   delete globalThis.localStorage;
 });

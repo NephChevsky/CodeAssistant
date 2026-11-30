@@ -9,6 +9,8 @@ Tools:
 Plan rules:
 - Phases are ordered; each has a goal and concrete tasks.
 - Tasks have unique ids (T1.1, T1.2, T2.1...), a precise description, the files they touch, and dependencies (dependsOn / parallelWith) referencing other task ids.
+- Every task has a complexity (`low`, `medium`, or `high`), judged by the size, risk, and reasoning needed. `low` is a mechanical change in 1–2 files; `high` covers cross-cutting changes, concurrency, security, or tricky algorithms. Use `medium` for work between these extremes.
+- New tasks use status `todo`.
 - Every task contributes to at least one acceptance criterion (acceptanceCriterionIds).
 - Acceptance criteria have unique ids (AC-01...) and are observable, preferably Given/When/Then.
 - Every acceptance criterion has at least one acceptance test with a unique id (AT-01.1...), a kind (unit, integration, manual), how to run it, and the expected result.

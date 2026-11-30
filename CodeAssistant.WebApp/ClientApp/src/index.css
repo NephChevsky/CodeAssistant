@@ -491,6 +491,27 @@ main {
   text-decoration: line-through;
 }
 
+.plan-task-inProgress .plan-task-badge {
+  color: var(--accent);
+}
+
+.plan-task-failed .plan-task-badge {
+  color: var(--error);
+}
+
+.plan-task-skipped .plan-task-badge {
+  color: var(--muted);
+}
+
+.plan-task-complexity {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  padding: 1px 6px;
+  text-transform: capitalize;
+}
+
 .plan-task-meta {
   display: flex;
   flex-wrap: wrap;
@@ -528,16 +549,199 @@ main {
   font-size: 13px;
 }
 
-.markdown table {
+.markdown table,
+.plan-costs table {
   border-collapse: collapse;
 }
 
 .markdown th,
-.markdown td {
+.markdown td,
+.plan-costs th,
+.plan-costs td {
   border: 1px solid var(--border);
   padding: 4px 8px;
 }
 
+.plan-costs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-costs h3 {
+  margin: 0 0 4px;
+  font-size: 16px;
+}
+
+.plan-costs p {
+  margin: 0;
+}
+
+.plan-costs .hint {
+  padding: 0;
+}
+
+.plan-costs-total {
+  font-weight: 600;
+}
+
+.plan-costs-section,
+.plan-costs-run {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-costs-run + .plan-costs-run {
+  margin-top: 8px;
+}
+
+.plan-costs th {
+  text-align: left;
+}
+
+.plan-costs-amount {
+  text-align: right;
+}
+
 .markdown a {
   color: var(--accent);
+}
+
+.runs {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  height: 100%;
+  min-height: 0;
+}
+
+.runs-list {
+  overflow-y: auto;
+  min-height: 0;
+  padding: 16px 12px;
+  border-right: 1px solid var(--border);
+}
+
+.runs-list > button {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.run-list-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.run-list-item.active,
+.run-list-item:hover {
+  background: var(--panel);
+  border-color: var(--border);
+}
+
+.run-list-item .run-select {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  background: none;
+  border: 0;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+.run-meta {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.runs-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  padding: 16px 20px;
+}
+
+.run-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.run-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.run-header .cancel-button {
+  margin-left: 0;
+}
+
+.run-state {
+  display: inline-block;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 1px 7px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.run-state-running,
+.run-state-preparing,
+.run-state-awaitingFinalReview,
+.run-state-merging {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+
+.run-state-completed {
+  color: var(--success);
+  border-color: var(--success);
+}
+
+.run-state-failed,
+.run-state-mergeFailed {
+  color: var(--error);
+  border-color: var(--error);
+}
+
+.run-tasks {
+  max-height: 45%;
+  overflow-y: auto;
+}
+
+.run-tasks summary {
+  cursor: pointer;
+  margin-bottom: 8px;
+}
+
+.run-timeline {
+  min-height: 0;
+}
+
+.agent-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.agent-orchestrator { color: #b7a3ff; }
+.agent-implementer { color: #79baff; }
+.agent-reviewer { color: #e6b867; }
+
+.run-diff {
+  margin: 0;
+  padding: 10px;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow-x: auto;
 }

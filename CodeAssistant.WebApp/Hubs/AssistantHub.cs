@@ -13,6 +13,7 @@ namespace CodeAssistant.WebApp.Hubs
     /// Planning: <see cref="StartPlan"/>, then answer the PlanQuestion events and the PhaseReview(phase, markdown) / PlanReview(markdown, plans) events (with <see cref="ReviewPlan"/>)
     /// PlanUsage events report current turn and session costs until PlanCompleted, PlanFailed or PlanCancelled.
     /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
+    /// Implementation: <see cref="StartImplementation"/> starts a connection-independent run; <see cref="AttachRun"/> joins its live event group and replays its snapshot.
     /// </summary>
     public sealed class AssistantHub : Hub
     {
@@ -24,8 +25,9 @@ namespace CodeAssistant.WebApp.Hubs
         private readonly ILogger<PlanningRun> _planningLogger;
         private readonly IConfiguration _configuration;
         private readonly PlanLibrary _plans;
+        private readonly ImplementationRegistry _runs;
 
-        public AssistantHub(ILLMService llm, PromptLibrary prompts, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans)
+        public AssistantHub(ILLMService llm, PromptLibrary prompts, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans, ImplementationRegistry runs)
         {
             _llm = llm;
             _prompts = prompts;
@@ -35,6 +37,7 @@ namespace CodeAssistant.WebApp.Hubs
             _planningLogger = planningLogger;
             _configuration = configuration;
             _plans = plans;
+            _runs = runs;
         }
 
         private ConnectionState State => _connections.Get(Context.ConnectionId);
@@ -83,6 +86,65 @@ namespace CodeAssistant.WebApp.Hubs
                 throw new HubException($"Could not read the plan: {ex.Message}");
             }
         }
+
+        /// <summary>Starts a saved plan and joins its run event group.</summary>
+        public async Task<string> StartImplementation(ImplementationSettings settings)
+        {
+            if (settings is null || string.IsNullOrWhiteSpace(settings.FileName)
+                || settings.FileName.Contains("..", StringComparison.Ordinal)
+                || settings.FileName.IndexOfAny(['/', '\\']) >= 0)
+            {
+                throw new HubException("Invalid plan file name.");
+            }
+
+            try
+            {
+                RepositoryInfo repository = _plans.GetRepositories().FirstOrDefault(repo =>
+                    string.Equals(repo.Name, settings.Repository, StringComparison.OrdinalIgnoreCase))
+                    ?? throw new HubException("Unknown repository.");
+                PlanDocument plan = GetPlan(repository.Name, settings.FileName);
+                if (plan.Plan is null || !plan.Plan.Phases.SelectMany(phase => phase.Tasks).Any())
+                {
+                    throw new HubException("Plan has no valid tasks.");
+                }
+
+                ImplementationRun run = _runs.Start(repository, plan.FileName);
+                await Groups.AddToGroupAsync(Context.ConnectionId, $"run:{run.RunId}");
+                return run.RunId;
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+            {
+                throw new HubException(ex.Message);
+            }
+        }
+
+        public IReadOnlyList<RunSummary> ListRuns() => _runs.List();
+
+        public async Task<RunSnapshot> AttachRun(string runId)
+        {
+            ImplementationRun run = GetRun(runId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, $"run:{run.RunId}");
+            return run.Snapshot();
+        }
+
+        public Task DetachRun(string runId)
+        {
+            ImplementationRun run = GetRun(runId);
+            return Groups.RemoveFromGroupAsync(Context.ConnectionId, $"run:{run.RunId}");
+        }
+
+        public void AnswerRunQuestion(string runId, string questionId, string answer) => GetRun(runId).Answer(questionId, answer);
+
+        public void ReviewRun(string runId, bool approved, string? feedback) => GetRun(runId).Review(approved, feedback);
+
+        public Task CancelRun(string runId)
+        {
+            ImplementationRun run = GetRun(runId);
+            return _runs.CancelAsync(run.RunId);
+        }
+
+        private ImplementationRun GetRun(string runId) =>
+            string.IsNullOrEmpty(runId) ? throw new HubException("Unknown run") : _runs.Get(runId) ?? throw new HubException("Unknown run");
 
         public async Task StartPlan(PlanSettings settings)
         {

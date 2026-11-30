@@ -2,7 +2,9 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Prompts;
+using CodeAssistant.Lib.Tools;
 using Microsoft.Extensions.Logging;
 using Xunit;
 
@@ -36,7 +38,7 @@ namespace CodeAssistant.WebApp.Tests
                 .Where(field => field.IsLiteral && field.FieldType == typeof(string))
                 .Select(field => (string)field.GetRawConstantValue()!)
                 .OrderBy(name => name, StringComparer.Ordinal).ToArray();
-            Assert.Equal(10, promptNames.Length);
+            Assert.Equal(20, promptNames.Length);
             Assert.Equal(promptNames, resourceNames.Select(name => name[ResourcePrefix.Length..]).ToArray());
             Assert.False(Directory.Exists(directory));
 
@@ -57,6 +59,55 @@ namespace CodeAssistant.WebApp.Tests
                 byte[] embedded = bytes.ToArray();
                 Assert.Equal(embedded, File.ReadAllBytes(Path.Combine(directory, name)));
                 Assert.Equal(Convert.ToHexString(SHA256.HashData(embedded)), manifest[name]);
+            }
+        }
+
+        [Fact]
+        public void ImplementationTemplates_RenderAllValuesAndToolNames()
+        {
+            ImplementationPrompts prompts = new(new PromptLibrary(_root));
+            Dictionary<string, string> rendered = new()
+            {
+                [PromptNames.ImplementationOrchestratorSystem] = prompts.OrchestratorSystem(),
+                [PromptNames.ImplementationOrchestratorStart] = prompts.OrchestratorStart("title-value", "repo-value", "worktree-value", "json-value", "resume-value"),
+                [PromptNames.ImplementationOrchestratorReminder] = prompts.OrchestratorReminder(),
+                [PromptNames.ImplementationOrchestratorFinalFeedback] = prompts.OrchestratorFinalFeedback("feedback-value"),
+                [PromptNames.ImplementationImplementerSystem] = prompts.ImplementerSystem(),
+                [PromptNames.ImplementationImplementerTask] = prompts.ImplementerTask("task-value", "criteria-value", "context-value", "previous-value", "instructions-value"),
+                [PromptNames.ImplementationImplementerReminder] = prompts.ImplementerReminder(),
+                [PromptNames.ImplementationReviewerSystem] = prompts.ReviewerSystem(),
+                [PromptNames.ImplementationReviewerTask] = prompts.ReviewerTask("task-value", "criteria-value", "report-value", "diff-value"),
+                [PromptNames.ImplementationReviewerReminder] = prompts.ReviewerReminder(),
+            };
+            Dictionary<string, string> substitutions = new()
+            {
+                ["planTitle"] = "title-value", ["repositoryName"] = "repo-value", ["worktreePath"] = "worktree-value",
+                ["planJson"] = "json-value", ["resumeNote"] = "resume-value", ["feedback"] = "feedback-value",
+                ["taskDetails"] = "task-value", ["acceptanceCriteria"] = "criteria-value", ["planContext"] = "context-value",
+                ["previousReview"] = "previous-value", ["instructions"] = "instructions-value", ["implementerReport"] = "report-value", ["diff"] = "diff-value",
+                ["write_file"] = WritableRepositoryTools.WriteFileName, ["edit_file"] = WritableRepositoryTools.EditFileName,
+                ["delete_file"] = WritableRepositoryTools.DeleteFileName, ["run_command"] = WritableRepositoryTools.RunCommandName,
+                ["git_diff"] = WritableRepositoryTools.GitDiffName, ["spawn_implementer"] = OrchestratorTools.SpawnImplementerName,
+                ["spawn_reviewer"] = OrchestratorTools.SpawnReviewerName, ["skip_task"] = OrchestratorTools.SkipTaskName,
+                ["stop_run"] = OrchestratorTools.StopRunName, ["complete_run"] = OrchestratorTools.CompleteRunName,
+                ["ask_user"] = PlannerInteractionTools.AskUserName, ["complete_task"] = ImplementerTools.CompleteTaskName,
+                ["submit_review"] = ReviewerTools.SubmitReviewName,
+            };
+            Assembly assembly = typeof(PromptLibrary).Assembly;
+            string[] resourceNames = assembly.GetManifestResourceNames()
+                .Where(name => name.StartsWith(ResourcePrefix + "Implementation.", StringComparison.Ordinal))
+                .Select(name => name[ResourcePrefix.Length..]).OrderBy(name => name, StringComparer.Ordinal).ToArray();
+            Assert.Equal(10, resourceNames.Length);
+            Assert.Equal(resourceNames, rendered.Keys.OrderBy(name => name, StringComparer.Ordinal));
+            foreach (string name in resourceNames)
+            {
+                using StreamReader reader = new(assembly.GetManifestResourceStream(ResourcePrefix + name)!);
+                string expected = reader.ReadToEnd().TrimEnd();
+                foreach (var substitution in substitutions)
+                    expected = expected.Replace("{{" + substitution.Key + "}}", substitution.Value, StringComparison.Ordinal);
+                Assert.DoesNotContain("{{", expected);
+                Assert.DoesNotContain("{{", rendered[name]);
+                Assert.Equal(expected, rendered[name]);
             }
         }
 

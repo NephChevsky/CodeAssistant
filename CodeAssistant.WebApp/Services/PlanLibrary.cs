@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.WebApp.Models;
 
@@ -15,15 +16,18 @@ namespace CodeAssistant.WebApp.Services
         private static readonly StringComparison PathComparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
 
         private readonly Func<string?> _devFolder;
+        private readonly string? _worktreesRoot;
 
-        public PlanLibrary(IConfiguration configuration)
+        public PlanLibrary(IConfiguration configuration, ImplementationOptions options)
         {
             _devFolder = () => configuration["DevFolder"];
+            _worktreesRoot = options.WorktreesRoot;
         }
 
-        internal PlanLibrary(string? devFolder)
+        internal PlanLibrary(string? devFolder, string? worktreesRoot = null)
         {
             _devFolder = () => devFolder;
+            _worktreesRoot = worktreesRoot;
         }
 
         /// <summary>Git repositories directly under the configured DevFolder (empty when it is not set or does not exist).</summary>
@@ -59,7 +63,7 @@ namespace CodeAssistant.WebApp.Services
 
                     plans = Directory.EnumerateFiles(plansDir, "*" + MarkdownExtension, SearchOption.TopDirectoryOnly)
                         .Where(f => f.EndsWith(MarkdownExtension, StringComparison.OrdinalIgnoreCase))
-                        .Select(Summarize)
+                        .Select(f => Summarize(f, repository.Name))
                         .OrderByDescending(p => p.FileName, StringComparer.OrdinalIgnoreCase)
                         .ToList();
                 }
@@ -106,22 +110,61 @@ namespace CodeAssistant.WebApp.Services
             }
 
             string markdown = File.ReadAllText(path);
-            FeaturePlan? plan = TryLoadPlan(path, out string? error);
-            return new PlanDocument(repo.Name, Path.GetFileName(path), markdown, plan, error);
+            FeaturePlan? plan = LoadPlan(path, repo.Name, out string? error, out string? worktreePath);
+            return new PlanDocument(repo.Name, Path.GetFileName(path), markdown, plan, error, worktreePath);
         }
 
-        private static PlanSummary Summarize(string markdownPath)
+        private PlanSummary Summarize(string markdownPath, string repositoryName)
         {
             string fileName = Path.GetFileName(markdownPath);
-            FeaturePlan? plan = TryLoadPlan(markdownPath, out _);
+            FeaturePlan? plan = LoadPlan(markdownPath, repositoryName, out _, out string? worktreePath);
             string title = !string.IsNullOrWhiteSpace(plan?.Title) ? plan.Title : ReadMarkdownTitle(markdownPath) ?? fileName[..^MarkdownExtension.Length];
             List<PlanTask> tasks = plan?.Phases.SelectMany(p => p.Tasks).ToList() ?? [];
-            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null);
+            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null, worktreePath is not null, PlanCosts.Total(plan?.Costs));
+        }
+
+        private FeaturePlan? LoadPlan(string markdownPath, string repositoryName, out string? error, out string? worktreePath)
+        {
+            FeaturePlan? plan = TryLoadWorktreePlan(markdownPath, repositoryName, out worktreePath);
+            if (plan is not null)
+            {
+                error = null;
+                return plan;
+            }
+
+            worktreePath = null;
+            return TryLoadPlan(markdownPath, out error);
+        }
+
+        private FeaturePlan? TryLoadWorktreePlan(string markdownPath, string repositoryName, out string? worktreePath)
+        {
+            worktreePath = null;
+            if (string.IsNullOrWhiteSpace(_worktreesRoot))
+            {
+                return null;
+            }
+
+            string fileName = Path.GetFileName(markdownPath);
+            string planId = fileName[..^MarkdownExtension.Length];
+            string candidatePath = Path.Combine(_worktreesRoot, planId, repositoryName);
+            string jsonPath = Path.Combine(candidatePath, PlansFolder, planId + ".plan.json");
+            FeaturePlan? plan = TryLoadPlanJson(jsonPath, out _);
+            if (plan is not null)
+            {
+                worktreePath = candidatePath;
+            }
+
+            return plan;
         }
 
         private static FeaturePlan? TryLoadPlan(string markdownPath, out string? error)
         {
             string jsonPath = markdownPath[..^".md".Length] + ".json";
+            return TryLoadPlanJson(jsonPath, out error);
+        }
+
+        private static FeaturePlan? TryLoadPlanJson(string jsonPath, out string? error)
+        {
             if (!File.Exists(jsonPath))
             {
                 error = "No task data (missing .plan.json).";

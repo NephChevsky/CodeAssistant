@@ -1,0 +1,299 @@
+using System.Runtime.CompilerServices;
+using System.Text.Json;
+using CodeAssistant.Lib.Implementation;
+using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
+using CodeAssistant.Lib.Prompts;
+using CodeAssistant.Lib.Tools;
+using LLMLib;
+using LLMLib.DTO;
+using Microsoft.Extensions.AI;
+using Xunit;
+
+namespace CodeAssistant.WebApp.Tests;
+
+[Collection("Isolated git environment")]
+public sealed class ImplementationRunnerTests
+{
+    private const string Finding = "Add the missing coverage";
+    private const string Content = "implemented and reviewed\n";
+
+    [Fact]
+    public Task Run_RejectsThenApprovesAndMergesOnlyReviewedTask() => RunReviewedTask(assertExactEvents: false);
+
+    [Fact]
+    public Task Run_EmitsExactlyOneEventPerStatusTransition() => RunReviewedTask(assertExactEvents: true);
+
+    private static async Task RunReviewedTask(bool assertExactEvents)
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events);
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false);
+        string initialHead = repo.Git(repo.Root, "rev-parse", "HEAD").Trim();
+        var runner = CreateRunner(repo, llm);
+
+        ImplementationResult result = await runner.RunAsync(repo.Request, interaction, timeout.Token);
+
+        Assert.Equal(RunState.Completed, result.Outcome);
+        Assert.Equal(1, interaction.FinalReviews);
+        string[] statuses = events.Where(e => e.StartsWith("status:")).ToArray();
+        if (assertExactEvents)
+            Assert.Equal(new[] { "status:Todo", "status:InProgress", "status:Done" }, statuses);
+        else
+            Assert.Equal(new[] { "status:Todo", "status:InProgress", "status:Done" }, statuses.Where((status, index) => index == 0 || status != statuses[index - 1]).ToArray());
+        Assert.True(events.IndexOf("review:reject") < events.IndexOf("review:approve"));
+        Assert.True(events.IndexOf("review:approve") < events.IndexOf("status:Done"));
+        Assert.Equal(2, llm.ImplementerPrompts.Count);
+        Assert.Contains(Finding, llm.ImplementerPrompts[1]);
+        Assert.Equal(5, llm.Sessions.Count);
+        Assert.Collection(llm.Sessions,
+            s => AssertModel(s, "orchestrator", "claude-opus-5.5", "high"),
+            s => AssertModel(s, "implementer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "implementer", "claude-opus-5.5", "medium"),
+            s => AssertModel(s, "reviewer", "claude-opus-5.5", "medium"));
+        Assert.DoesNotContain("costs", Assert.Single(llm.OrchestratorPrompts));
+        string[] parents = repo.Git(repo.Root, "rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(" ");
+        Assert.Equal(3, parents.Length);
+        Assert.Equal(initialHead, parents[1]);
+        Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
+        FeaturePlan plan = FeaturePlanJson.Deserialize(repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
+        Assert.Equal(PlanTaskStatus.Done, Assert.Single(Assert.Single(plan.Phases).Tasks).Status);
+        ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
+        Assert.Equal(ImplementationRunOutcome.Completed, run.Outcome);
+        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(0.175m, run.Total);
+        Assert.Equal(run.Sessions.Sum(s => s.Cost), run.Total);
+        Assert.Collection(run.Sessions,
+            s => AssertSessionCost(s, "orchestrator", AgentRole.Orchestrator, [], "high", 0.10m),
+            s => AssertSessionCost(s, "impl-1", AgentRole.Implementer, ["T1.1"], "medium", 0.02m),
+            s => AssertSessionCost(s, "review-2", AgentRole.Reviewer, ["T1.1"], "medium", 0.01m),
+            s => AssertSessionCost(s, "impl-3", AgentRole.Implementer, ["T1.1"], "medium", 0.03m),
+            s => AssertSessionCost(s, "review-4", AgentRole.Reviewer, ["T1.1"], "medium", 0.015m));
+        Assert.False(Directory.Exists(result.WorktreePath));
+        Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain").Trim());
+    }
+
+    [Fact]
+    public async Task Run_ReviewsAndKeepsUncommittedWorkAfterMerge()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        string worktree = Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId, repo.Request.RepositoryName);
+        var interaction = new RecordingInteraction(events, () =>
+        {
+            File.WriteAllText(Path.Combine(worktree, "task.txt"), "uncommitted tracked edit");
+            File.WriteAllText(Path.Combine(worktree, "user-notes.txt"), "uncommitted user file");
+        });
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false);
+        ImplementationResult result = await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+        Assert.Equal(RunState.Completed, result.Outcome);
+        Assert.Contains("Uncommitted changes in the worktree (not included in the merge):", interaction.LastReview!.DiffStat);
+        Assert.Contains("task.txt", interaction.LastReview.DiffStat);
+        Assert.Contains("user-notes.txt", interaction.LastReview.DiffStat);
+        Assert.Contains(worktree, result.Message);
+        Assert.Contains("uncommitted", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("uncommitted tracked edit", File.ReadAllText(Path.Combine(worktree, "task.txt")));
+        Assert.Equal("uncommitted user file", File.ReadAllText(Path.Combine(worktree, "user-notes.txt")));
+        Assert.NotEmpty(repo.Git(repo.Root, "branch", "--list", result.Branch).Trim());
+        Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
+    }
+
+    [Fact]
+    public async Task Run_ReportsNonCompletingImplementerAfterReminders()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events);
+        await using var llm = new ScriptedLLMService(events, nonCompleting: true);
+        var runner = CreateRunner(repo, llm);
+
+        ImplementationResult result = await runner.RunAsync(repo.Request, interaction, timeout.Token);
+
+        Assert.Equal(RunState.Stopped, result.Outcome);
+        Assert.Equal(0, interaction.FinalReviews);
+        Assert.Equal(new[] { "status:Todo", "status:InProgress" }, events.Where(e => e.StartsWith("status:")).ToArray());
+        Assert.Equal(3, llm.ImplementerPrompts.Count);
+        string reminder = new PromptLibrary(Path.Combine(repo.Root, "missing-prompts")).Render(PromptNames.ImplementationImplementerReminder);
+        Assert.All(llm.ImplementerPrompts.Skip(1), prompt => Assert.Equal(reminder, prompt));
+        Assert.Contains("T1.1: not completed", llm.SpawnReports.Single());
+        Assert.Contains("2 reminder(s)", llm.SpawnReports.Single());
+        Assert.StartsWith("Rejected:", llm.EarlyCompleteResult);
+        Assert.DoesNotContain("status:Done", events);
+        Assert.Equal(2, llm.Sessions.Count);
+        AssertModel(llm.Sessions[0], "orchestrator", "claude-opus-5.5", "high");
+        AssertModel(llm.Sessions[1], "implementer", "claude-opus-5.5", "medium");
+        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(Path.Combine(result.WorktreePath, "Plans", "feature.plan.json")));
+        ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
+        Assert.Equal(ImplementationRunOutcome.Stopped, run.Outcome);
+        Assert.NotNull(run.FinishedAt);
+        Assert.Equal(0.12m, run.Total);
+        Assert.Collection(run.Sessions,
+            s => AssertSessionCost(s, "orchestrator", AgentRole.Orchestrator, [], "high", 0.10m),
+            s => AssertSessionCost(s, "impl-1", AgentRole.Implementer, ["T1.1"], "medium", 0.02m));
+    }
+
+    private static ImplementationGitFixture CreateRepo() => new(new PlanTask
+    {
+        Id = "T1.1", Title = "Create source", Description = "Write source", Complexity = TaskComplexity.Low, Files = ["src.txt"]
+    });
+
+    private static ImplementationRunner CreateRunner(ImplementationGitFixture repo, ILLMService llm)
+    {
+        repo.Options.ComplexityModels[TaskComplexity.Low] = new AgentModel { Model = "claude-opus-5.5", ReasoningEffort = "medium" };
+        return new(llm, repo.Options, new PlannerOptions(), new PromptLibrary(Path.Combine(repo.Root, "missing-prompts")));
+    }
+
+    private static void AssertModel((string Role, LLMSessionOptions Options) session, string role, string model, string effort)
+    {
+        Assert.Equal(role, session.Role);
+        Assert.Equal(model, session.Options.Model);
+        Assert.Equal(effort, session.Options.ReasoningEffort);
+    }
+
+    private static void AssertSessionCost(AgentSessionCost session, string agentId, AgentRole role, string[] taskIds, string effort, decimal cost)
+    {
+        Assert.Equal(agentId, session.AgentId);
+        Assert.Equal(role, session.Role);
+        Assert.Equal(taskIds, session.TaskIds);
+        Assert.Equal("claude-opus-5.5", session.Model);
+        Assert.Equal(effort, session.ReasoningEffort);
+        Assert.Equal(cost, session.Cost);
+    }
+
+    private sealed class RecordingInteraction(List<string> events, Action? beforeReview = null) : IImplementationInteraction
+    {
+        public int FinalReviews { get; private set; }
+        public RunReview? LastReview { get; private set; }
+        public void OnStateChanged(RunState state) { if (state == RunState.AwaitingFinalReview) beforeReview?.Invoke(); }
+        public void OnAgentStarted(AgentInfo agent) { }
+        public void OnAgentFinished(string agentId, string summary) { }
+        public void OnAgentMessage(string agentId, string markdown) { }
+        public void OnToolInvoked(string agentId, string toolName, string summary) => events.Add($"tool:{agentId}:{toolName}:{summary}");
+        public void OnUsage(decimal runCost) { }
+        public void OnTaskStatusChanged(string taskId, PlanTaskStatus status)
+        {
+            Assert.Equal("T1.1", taskId);
+            events.Add($"status:{status}");
+        }
+        public Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected user question.");
+        public Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken)
+        {
+            FinalReviews++;
+            LastReview = review;
+            return Task.FromResult(new PlanReview(true));
+        }
+    }
+
+    private sealed class ScriptedLLMService(List<string> events, bool nonCompleting) : ILLMService
+    {
+        private readonly List<string> _events = events;
+        private readonly bool _nonCompleting = nonCompleting;
+        private int _implementers;
+        private int _reviewers;
+        public List<(string Role, LLMSessionOptions Options)> Sessions { get; } = [];
+        public List<string> ImplementerPrompts { get; } = [];
+        public List<string> OrchestratorPrompts { get; } = [];
+        public List<string> SpawnReports { get; } = [];
+        public string EarlyCompleteResult { get; private set; } = "";
+
+        public Task<ILLMSession> CreateSessionAsync(LLMSessionOptions? options = null, CancellationToken cancellationToken = default)
+        {
+            Assert.NotNull(options);
+            string system = options.SystemMessage ?? "";
+            string role = system.Contains("You orchestrate implementation") ? "orchestrator"
+                : system.Contains("You are an implementer") ? "implementer"
+                : system.Contains("Review correctness") ? "reviewer"
+                : throw new InvalidOperationException("Unexpected system prompt: " + system);
+            int number = role == "implementer" ? ++_implementers : role == "reviewer" ? ++_reviewers : 1;
+            Sessions.Add((role, options));
+            return Task.FromResult<ILLMSession>(new ScriptedSession(this, options, role, number));
+        }
+        public Task<ILLMSession?> OpenSessionAsync(string sessionId, LLMSessionOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<ChatSessionInfo>> GetSessionsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<bool> DeleteSessionAsync(string sessionId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+
+        private sealed class ScriptedSession(ScriptedLLMService owner, LLMSessionOptions options, string role, int number) : ILLMSession
+        {
+            private int _turn;
+            public string SessionId => $"{role}-{number}";
+            public decimal SessionCost => (role, number) switch
+            {
+                ("orchestrator", _) => 0.10m,
+                ("implementer", 1) => 0.02m,
+                ("implementer", _) => 0.03m,
+                ("reviewer", 1) => 0.01m,
+                _ => 0.015m,
+            };
+
+            public async IAsyncEnumerable<LLMStreamItem> AskStreamingAsync(string prompt, IReadOnlyList<ChatAttachment>? attachments = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                _turn++;
+                if (role == "orchestrator")
+                {
+                    Assert.Equal(1, _turn);
+                    owner.OrchestratorPrompts.Add(prompt);
+                    owner.SpawnReports.Add(await Invoke(OrchestratorTools.SpawnImplementerName, cancellationToken, ("taskIds", new[] { "T1.1" })));
+                    if (owner._nonCompleting)
+                    {
+                        owner.EarlyCompleteResult = await Invoke(OrchestratorTools.CompleteRunName, cancellationToken, ("summary", "premature"));
+                        await Invoke(OrchestratorTools.StopRunName, cancellationToken, ("reason", "Incomplete implementer"));
+                    }
+                    else
+                    {
+                        Assert.Contains("T1.1: completed", owner.SpawnReports[0]);
+                        Assert.StartsWith("Rejected:", await Invoke(OrchestratorTools.CompleteRunName, cancellationToken, ("summary", "premature")));
+                        Assert.DoesNotContain("status:Done", owner._events);
+                        string rejected = await Invoke(OrchestratorTools.SpawnReviewerName, cancellationToken, ("taskId", "T1.1"));
+                        Assert.Contains(Finding, rejected);
+                        Assert.DoesNotContain("status:Done", owner._events);
+                        owner.SpawnReports.Add(await Invoke(OrchestratorTools.SpawnImplementerName, cancellationToken, ("taskIds", new[] { "T1.1" })));
+                        Assert.Contains("T1.1: completed", owner.SpawnReports[1]);
+                        Assert.DoesNotContain("status:Done", owner._events);
+                        string approved = await Invoke(OrchestratorTools.SpawnReviewerName, cancellationToken, ("taskId", "T1.1"));
+                        Assert.Contains("approved", approved);
+                        Assert.Equal("Run completed.", await Invoke(OrchestratorTools.CompleteRunName, cancellationToken, ("summary", "All reviewed")));
+                    }
+                }
+                else if (role == "implementer")
+                {
+                    owner.ImplementerPrompts.Add(prompt);
+                    if (!owner._nonCompleting)
+                    {
+                        Assert.Equal(1, _turn);
+                        Assert.StartsWith("Wrote ", await Invoke(WritableRepositoryTools.WriteFileName, cancellationToken, ("path", "src.txt"), ("content", Content)));
+                        Assert.StartsWith("Recorded.", await Invoke(ImplementerTools.CompleteTaskName, cancellationToken,
+                            ("summary", "Source implemented"), ("commands", new[] { new CommandReport("none", "No build needed for text fixture") }), ("openQuestions", Array.Empty<string>())));
+                    }
+                }
+                else
+                {
+                    Assert.Equal(1, _turn);
+                    string verdict = number == 1 ? "reject" : "approve";
+                    Assert.StartsWith("Recorded.", await Invoke(ReviewerTools.SubmitReviewName, cancellationToken,
+                        ("verdict", verdict), ("findings", number == 1 ? new[] { Finding } : Array.Empty<string>()), ("verification", "Inspected the diff")));
+                    owner._events.Add("review:" + verdict);
+                }
+                yield return new LLMTextChunk("script turn complete");
+                yield return new LLMUsageUpdate(_turn == 1 ? SessionCost : 0m, SessionCost);
+            }
+
+            private async Task<string> Invoke(string name, CancellationToken cancellationToken, params (string Name, object Value)[] values)
+            {
+                AIFunction function = Assert.Single(options.Tools!.OfType<AIFunction>(), tool => tool.Name == name);
+                var arguments = new AIFunctionArguments();
+                foreach (var (key, value) in values) arguments[key] = JsonSerializer.SerializeToElement(value, FeaturePlanJson.Options);
+                object? result = await function.InvokeAsync(arguments, cancellationToken);
+                return result is JsonElement json ? Assert.IsType<string>(json.GetString()) : Assert.IsType<string>(result);
+            }
+            public Task<IReadOnlyList<ChatMessageInfo>> GetMessagesAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
+    }
+}

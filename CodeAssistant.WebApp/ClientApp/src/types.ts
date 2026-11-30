@@ -25,13 +25,37 @@ export type RepositoryInfo = {
   path: string;
 };
 
-export type PlanTaskStatus = 'todo' | 'done';
+export type TaskComplexity = 'low' | 'medium' | 'high';
+
+export type RunState =
+  | 'preparing'
+  | 'running'
+  | 'awaitingFinalReview'
+  | 'merging'
+  | 'completed'
+  | 'stopped'
+  | 'mergeFailed'
+  | 'cancelled'
+  | 'failed';
+
+export type AgentRole = 'orchestrator' | 'implementer' | 'reviewer';
+
+export type AgentInfo = {
+  id: string;
+  role: AgentRole;
+  taskIds: string[];
+  model: string;
+  reasoningEffort: string;
+};
+
+export type PlanTaskStatus = 'todo' | 'inProgress' | 'done' | 'failed' | 'skipped';
 
 export type PlanTask = {
   id: string;
   title: string;
   description: string;
   status: PlanTaskStatus;
+  complexity?: TaskComplexity;
   files: string[];
   dependsOn: string[];
   parallelWith: string[];
@@ -44,11 +68,94 @@ export type PlanPhase = {
   tasks: PlanTask[];
 };
 
+export type PlanningPhaseCost = {
+  phase: PlanningPhase;
+  cost: number;
+};
+
+export type PlanningCost = {
+  total: number;
+  phases: PlanningPhaseCost[];
+  model?: string | null;
+  reasoningEffort?: string | null;
+  shared: boolean;
+  sharedWith: string[];
+  completedAt: string;
+};
+
+export type AgentSessionCost = {
+  agentId: string;
+  role: AgentRole;
+  taskIds: string[];
+  model: string;
+  reasoningEffort: string;
+  cost: number;
+};
+
+export type ImplementationRunOutcome = 'inProgress' | 'completed' | 'stopped' | 'mergeFailed' | 'failed' | 'cancelled';
+
+export type ImplementationRunCost = {
+  startedAt: string;
+  finishedAt?: string | null;
+  outcome: ImplementationRunOutcome;
+  total: number;
+  sessions: AgentSessionCost[];
+};
+
+/** App-owned cost data of a plan, in US dollars. */
+export type PlanCostReport = {
+  planning?: PlanningCost | null;
+  implementation: ImplementationRunCost[];
+};
+
 export type FeaturePlan = {
   title: string;
   repositoryRoot: string;
   summary: string;
   phases: PlanPhase[];
+  costs?: PlanCostReport | null;
+};
+
+export type RunReview = {
+  summary: string;
+  diffStat: string;
+  plan: FeaturePlan;
+  branch: string;
+  worktreePath: string;
+};
+
+export type RunSummary = {
+  runId: string | null;
+  planId: string;
+  repository: string;
+  planFileName: string;
+  title: string;
+  state: RunState;
+  startedAt: string | null;
+  cost: number;
+  taskCount: number;
+  doneCount: number;
+  active: boolean;
+  resumable: boolean;
+};
+
+export type RunEvent =
+  | { seq: number; type: 'state'; data: { state: RunState } }
+  | { seq: number; type: 'agentStarted'; data: AgentInfo }
+  | { seq: number; type: 'agentFinished'; data: { agentId: string; summary: string } }
+  | { seq: number; type: 'message'; data: { agentId: string; markdown: string } }
+  | { seq: number; type: 'tool'; data: { agentId: string; toolName: string; summary: string } }
+  | { seq: number; type: 'usage'; data: { cost: number } }
+  | { seq: number; type: 'taskStatus'; data: { taskId: string; status: PlanTaskStatus } }
+  | { seq: number; type: 'question'; data: PendingQuestion }
+  | { seq: number; type: 'questionAnswered'; data: { id: string; answer: string } }
+  | { seq: number; type: 'finalReview'; data: RunReview & { markdown: string } }
+  | { seq: number; type: 'reviewed'; data: { approved: boolean; feedback: string } }
+  | { seq: number; type: 'finished'; data: { outcome: RunState; message: string } };
+
+export type RunSnapshot = {
+  summary: RunSummary;
+  events: RunEvent[];
 };
 
 export type PlanSummary = {
@@ -58,6 +165,8 @@ export type PlanSummary = {
   taskCount: number;
   doneCount: number;
   hasTasks: boolean;
+  inWorktree: boolean;
+  totalCost?: number | null;
 };
 
 export type RepositoryPlans = {
@@ -72,6 +181,7 @@ export type PlanDocument = {
   markdown: string;
   plan: FeaturePlan | null;
   planError: string | null;
+  worktreePath: string | null;
 };
 
 export const models = ['claude-sonnet-5.5', 'claude-opus-5.5'];

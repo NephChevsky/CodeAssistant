@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { connection, errorMessage } from '../hub';
 import type { PlanDocument, RepositoryPlans } from '../types';
 import { Markdown } from '../components/Markdown';
+import { PlanCosts } from '../components/PlanCosts';
 import { PlanTasks } from '../components/PlanTasks';
 
 type Selection = { repository: string; fileName: string };
@@ -17,6 +19,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   const [document, setDocument] = useState<PlanDocument | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const navigate = useNavigate();
   // Only the latest GetPlan response is shown, whatever order the responses arrive in.
   const latestRequest = useRef(0);
 
@@ -68,6 +71,19 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   }
 
   const shown = document && isSame(selected, { repository: document.repository, fileName: document.fileName }) ? document : null;
+  const selectedPlan = selected && repositories.find((repository) => repository.name === selected.repository)?.plans.find((plan) => plan.fileName === selected.fileName);
+  const inWorktree = !!selectedPlan?.inWorktree || shown?.worktreePath != null;
+
+  async function startImplementation() {
+    if (!connected || !selectedPlan?.hasTasks || !selected) return;
+    setError(null);
+    try {
+      const runId = await connection.invoke<string>('StartImplementation', { repository: selected.repository, fileName: selected.fileName });
+      navigate('/runs', { state: { runId } });
+    } catch (err) {
+      setError(errorMessage(err));
+    }
+  }
 
   return (
     <div className="plans">
@@ -87,7 +103,14 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
                 <button key={plan.fileName} className={isSame(selected, selection) ? 'active' : ''} title={plan.fileName} onClick={() => open(selection)}>
                   <span className="plans-item-title">{plan.title}</span>
                   <span className="plans-item-meta">
-                    {[plan.date, plan.hasTasks ? `${plan.doneCount}/${plan.taskCount}` : 'no tasks'].filter(Boolean).join(' · ')}
+                    {[
+                      plan.date,
+                      plan.hasTasks ? `${plan.doneCount}/${plan.taskCount}` : 'no tasks',
+                      plan.inWorktree ? 'in worktree' : null,
+                      typeof plan.totalCost === 'number' ? `$${plan.totalCost.toFixed(4)}` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
                   </span>
                 </button>
               );
@@ -101,9 +124,17 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
           <p className="hint">Select a plan.</p>
         ) : shown ? (
           <>
+            {selectedPlan && (
+              <div className="plans-detail-toolbar">
+                <button onClick={startImplementation} disabled={!connected || !selectedPlan.hasTasks}>
+                  {inWorktree ? 'Resume implementation' : 'Implement'}
+                </button>
+              </div>
+            )}
             <div className="plan-document">
               <Markdown text={shown.markdown} />
             </div>
+            {shown.plan?.costs && <PlanCosts costs={shown.plan.costs} />}
             {shown.plan ? <PlanTasks plan={shown.plan} /> : <p className="hint">{shown.planError}</p>}
           </>
         ) : (
