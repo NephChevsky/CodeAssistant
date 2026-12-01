@@ -38,7 +38,7 @@ export type RunState =
   | 'cancelled'
   | 'failed';
 
-export type AgentRole = 'orchestrator' | 'implementer' | 'reviewer';
+export type AgentRole = 'orchestrator' | 'implementer' | 'reviewer' | 'reporter';
 
 export type AgentInfo = {
   id: string;
@@ -139,6 +139,7 @@ export type RunSummary = {
   doneCount: number;
   active: boolean;
   resumable: boolean;
+  reportGenerating?: boolean;
 };
 
 export type RunEvent =
@@ -155,6 +156,9 @@ export type RunEvent =
   | { seq: number; type: 'questionAnswered'; data: { id: string; answer: string } }
   | { seq: number; type: 'finalReview'; data: RunReview & { markdown: string } }
   | { seq: number; type: 'reviewed'; data: { approved: boolean; feedback: string } }
+  | { seq: number; type: 'reportStarted'; data: Record<string, never> }
+  | { seq: number; type: 'report'; data: { verdict: 'acceptable' | 'needs_changes'; markdown: string; filePath: string } }
+  | { seq: number; type: 'reportFailed'; data: { message: string } }
   | { seq: number; type: 'finished'; data: { outcome: RunState; message: string } };
 
 export type RunSnapshot = {

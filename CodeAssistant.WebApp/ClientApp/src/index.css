@@ -772,6 +772,30 @@ main {
 .agent-orchestrator { color: #b7a3ff; }
 .agent-implementer { color: #79baff; }
 .agent-reviewer { color: #e6b867; }
+.agent-reporter { color: #5fd3c0; }
+
+.report-card .report-path {
+  font-size: 12px;
+  color: var(--muted);
+  word-break: break-all;
+}
+
+.verdict-badge {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 12px;
+  border: 1px solid currentColor;
+  border-radius: 10px;
+}
+
+.verdict-acceptable {
+  color: var(--success);
+}
+
+.verdict-needs_changes {
+  color: var(--error);
+}
 
 .run-diff {
   margin: 0;

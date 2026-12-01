@@ -256,7 +256,7 @@
           "title": "Generate report button and report rendering",
           "description": "- types.ts:\n  - add \u0060\u0027reporter\u0027\u0060 to AgentRole;\n  - add RunEvent variants \u0060reportStarted\u0060, \u0060report\u0060 {verdict: \u0027acceptable\u0027|\u0027needs_changes\u0027, markdown, filePath} and \u0060reportFailed\u0060 {message};\n  - add \u0060reportGenerating\u0060 to the run state if it is exposed.\n- ReviewCard.tsx: add optional \u0060disabled\u0060 (disables Approve, Request changes and the feedback submit) and \u0060extraActions\u0060 (ReactNode rendered next to the buttons).\n- RunsView.tsx:\n  - for the active \u0060finalReview\u0060, render a \u0027Generate report\u0027 button through extraActions; it calls \u0060connection.invoke(\u0027GenerateRunReport\u0027, runId)\u0060 and is disabled while generating;\n  - derive generating from the events (reportStarted without a later report or reportFailed) or from the run state;\n  - pass \u0060disabled={generating}\u0060 to the ReviewCard;\n  - render \u0060report\u0060 as a card titled \u0027Run report\u0027 with a verdict badge, Markdown (react-markdown and remark-gfm, as for the other cards) and the saved file path;\n  - render reportFailed as an error line;\n  - after a report, the button reads \u0027Regenerate report\u0027.\n- PlanCosts.tsx: add the \u0060{ role: \u0027reporter\u0027, label: \u0027Reporter\u0027 }\u0060 group.\n- index.css: add \u0060.agent-reporter\u0060 with a distinct color, plus verdict badge styles.\n- Run \u0060npm run build\u0060 in ClientApp.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
             "CodeAssistant.WebApp/ClientApp/src/components/ReviewCard.tsx",
@@ -280,7 +280,7 @@
           "title": "Document the run report",
           "description": "In README.md:\n- Add a \u0027Run report\u0027 section: the button location and its blocking behavior, the model and effort and their options (ReportModel, ReportReasoningEffort, ReportsDirectory, MaxSessionLogFileBytes), the roots available to the reporter, the CodeAssistant path rule (\u003CDevFolder\u003E/CodeAssistant), the session id persistence in plan costs, the Reports folder and file naming, and the timeline truncation note.\n- Document the three new prompts and their placeholders in the prompts table, and the \u0060{{submit_report}}\u0060 tool placeholder.\n- Mention the LLMLib 0.4.1 / CopilotLib 0.7.1 requirement.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "README.md"
           ],
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.1422895,
+        "total": 5.5370249,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.5925332
+            "cost": 0.6361758
           },
           {
             "agentId": "impl-1",
@@ -947,6 +947,46 @@
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
             "cost": 0.2816242
+          },
+          {
+            "agentId": "impl-23",
+            "role": "implementer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1353554
+          },
+          {
+            "agentId": "impl-24",
+            "role": "implementer",
+            "taskIds": [
+              "T3.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1236661
+          },
+          {
+            "agentId": "review-25",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0531319
+          },
+          {
+            "agentId": "review-26",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0389394
           }
         ]
       }

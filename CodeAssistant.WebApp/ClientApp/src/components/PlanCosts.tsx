@@ -27,6 +27,7 @@ const roleSubtotals: { role: AgentRole; label: string }[] = [
   { role: 'orchestrator', label: 'Orchestrator' },
   { role: 'implementer', label: 'Implementers' },
   { role: 'reviewer', label: 'Reviewers' },
+  { role: 'reporter', label: 'Reporter' },
 ];
 
 function PlanningSection({ planning }: { planning: PlanningCost }) {
