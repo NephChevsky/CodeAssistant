@@ -38,7 +38,7 @@ namespace CodeAssistant.WebApp.Tests
                 .Where(field => field.IsLiteral && field.FieldType == typeof(string))
                 .Select(field => (string)field.GetRawConstantValue()!)
                 .OrderBy(name => name, StringComparer.Ordinal).ToArray();
-            Assert.Equal(20, promptNames.Length);
+            Assert.Equal(23, promptNames.Length);
             Assert.Equal(promptNames, resourceNames.Select(name => name[ResourcePrefix.Length..]).ToArray());
             Assert.False(Directory.Exists(directory));
 
@@ -78,6 +78,9 @@ namespace CodeAssistant.WebApp.Tests
                 [PromptNames.ImplementationReviewerSystem] = prompts.ReviewerSystem(),
                 [PromptNames.ImplementationReviewerTask] = prompts.ReviewerTask("task-value", "criteria-value", "report-value", "diff-value"),
                 [PromptNames.ImplementationReviewerReminder] = prompts.ReviewerReminder(),
+                [PromptNames.ImplementationReporterSystem] = prompts.ReporterSystem(),
+                [PromptNames.ImplementationReporterTask] = prompts.ReporterTask("title-value", "repo-value", "json-value", "summary-value", "stat-value", "roots-value", "sessions-value"),
+                [PromptNames.ImplementationReporterReminder] = prompts.ReporterReminder(),
             };
             Dictionary<string, string> substitutions = new()
             {
@@ -91,13 +94,16 @@ namespace CodeAssistant.WebApp.Tests
                 ["spawn_reviewer"] = OrchestratorTools.SpawnReviewerName, ["skip_task"] = OrchestratorTools.SkipTaskName,
                 ["stop_run"] = OrchestratorTools.StopRunName, ["complete_run"] = OrchestratorTools.CompleteRunName,
                 ["ask_user"] = PlannerInteractionTools.AskUserName, ["complete_task"] = ImplementerTools.CompleteTaskName,
-                ["submit_review"] = ReviewerTools.SubmitReviewName,
+                ["submit_review"] = ReviewerTools.SubmitReviewName, ["submit_report"] = ReporterTools.SubmitReportName,
+                ["runSummary"] = "summary-value", ["diffStat"] = "stat-value", ["roots"] = "roots-value", ["sessions"] = "sessions-value",
+                ["read_file"] = ReadOnlyRepositoryTools.ReadFileName, ["list_dir"] = ReadOnlyRepositoryTools.ListDirName,
+                ["grep_search"] = ReadOnlyRepositoryTools.GrepSearchName, ["file_search"] = ReadOnlyRepositoryTools.FileSearchName,
             };
             Assembly assembly = typeof(PromptLibrary).Assembly;
             string[] resourceNames = assembly.GetManifestResourceNames()
                 .Where(name => name.StartsWith(ResourcePrefix + "Implementation.", StringComparison.Ordinal))
                 .Select(name => name[ResourcePrefix.Length..]).OrderBy(name => name, StringComparer.Ordinal).ToArray();
-            Assert.Equal(10, resourceNames.Length);
+            Assert.Equal(13, resourceNames.Length);
             Assert.Equal(resourceNames, rendered.Keys.OrderBy(name => name, StringComparer.Ordinal));
             foreach (string name in resourceNames)
             {

@@ -32,5 +32,13 @@ namespace CodeAssistant.Lib.Implementation
                 ["implementerReport"] = implementerReport, ["diff"] = diff,
             });
         public string ReviewerReminder() => _library.Render(PromptNames.ImplementationReviewerReminder);
+        public string ReporterSystem() => _library.Render(PromptNames.ImplementationReporterSystem);
+        public string ReporterTask(string planTitle, string repositoryName, string planJson, string runSummary, string diffStat, string roots, string sessions) =>
+            _library.Render(PromptNames.ImplementationReporterTask, new Dictionary<string, string>
+            {
+                ["planTitle"] = planTitle, ["repositoryName"] = repositoryName, ["planJson"] = planJson,
+                ["runSummary"] = runSummary, ["diffStat"] = diffStat, ["roots"] = roots, ["sessions"] = sessions,
+            });
+        public string ReporterReminder() => _library.Render(PromptNames.ImplementationReporterReminder);
     }
 }

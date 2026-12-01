@@ -126,7 +126,8 @@ namespace CodeAssistant.Lib.Prompts
                 [OrchestratorTools.StopRunName] = OrchestratorTools.StopRunName,
                 [OrchestratorTools.CompleteRunName] = OrchestratorTools.CompleteRunName,
                 [ImplementerTools.CompleteTaskName] = ImplementerTools.CompleteTaskName,
-                [ReviewerTools.SubmitReviewName] = ReviewerTools.SubmitReviewName
+                [ReviewerTools.SubmitReviewName] = ReviewerTools.SubmitReviewName,
+                [ReporterTools.SubmitReportName] = ReporterTools.SubmitReportName
             };
             if (values != null)
             {
