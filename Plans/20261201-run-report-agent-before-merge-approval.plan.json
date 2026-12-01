@@ -133,7 +133,7 @@
           "title": "submit_report completion tool",
           "description": "Create \u0060Tools/ReporterTools.cs\u0060 following the ReviewerTools pattern.\n- Tool \u0060submit_report(verdict, report)\u0060:\n  - verdict must be \u0060acceptable\u0060 or \u0060needs_changes\u0060, compared case-insensitively and normalized to lower case;\n  - report is non-empty Markdown;\n  - invalid input returns an error message without recording anything;\n  - success stores the values under a lock and returns \u0027Recorded. Stop here.\u0027\n- \u0060TakeReport()\u0060 returns the recorded value once, then null.\n- Add a constant tool name used by PromptLibrary.\n- Add unit tests: valid, invalid verdict, empty report, and take-once.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReporterTools.cs",
             "CodeAssistant.WebApp.Tests/ReporterToolsTests.cs"
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.3949905,
+        "total": 1.5230385,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2961456
+            "cost": 0.3166954
           },
           {
             "agentId": "impl-1",
@@ -867,6 +867,26 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0469718
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T2.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0718774
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0356208
           }
         ]
       }
