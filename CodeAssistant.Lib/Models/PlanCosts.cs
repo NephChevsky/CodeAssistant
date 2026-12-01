@@ -26,6 +26,8 @@ namespace CodeAssistant.Lib.Models
         public List<string> SharedWith { get; set; } = [];
 
         public DateTimeOffset CompletedAt { get; set; }
+
+        public string? SessionId { get; set; }
     }
 
     public class PlanningPhaseCost
@@ -71,6 +73,8 @@ namespace CodeAssistant.Lib.Models
         public string ReasoningEffort { get; set; } = string.Empty;
 
         public decimal Cost { get; set; }
+
+        public string? SessionId { get; set; }
     }
 
     public static class PlanCosts

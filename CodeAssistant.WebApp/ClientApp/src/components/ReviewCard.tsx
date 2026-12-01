@@ -10,9 +10,11 @@ type ReviewCardProps = {
   onReview: (approved: boolean, feedback: string) => Promise<void>;
   approveLabel?: string;
   extra?: ReactNode;
+  disabled?: boolean;
+  extraActions?: ReactNode;
 };
 
-export function ReviewCard({ title, markdown, active, verdict, onReview, approveLabel = 'Approve', extra }: ReviewCardProps) {
+export function ReviewCard({ title, markdown, active, verdict, onReview, approveLabel = 'Approve', extra, disabled = false, extraActions }: ReviewCardProps) {
   const [feedback, setFeedback] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,10 +45,11 @@ export function ReviewCard({ title, markdown, active, verdict, onReview, approve
           <div className="review-actions">
             <textarea value={feedback} rows={3} placeholder="What should change?" disabled={sending} onChange={(e) => setFeedback(e.target.value)} />
             <div className="inline-form">
-              <button disabled={sending || !feedback.trim()} onClick={() => review(false)}>
+              <button disabled={disabled || sending || !feedback.trim()} onClick={() => review(false)}>
                 Request changes
               </button>
-              <button className="primary" disabled={sending} onClick={() => review(true)}>
+              {extraActions}
+              <button className="primary" disabled={disabled || sending} onClick={() => review(true)}>
                 {approveLabel}
               </button>
             </div>

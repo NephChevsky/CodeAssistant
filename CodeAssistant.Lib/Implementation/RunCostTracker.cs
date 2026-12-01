@@ -27,6 +27,14 @@ namespace CodeAssistant.Lib.Implementation
             }
         }
 
+        public void AttachSession(string agentId, string sessionId)
+        {
+            lock (_lock)
+            {
+                GetOrAdd(agentId, null).SessionId = sessionId;
+            }
+        }
+
         public void Update(string sessionKey, decimal sessionCost)
         {
             lock (_lock)
@@ -62,6 +70,7 @@ namespace CodeAssistant.Lib.Implementation
                     {
                         AgentId = s.AgentId, Role = s.Role, TaskIds = [.. s.TaskIds], Model = s.Model,
                         ReasoningEffort = s.ReasoningEffort, Cost = s.Cost,
+                        SessionId = s.SessionId,
                     })],
                 };
             }

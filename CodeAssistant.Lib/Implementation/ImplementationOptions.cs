@@ -58,5 +58,17 @@ namespace CodeAssistant.Lib.Implementation
         public int MaxRunEventTextChars { get; set; } = 8_000_000;
 
         public string BranchPrefix { get; set; } = "codeassistant/";
+
+        public string ReportModel { get; set; } = "claude-opus-5.5";
+
+        public string ReportReasoningEffort { get; set; } = "high";
+
+        public string ReportsDirectory { get; set; } = Path.Combine(AppContext.BaseDirectory, "Reports");
+
+        /// <summary>Path of the CodeAssistant repository the reporter may read; null when unavailable.</summary>
+        public string? CodeAssistantRepositoryPath { get; set; }
+
+        /// <summary>Maximum size of a session log file the reporter may read. Defaults to 64 MB.</summary>
+        public long MaxSessionLogFileBytes { get; set; } = 64L * 1024 * 1024;
     }
 }

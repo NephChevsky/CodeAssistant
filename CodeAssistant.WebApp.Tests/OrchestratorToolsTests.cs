@@ -200,6 +200,8 @@ public sealed class OrchestratorToolsTests
 
         public Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskReport report, AgentModel model, CancellationToken cancellationToken) =>
             Task.FromResult<ReviewReport?>(new(task.Id, Verdict, ["fix the test"], "verified"));
+
+        public Task<RunReport> RunReporterAsync(string summary, string diffStat, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class RecordingInteraction : IImplementationInteraction

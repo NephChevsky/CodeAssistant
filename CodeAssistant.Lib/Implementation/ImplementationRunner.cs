@@ -80,6 +80,7 @@ namespace CodeAssistant.Lib.Implementation
             string summary = "Orchestrator did not complete.";
             AgentInfo orchestratorInfo = new("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort);
             costs.Register(orchestratorInfo);
+            costs.AttachSession("orchestrator", session.SessionId);
             interaction.OnAgentStarted(orchestratorInfo);
             try
             {
@@ -100,7 +101,13 @@ namespace CodeAssistant.Lib.Implementation
                     string outstanding = await workspace.OutstandingChangesAsync(cancellationToken);
                     if (outstanding.Length > 0)
                         diffStat += "\nUncommitted changes in the worktree (not included in the merge):\n" + outstanding;
-                    PlanReview review = await interaction.ReviewRunAsync(new RunReview(completion.Summary, diffStat, workspace.Plan, workspace.Branch, workspace.WorktreePath), cancellationToken);
+                    string runSummary = completion.Summary;
+                    async Task<RunReport> GenerateReportAsync(CancellationToken reportToken)
+                    {
+                        using CancellationTokenSource linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, reportToken);
+                        return await runner.RunReporterAsync(runSummary, diffStat, linked.Token);
+                    }
+                    PlanReview review = await interaction.ReviewRunAsync(new RunReview(completion.Summary, diffStat, workspace.Plan, workspace.Branch, workspace.WorktreePath, GenerateReportAsync), cancellationToken);
                     if (!review.Approved)
                     {
                         orchestratorTools.BeginFeedbackRound();

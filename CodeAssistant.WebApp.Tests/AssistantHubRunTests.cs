@@ -91,12 +91,32 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public async Task GenerateRunReport_RoutesToTheRun()
+        {
+            _runner.Generator = _ => Task.FromResult(new RunReport("acceptable", "# Report", "report.md"));
+            string id = await _hub.StartImplementation(new ImplementationSettings("repo", "example.plan.md"));
+            PendingQuestion question = Assert.IsType<PendingQuestion>((await _events.Client.ReadThroughAsync("question")).Data);
+            _hub.AnswerRunQuestion(id, question.Id, "yes");
+            await _events.Client.ReadThroughAsync("finalReview");
+
+            _hub.GenerateRunReport(id);
+            await _events.Client.ReadThroughAsync("reportStarted");
+            await _events.Client.ReadThroughAsync("report");
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+            while (_registry.Get(id)!.Snapshot().ReportGenerating) await Task.Delay(10, timeout.Token);
+            _hub.ReviewRun(id, true, null);
+            await _events.Client.ReadThroughAsync("finished");
+            Assert.True(_runner.Review!.Approved);
+        }
+
+        [Fact]
         public async Task UnknownRunsAreRejected()
         {
             Assert.Equal("Unknown run", (await Assert.ThrowsAsync<HubException>(() => _hub.AttachRun("unknown"))).Message);
             Assert.Equal("Unknown run", (await Assert.ThrowsAsync<HubException>(() => _hub.DetachRun("unknown"))).Message);
             Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.AnswerRunQuestion("unknown", "q", "a")).Message);
             Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.ReviewRun("unknown", true, null)).Message);
+            Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.GenerateRunReport("unknown")).Message);
             Assert.Equal("Unknown run", (await Assert.ThrowsAsync<HubException>(() => _hub.CancelRun("unknown"))).Message);
             Assert.Empty(_groups.Added);
             Assert.Empty(_groups.Removed);
@@ -115,9 +135,11 @@ namespace CodeAssistant.WebApp.Tests
             public async Task<ImplementationResult> RunAsync(ImplementationRequest request, IImplementationInteraction interaction, CancellationToken cancellationToken)
             {
                 Answer = await interaction.AskUserAsync(new PlannerQuestion("Choose?", ["yes"], false), cancellationToken);
-                Review = await interaction.ReviewRunAsync(new RunReview("Ready", "stat", new FeaturePlan(), "branch", "worktree"), cancellationToken);
+                Review = await interaction.ReviewRunAsync(new RunReview("Ready", "stat", new FeaturePlan(), "branch", "worktree", Generator), cancellationToken);
                 return new ImplementationResult(RunState.Completed, "done", "branch", "worktree");
             }
+
+            public Func<CancellationToken, Task<RunReport>>? Generator { get; set; }
         }
 
         private sealed class RecordingGroups : IGroupManager

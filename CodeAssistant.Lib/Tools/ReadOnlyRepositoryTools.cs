@@ -46,20 +46,25 @@ namespace CodeAssistant.Lib.Tools
         public string ListDir([Description("Directory path, absolute or relative to the repository root. Defaults to the repository root, or to the list of drives when there is no repository root.")] string path = ".")
         {
             _onInvoked?.Invoke(ListDirName, path);
+            return ListDirCore(_sandbox, path);
+        }
+
+        internal static string ListDirCore(RepositorySandbox sandbox, string path)
+        {
             return Run(() =>
             {
-                if (_sandbox.Root is null && (string.IsNullOrWhiteSpace(path) || path.Trim() == "."))
+                if (sandbox.Root is null && (string.IsNullOrWhiteSpace(path) || path.Trim() == "."))
                 {
                     return string.Join(Environment.NewLine, DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.RootDirectory.FullName));
                 }
 
-                string fullPath = _sandbox.Resolve(path);
+                string fullPath = sandbox.Resolve(path);
                 if (!Directory.Exists(fullPath))
                 {
                     return $"Error: '{path}' is not a directory.";
                 }
 
-                List<FileSystemInfo> entries = [.. _sandbox.ListDirectory(fullPath).Take(MaxListEntries + 1)];
+                List<FileSystemInfo> entries = [.. sandbox.ListDirectory(fullPath).Take(MaxListEntries + 1)];
                 if (entries.Count == 0)
                 {
                     return "(empty directory)";
@@ -86,18 +91,23 @@ namespace CodeAssistant.Lib.Tools
             [Description("Last line to read, inclusive. Defaults to the end of the file, within the line limit.")] int? endLine = null)
         {
             _onInvoked?.Invoke(ReadFileName, endLine is null ? $"{path} from line {startLine}" : $"{path} lines {startLine}-{endLine}");
+            return ReadFileCore(_sandbox, Limits.From(_options), path, startLine, endLine);
+        }
+
+        internal static string ReadFileCore(RepositorySandbox sandbox, Limits limits, string path, int startLine, int? endLine)
+        {
             return Run(() =>
             {
-                string fullPath = _sandbox.Resolve(path);
+                string fullPath = sandbox.Resolve(path);
                 FileInfo file = new(fullPath);
                 if (!file.Exists)
                 {
                     return $"Error: file '{path}' does not exist.";
                 }
 
-                if (file.Length > _options.MaxFileBytes)
+                if (file.Length > limits.MaxFileBytes)
                 {
-                    return $"Error: file '{path}' is too large ({file.Length} bytes, limit {_options.MaxFileBytes}).";
+                    return $"Error: file '{path}' is too large ({file.Length} bytes, limit {limits.MaxFileBytes}).";
                 }
 
                 if (IsBinary(fullPath))
@@ -113,9 +123,9 @@ namespace CodeAssistant.Lib.Tools
                 }
 
                 int requestedEnd = Math.Min(endLine ?? lines.Length, lines.Length);
-                int end = Math.Min(requestedEnd, start + _options.MaxReadLines - 1);
+                int end = Math.Min(requestedEnd, start + limits.MaxReadLines - 1);
                 StringBuilder result = new();
-                result.AppendLine($"{_sandbox.ToRelative(fullPath)} (lines {start}-{end} of {lines.Length})");
+                result.AppendLine($"{sandbox.ToRelative(fullPath)} (lines {start}-{end} of {lines.Length})");
                 for (int i = start; i <= end; i++)
                 {
                     result.Append(i).Append(": ").AppendLine(lines[i - 1]);
@@ -123,7 +133,7 @@ namespace CodeAssistant.Lib.Tools
 
                 if (end < requestedEnd)
                 {
-                    result.AppendLine($"... (truncated at {_options.MaxReadLines} lines, continue from line {end + 1})");
+                    result.AppendLine($"... (truncated at {limits.MaxReadLines} lines, continue from line {end + 1})");
                 }
 
                 return result.ToString();
@@ -137,6 +147,11 @@ namespace CodeAssistant.Lib.Tools
             [Description(SearchDirectoryDescription)] string directory = ".")
         {
             _onInvoked?.Invoke(GrepSearchName, (includePattern is null ? query : $"{query} in {includePattern}") + $" ({directory})");
+            return GrepSearchCore(_sandbox, Limits.From(_options), query, isRegex, includePattern, directory);
+        }
+
+        internal static string GrepSearchCore(RepositorySandbox sandbox, Limits limits, string query, bool isRegex, string? includePattern, string directory)
+        {
             return Run(() =>
             {
                 if (string.IsNullOrEmpty(query))
@@ -144,19 +159,19 @@ namespace CodeAssistant.Lib.Tools
                     return "Error: query is empty.";
                 }
 
-                string searchRoot = ResolveSearchDirectory(directory);
-                Regex regex = new(isRegex ? query : Regex.Escape(query), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, _options.RegexTimeout);
+                string searchRoot = ResolveSearchDirectory(sandbox, directory);
+                Regex regex = new(isRegex ? query : Regex.Escape(query), RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, limits.RegexTimeout);
                 Matcher? matcher = CreateMatcher(includePattern);
                 StringBuilder result = new();
                 int count = 0;
-                foreach (string fullPath in _sandbox.EnumerateFiles(searchRoot))
+                foreach (string fullPath in sandbox.EnumerateFiles(searchRoot))
                 {
-                    if ((matcher is not null && !matcher.Match(ToSearchRelative(searchRoot, fullPath)).HasMatches) || new FileInfo(fullPath).Length > _options.MaxFileBytes || IsBinary(fullPath))
+                    if ((matcher is not null && !matcher.Match(ToSearchRelative(searchRoot, fullPath)).HasMatches) || new FileInfo(fullPath).Length > limits.MaxFileBytes || IsBinary(fullPath))
                     {
                         continue;
                     }
 
-                    string relative = _sandbox.ToRelative(fullPath);
+                    string relative = sandbox.ToRelative(fullPath);
                     int lineNumber = 0;
                     foreach (string line in File.ReadLines(fullPath))
                     {
@@ -166,9 +181,9 @@ namespace CodeAssistant.Lib.Tools
                             continue;
                         }
 
-                        if (count == _options.MaxSearchResults)
+                        if (count == limits.MaxSearchResults)
                         {
-                            result.AppendLine($"... (truncated at {_options.MaxSearchResults} matches)");
+                            result.AppendLine($"... (truncated at {limits.MaxSearchResults} matches)");
                             return result.ToString();
                         }
 
@@ -187,37 +202,47 @@ namespace CodeAssistant.Lib.Tools
             [Description(SearchDirectoryDescription)] string directory = ".")
         {
             _onInvoked?.Invoke(FileSearchName, $"{pattern} ({directory})");
+            return FileSearchCore(_sandbox, Limits.From(_options), pattern, directory);
+        }
+
+        internal static string FileSearchCore(RepositorySandbox sandbox, Limits limits, string pattern, string directory)
+        {
             return Run(() =>
             {
                 Matcher matcher = CreateMatcher(pattern) ?? throw new ArgumentException("Pattern is empty.");
-                string searchRoot = ResolveSearchDirectory(directory);
-                List<string> matches = [.. _sandbox.EnumerateFiles(searchRoot)
+                string searchRoot = ResolveSearchDirectory(sandbox, directory);
+                List<string> matches = [.. sandbox.EnumerateFiles(searchRoot)
                     .Where(p => matcher.Match(ToSearchRelative(searchRoot, p)).HasMatches)
-                    .Select(_sandbox.ToRelative)
-                    .Take(_options.MaxSearchResults + 1)];
+                    .Select(sandbox.ToRelative)
+                    .Take(limits.MaxSearchResults + 1)];
                 if (matches.Count == 0)
                 {
                     return "No files found.";
                 }
 
                 StringBuilder result = new();
-                foreach (string match in matches.Take(_options.MaxSearchResults))
+                foreach (string match in matches.Take(limits.MaxSearchResults))
                 {
                     result.AppendLine(match);
                 }
 
-                if (matches.Count > _options.MaxSearchResults)
+                if (matches.Count > limits.MaxSearchResults)
                 {
-                    result.AppendLine($"... (truncated at {_options.MaxSearchResults} files)");
+                    result.AppendLine($"... (truncated at {limits.MaxSearchResults} files)");
                 }
 
                 return result.ToString();
             });
         }
 
-        private string ResolveSearchDirectory(string directory)
+        internal readonly record struct Limits(int MaxFileBytes, int MaxReadLines, int MaxSearchResults, TimeSpan RegexTimeout)
         {
-            string fullPath = _sandbox.Resolve(directory);
+            public static Limits From(PlannerOptions options) => new(options.MaxFileBytes, options.MaxReadLines, options.MaxSearchResults, options.RegexTimeout);
+        }
+
+        private static string ResolveSearchDirectory(RepositorySandbox sandbox, string directory)
+        {
+            string fullPath = sandbox.Resolve(directory);
             return Directory.Exists(fullPath) ? fullPath : throw new ArgumentException($"'{directory}' is not a directory.");
         }
 

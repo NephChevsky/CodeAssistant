@@ -231,6 +231,93 @@ namespace CodeAssistant.WebApp.Tests
             _ => 0,
         };
 
+        [Fact]
+        public async Task GenerateReport_EmitsOrderedEvents_AndBlocksReviewUntilDone()
+        {
+            RecordingHub hub = new();
+            await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxEventTextChars = 5 });
+            TaskCompletionSource<RunReport> generated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<PlanReview> review = run.ReviewRunAsync(ReportReview(_ => generated.Task), CancellationToken.None);
+
+            run.GenerateReport();
+            Assert.True(run.Snapshot().ReportGenerating);
+            Assert.Equal("A report is being generated.", Assert.Throws<HubException>(() => run.Review(true, null)).Message);
+            Assert.Equal("A report is being generated.", Assert.Throws<HubException>(() => run.Review(false, "change")).Message);
+            Assert.Equal("A report is already being generated.", Assert.Throws<HubException>(run.GenerateReport).Message);
+
+            generated.SetResult(new RunReport("acceptable", "abcdefghij", "reports/run.report.md"));
+            JsonElement report = JsonSerializer.SerializeToElement((await hub.Client.ReadThroughAsync("report")).Data);
+            Assert.Equal("acceptable", report.GetProperty("verdict").GetString());
+            Assert.Equal("abcde\u2026 (truncated 5 characters)", report.GetProperty("markdown").GetString());
+            Assert.Equal("reports/run.report.md", report.GetProperty("filePath").GetString());
+            await WaitForReportDone(run);
+
+            run.Review(true, null);
+            Assert.Equal(new PlanReview(true, null), await review.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(new[] { "finalReview", "reportStarted", "report", "reviewed" }, run.Snapshot().Events.Select(e => e.Type));
+        }
+
+        [Fact]
+        public async Task GenerateReport_FailureEmitsReportFailed_AndUnblocksReview()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
+            TaskCompletionSource<RunReport> generated = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<PlanReview> review = run.ReviewRunAsync(ReportReview(_ => generated.Task), CancellationToken.None);
+            run.GenerateReport();
+            generated.SetException(new InvalidOperationException("reporter crashed"));
+            await WaitForReportDone(run);
+
+            RunEvent failed = run.Snapshot().Events[^1];
+            Assert.Equal("reportFailed", failed.Type);
+            Assert.Equal("reporter crashed", JsonSerializer.SerializeToElement(failed.Data).GetProperty("message").GetString());
+            run.Review(false, "Please revise");
+            Assert.Equal(new PlanReview(false, "Please revise"), await review.WaitAsync(TimeSpan.FromSeconds(5)));
+        }
+
+        [Fact]
+        public async Task GenerateReport_RequiresAPendingReviewWithAGenerator()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
+            Assert.Equal("No run is awaiting final review.", Assert.Throws<HubException>(run.GenerateReport).Message);
+            using CancellationTokenSource cancellation = new();
+            Task<PlanReview> review = run.ReviewRunAsync(new RunReview("ready", "stat", new FeaturePlan(), "branch", "path"), cancellation.Token);
+            Assert.Equal("Reports are not available.", Assert.Throws<HubException>(run.GenerateReport).Message);
+            Assert.False(run.Snapshot().ReportGenerating);
+            Assert.Equal(new[] { "finalReview" }, run.Snapshot().Events.Select(e => e.Type));
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+        }
+
+        [Fact]
+        public async Task Dispose_CancelsTheReportWithoutAppendingEvents()
+        {
+            ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
+            TaskCompletionSource<CancellationToken> started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            Task<PlanReview> review = run.ReviewRunAsync(ReportReview(async token =>
+            {
+                started.SetResult(token);
+                await Task.Delay(Timeout.Infinite, token);
+                return new RunReport("acceptable", "unreachable", "path");
+            }), CancellationToken.None);
+            run.GenerateReport();
+            CancellationToken reportToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+            await run.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(reportToken.IsCancellationRequested);
+            Assert.False(run.Snapshot().ReportGenerating);
+            Assert.Equal(new[] { "finalReview", "reportStarted" }, run.Snapshot().Events.Select(e => e.Type));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+        }
+
+        private static RunReview ReportReview(Func<CancellationToken, Task<RunReport>> generator) =>
+            new("ready", "stat", new FeaturePlan(), "branch", "path", generator);
+
+        private static async Task WaitForReportDone(ImplementationRun run)
+        {
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
+            while (run.Snapshot().ReportGenerating) await Task.Delay(10, timeout.Token);
+        }
+
         private static async Task WaitForFinished(ImplementationRun run)
         {
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));

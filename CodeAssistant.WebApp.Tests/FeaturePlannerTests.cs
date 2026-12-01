@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
 using CodeAssistant.Lib.Prompts;
@@ -161,12 +162,32 @@ public sealed class FeaturePlannerTests
         Assert.Empty(cost.SharedWith);
         Assert.Equal(Model, cost.Model);
         Assert.Equal(Effort, cost.ReasoningEffort);
+        Assert.Equal("planner-session", cost.SessionId);
 
         string markdown = File.ReadAllText(file.MarkdownPath);
         Assert.DoesNotContain("cost", markdown, StringComparison.OrdinalIgnoreCase);
         FeaturePlan saved = FeaturePlanJson.Deserialize(File.ReadAllText(file.JsonPath));
         saved.Costs = null;
         Assert.Equal(FeaturePlanMarkdownRenderer.Render(saved), markdown);
+    }
+
+    [Fact]
+    public void Deserialize_PlanWithoutSessionIds_LeavesSessionIdsNull()
+    {
+        FeaturePlan plan = CreatePlan("repo");
+        plan.Costs = new PlanCostReport
+        {
+            Planning = new PlanningCost { Total = 1m },
+            Implementation = [new ImplementationRunCost { Sessions = [new AgentSessionCost { AgentId = "orchestrator" }] }],
+        };
+        JsonNode node = JsonNode.Parse(FeaturePlanJson.Serialize(plan))!;
+        node["costs"]!["planning"]!.AsObject().Remove("sessionId");
+        node["costs"]!["implementation"]![0]!["sessions"]![0]!.AsObject().Remove("sessionId");
+
+        FeaturePlan loaded = FeaturePlanJson.Deserialize(node.ToJsonString());
+
+        Assert.Null(loaded.Costs!.Planning!.SessionId);
+        Assert.Null(Assert.Single(Assert.Single(loaded.Costs.Implementation).Sessions).SessionId);
     }
 
     private static PlanningCost ReadPlanningCost(PlanFile file, string repositoryRoot)

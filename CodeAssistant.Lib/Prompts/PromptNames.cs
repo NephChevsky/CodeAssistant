@@ -21,6 +21,9 @@ namespace CodeAssistant.Lib.Prompts
         public const string ImplementationReviewerSystem = "Implementation.Reviewer.System.md";
         public const string ImplementationReviewerTask = "Implementation.Reviewer.Task.md";
         public const string ImplementationReviewerReminder = "Implementation.Reviewer.Reminder.md";
+        public const string ImplementationReporterSystem = "Implementation.Reporter.System.md";
+        public const string ImplementationReporterTask = "Implementation.Reporter.Task.md";
+        public const string ImplementationReporterReminder = "Implementation.Reporter.Reminder.md";
         public const string ChatProduction = "Chat.Production.md";
         public const string ChatFileAccess = "Chat.FileAccess.md";
     }

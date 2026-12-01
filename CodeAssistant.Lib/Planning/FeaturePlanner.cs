@@ -104,7 +104,7 @@ namespace CodeAssistant.Lib.Planning
             foreach (FeaturePlan plan in plans)
             {
                 List<string> others = [.. plans.Where(p => !ReferenceEquals(p, plan)).Select(p => p.RepositoryRoot)];
-                plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, others) };
+                plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, others, session.SessionId) };
                 (string markdownPath, string jsonPath) = GetPlanPaths(_options.GetPlansOutputDirectory(plan.RepositoryRoot), plan.Title, DateTime.Now);
                 Directory.CreateDirectory(Path.GetDirectoryName(markdownPath)!);
                 await File.WriteAllTextAsync(markdownPath, FeaturePlanMarkdownRenderer.Render(plan), cancellationToken);

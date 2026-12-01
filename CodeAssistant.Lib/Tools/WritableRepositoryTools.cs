@@ -62,6 +62,18 @@ namespace CodeAssistant.Lib.Tools
                 AIFunctionFactory.Create(tools.GitDiffAsync, GitDiffName, "Show changes in the worktree, optionally limited to paths."),
             ];
         }
+
+        /// <summary>Read-only reporter tools: run_command in the worktree and git_diff over the full branch (<paramref name="branchDiff"/>).</summary>
+        public static IReadOnlyList<AIFunction> CreateReporterTools(RepositorySandbox sandbox, ImplementationOptions options, GitClient git, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>> branchDiff, Action<string, string>? onInvoked = null)
+        {
+            WritableRepositoryTools tools = new(sandbox, options, string.Empty, new FileClaims(), [], git, onInvoked, branchDiff);
+            return
+            [
+                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree. Use it for inspection only; never modify files."),
+                AIFunctionFactory.Create(tools.GitDiffAsync, GitDiffName, "Show the full branch diff (BaseCommit..HEAD), optionally limited to paths."),
+            ];
+        }
+
         public string WriteFile([Description("File path relative to the worktree root.")] string path, [Description("The complete file content.")] string content)
         {
             _onInvoked?.Invoke(WriteFileName, path);

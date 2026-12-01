@@ -17,6 +17,7 @@ public sealed class ImplementationRunnerTests
 {
     private const string Finding = "Add the missing coverage";
     private const string Content = "implemented and reviewed\n";
+    private const string ReportBody = "## Verdict and summary\nacceptable: the plan is implemented.";
 
     [Fact]
     public Task Run_RejectsThenApprovesAndMergesOnlyReviewedTask() => RunReviewedTask(assertExactEvents: false);
@@ -72,6 +73,7 @@ public sealed class ImplementationRunnerTests
             s => AssertSessionCost(s, "review-2", AgentRole.Reviewer, ["T1.1"], "medium", 0.01m),
             s => AssertSessionCost(s, "impl-3", AgentRole.Implementer, ["T1.1"], "medium", 0.03m),
             s => AssertSessionCost(s, "review-4", AgentRole.Reviewer, ["T1.1"], "medium", 0.015m));
+        Assert.Equal(new[] { "orchestrator-1", "implementer-1", "reviewer-1", "implementer-2", "reviewer-2" }, run.Sessions.Select(s => s.SessionId));
         Assert.False(Directory.Exists(result.WorktreePath));
         Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain").Trim());
     }
@@ -152,6 +154,97 @@ public sealed class ImplementationRunnerTests
         Assert.Contains("reasoning:review-2", events);
     }
 
+    [Fact]
+    public async Task Run_GeneratesReportWithSessionRootsBeforeApproval()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        string parent = Path.GetDirectoryName(repo.Root)!;
+        string logs = Path.Combine(parent, "logs");
+        string planPath = Path.Combine(repo.Root, "Plans", "feature.plan.json");
+        FeaturePlan source = FeaturePlanJson.Deserialize(File.ReadAllText(planPath));
+        source.Costs = new PlanCostReport { Planning = new PlanningCost { SessionId = "planning-session" } };
+        File.WriteAllText(planPath, FeaturePlanJson.Serialize(source));
+        repo.Git(repo.Root, "commit", "-am", "planning costs");
+        Directory.CreateDirectory(Path.Combine(parent, "CodeAssistant"));
+        repo.Options.CodeAssistantRepositoryPath = Path.Combine(parent, "CodeAssistant");
+        repo.Options.ReportsDirectory = Path.Combine(parent, "Reports");
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events, generateReport: true);
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false, sessionId =>
+        {
+            string directory = Path.Combine(logs, sessionId);
+            Directory.CreateDirectory(directory);
+            File.WriteAllText(Path.Combine(directory, "events.jsonl"), $"{{\"type\":\"session.start\",\"id\":\"{sessionId}\"}}\n");
+            return directory;
+        });
+
+        ImplementationResult result = await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+
+        Assert.Equal(RunState.Completed, result.Outcome);
+        RunReport report = Assert.IsType<RunReport>(interaction.LastReport);
+        Assert.Equal("acceptable", report.Verdict);
+        Assert.Equal(ReportBody, report.Markdown);
+        Assert.Equal(Path.GetFullPath(repo.Options.ReportsDirectory), Path.GetDirectoryName(report.FilePath));
+        Assert.Matches(@"^\d{8}-\d{6}-feature-Repo\.report\.md$", Path.GetFileName(report.FilePath));
+        string content = File.ReadAllText(report.FilePath);
+        Assert.Contains("- Plan: Test plan (feature)", content);
+        Assert.Contains("- Repository: Repo", content);
+        Assert.Contains("- Branch: " + result.Branch, content);
+        Assert.Matches(@"- Commits: [0-9a-f]{40}\.\.[0-9a-f]{40}", content);
+        Assert.Contains("- Verdict: acceptable", content);
+        Assert.Contains("- Model: claude-opus-5.5 (reasoning effort high)", content);
+        Assert.Matches(@"- Generated: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} UTC", content);
+        Assert.EndsWith(ReportBody + Environment.NewLine, content);
+
+        var reporter = Assert.Single(llm.Sessions, s => s.Role == "reporter");
+        AssertModel(reporter, "reporter", "claude-opus-5.5", "high");
+        AIFunction[] tools = reporter.Options.Tools!.OfType<AIFunction>().ToArray();
+        string[] names = tools.Select(t => t.Name).ToArray();
+        string[] readTools = [ReadOnlyRepositoryTools.ListDirName, ReadOnlyRepositoryTools.ReadFileName, ReadOnlyRepositoryTools.GrepSearchName, ReadOnlyRepositoryTools.FileSearchName];
+        Assert.Equal([.. readTools, WritableRepositoryTools.RunCommandName, WritableRepositoryTools.GitDiffName, ReporterTools.SubmitReportName], names);
+        Assert.All(tools.Where(t => readTools.Contains(t.Name)), t => Assert.True(t.JsonSchema.GetProperty("properties").TryGetProperty("root", out _)));
+        Assert.DoesNotContain(WritableRepositoryTools.WriteFileName, names);
+        Assert.DoesNotContain(WritableRepositoryTools.EditFileName, names);
+        Assert.DoesNotContain(WritableRepositoryTools.DeleteFileName, names);
+
+        Assert.Equal(new[] { "orchestrator-1", "implementer-1", "reviewer-1", "implementer-2", "reviewer-2", "planning-session" }, llm.SessionLogRequests);
+        string prompt = Assert.Single(llm.ReporterPrompts);
+        foreach (string root in new[] { "session:orchestrator", "session:impl-1", "session:review-2", "session:impl-3", "session:review-4", "session:planning", "`codeassistant`: the CodeAssistant repository" })
+            Assert.Contains(root, prompt);
+        Assert.DoesNotContain(": logs unavailable", prompt);
+        Assert.Contains("\"id\":\"planning-session\"", Assert.Single(llm.ReporterReads));
+
+        FeaturePlan plan = FeaturePlanJson.Deserialize(repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
+        AgentSessionCost reporterCost = Assert.Single(Assert.Single(plan.Costs!.Implementation).Sessions, s => s.Role == AgentRole.Reporter);
+        Assert.Equal("report-5", reporterCost.AgentId);
+        Assert.Equal("reporter-1", reporterCost.SessionId);
+        Assert.Equal(0.05m, reporterCost.Cost);
+        Assert.Equal("high", reporterCost.ReasoningEffort);
+    }
+
+    [Fact]
+    public async Task Run_GeneratesReportWhenSessionLogsAreUnavailable()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        repo.Options.ReportsDirectory = Path.Combine(Path.GetDirectoryName(repo.Root)!, "Reports");
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events, generateReport: true);
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false, _ => null);
+
+        ImplementationResult result = await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+
+        Assert.Equal(RunState.Completed, result.Outcome);
+        RunReport report = Assert.IsType<RunReport>(interaction.LastReport);
+        Assert.True(File.Exists(report.FilePath));
+        string prompt = Assert.Single(llm.ReporterPrompts);
+        Assert.Contains("orchestrator (Orchestrator, claude-opus-5.5/high): logs unavailable", prompt);
+        Assert.Contains("planning session: logs unavailable", prompt);
+        Assert.DoesNotContain("session:planning`", prompt);
+        Assert.Contains("unknown root 'session:planning'", Assert.Single(llm.ReporterReads));
+    }
+
     private static ImplementationGitFixture CreateRepo() => new(new PlanTask
     {
         Id = "T1.1", Title = "Create source", Description = "Write source", Complexity = TaskComplexity.Low, Files = ["src.txt"]
@@ -180,10 +273,11 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(cost, session.Cost);
     }
 
-    private sealed class RecordingInteraction(List<string> events, Action? beforeReview = null) : IImplementationInteraction
+    private sealed class RecordingInteraction(List<string> events, Action? beforeReview = null, bool generateReport = false) : IImplementationInteraction
     {
         public int FinalReviews { get; private set; }
         public RunReview? LastReview { get; private set; }
+        public RunReport? LastReport { get; private set; }
         public void OnStateChanged(RunState state) { if (state == RunState.AwaitingFinalReview) beforeReview?.Invoke(); }
         public void OnAgentStarted(AgentInfo agent) { }
         public void OnAgentFinished(string agentId, string summary) { }
@@ -198,15 +292,17 @@ public sealed class ImplementationRunnerTests
             events.Add($"status:{status}");
         }
         public Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken) => throw new InvalidOperationException("Unexpected user question.");
-        public Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken)
+        public async Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken)
         {
             FinalReviews++;
             LastReview = review;
-            return Task.FromResult(new PlanReview(true));
+            if (generateReport)
+                LastReport = await review.GenerateReportAsync!(cancellationToken);
+            return new PlanReview(true);
         }
     }
 
-    private sealed class ScriptedLLMService(List<string> events, bool nonCompleting) : ILLMService
+    private sealed class ScriptedLLMService(List<string> events, bool nonCompleting, Func<string, string?>? sessionLogDirectory = null) : ILLMService
     {
         private readonly List<string> _events = events;
         private readonly bool _nonCompleting = nonCompleting;
@@ -215,6 +311,9 @@ public sealed class ImplementationRunnerTests
         public List<(string Role, LLMSessionOptions Options)> Sessions { get; } = [];
         public List<string> ImplementerPrompts { get; } = [];
         public List<string> OrchestratorPrompts { get; } = [];
+        public List<string> ReporterPrompts { get; } = [];
+        public List<string> ReporterReads { get; } = [];
+        public List<string> SessionLogRequests { get; } = [];
         public List<string> SpawnReports { get; } = [];
         public string EarlyCompleteResult { get; private set; } = "";
 
@@ -225,10 +324,16 @@ public sealed class ImplementationRunnerTests
             string role = system.Contains("You orchestrate implementation") ? "orchestrator"
                 : system.Contains("You are an implementer") ? "implementer"
                 : system.Contains("Review correctness") ? "reviewer"
+                : system.Contains("You write the post-implementation report") ? "reporter"
                 : throw new InvalidOperationException("Unexpected system prompt: " + system);
             int number = role == "implementer" ? ++_implementers : role == "reviewer" ? ++_reviewers : 1;
             Sessions.Add((role, options));
             return Task.FromResult<ILLMSession>(new ScriptedSession(this, options, role, number));
+        }
+        public string? GetSessionLogDirectory(string sessionId)
+        {
+            SessionLogRequests.Add(sessionId);
+            return sessionLogDirectory?.Invoke(sessionId);
         }
         public Task<ILLMSession?> OpenSessionAsync(string sessionId, LLMSessionOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<IReadOnlyList<ChatSessionInfo>> GetSessionsAsync(CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -245,6 +350,7 @@ public sealed class ImplementationRunnerTests
                 ("implementer", 1) => 0.02m,
                 ("implementer", _) => 0.03m,
                 ("reviewer", 1) => 0.01m,
+                ("reporter", _) => 0.05m,
                 _ => 0.015m,
             };
 
@@ -288,6 +394,14 @@ public sealed class ImplementationRunnerTests
                         Assert.StartsWith("Recorded.", await Invoke(ImplementerTools.CompleteTaskName, cancellationToken,
                             ("summary", "Source implemented"), ("commands", new[] { new CommandReport("none", "No build needed for text fixture") }), ("openQuestions", Array.Empty<string>())));
                     }
+                }
+                else if (role == "reporter")
+                {
+                    Assert.Equal(1, _turn);
+                    owner.ReporterPrompts.Add(prompt);
+                    Assert.Contains("src.txt", await Invoke(WritableRepositoryTools.GitDiffName, cancellationToken));
+                    owner.ReporterReads.Add(await Invoke(ReadOnlyRepositoryTools.ReadFileName, cancellationToken, ("root", "session:planning"), ("path", "events.jsonl")));
+                    Assert.StartsWith("Recorded.", await Invoke(ReporterTools.SubmitReportName, cancellationToken, ("verdict", "acceptable"), ("report", ReportBody)));
                 }
                 else
                 {

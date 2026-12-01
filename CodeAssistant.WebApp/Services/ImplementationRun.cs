@@ -37,6 +37,9 @@ namespace CodeAssistant.WebApp.Services
         private readonly CancellationTokenSource _cancellation = new();
         private readonly Task _pump;
         private TaskCompletionSource<PlanReview>? _review;
+        private RunReview? _pendingReview;
+        private bool _reportGenerating;
+        private Task _report = Task.CompletedTask;
         private Task _run = Task.CompletedTask;
         private Task? _disposeTask;
         private bool _started;
@@ -100,7 +103,43 @@ namespace CodeAssistant.WebApp.Services
 
         public RunSnapshot Snapshot()
         {
-            lock (_gate) return new RunSnapshot(SummaryLocked(), _log.Select(entry => entry.Event).ToArray());
+            lock (_gate) return new RunSnapshot(SummaryLocked(), _log.Select(entry => entry.Event).ToArray(), _reportGenerating);
+        }
+
+        /// <summary>Starts the report generator of the pending final review in the background; report events follow <c>reportStarted</c>.</summary>
+        public void GenerateReport()
+        {
+            lock (_gate)
+            {
+                if (_disposed || _finished || _budgetStopped || _review is not { } pending || pending.Task.IsCompleted || _pendingReview is null)
+                    throw new HubException("No run is awaiting final review.");
+                if (_pendingReview.GenerateReportAsync is not { } generator) throw new HubException("Reports are not available.");
+                if (_reportGenerating) throw new HubException("A report is already being generated.");
+                if (!AppendLocked("reportStarted", new { })) return;
+                _reportGenerating = true;
+                CancellationToken cancellationToken = _cancellation.Token;
+                _report = Task.Run(() => GenerateReportAsync(generator, cancellationToken));
+            }
+        }
+
+        private async Task GenerateReportAsync(Func<CancellationToken, Task<RunReport>> generator, CancellationToken cancellationToken)
+        {
+            try
+            {
+                RunReport report = await generator(cancellationToken);
+                // The timeline gets a truncated copy; the full report is in the saved file.
+                Append("report", new { verdict = report.Verdict, markdown = Truncate(report.Markdown), filePath = report.FilePath });
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Run report generation failed.");
+                Append("reportFailed", new { message = Truncate(ex.Message) });
+            }
+            finally
+            {
+                lock (_gate) _reportGenerating = false;
+            }
         }
 
         public void OnStateChanged(RunState state)
@@ -171,6 +210,7 @@ namespace CodeAssistant.WebApp.Services
                 ThrowIfUnavailable();
                 if (_review is not null) throw new InvalidOperationException("A review is already pending.");
                 _review = pending;
+                _pendingReview = review;
                 string markdown = $"{review.Summary}\n\nBranch: `{review.Branch}`\n\nWorktree: `{review.WorktreePath}`";
                 JsonSerializerOptions jsonOptions = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
                 jsonOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
@@ -186,7 +226,11 @@ namespace CodeAssistant.WebApp.Services
             {
                 lock (_gate)
                 {
-                    if (ReferenceEquals(_review, pending)) _review = null;
+                    if (ReferenceEquals(_review, pending))
+                    {
+                        _review = null;
+                        _pendingReview = null;
+                    }
                 }
             }
         }
@@ -208,7 +252,9 @@ namespace CodeAssistant.WebApp.Services
             lock (_gate)
             {
                 if (_review is not { } pending || pending.Task.IsCompleted) throw new HubException("Nothing is waiting for review.");
+                if (_reportGenerating) throw new HubException("A report is being generated.");
                 _review = null;
+                _pendingReview = null;
                 if (AppendLocked("reviewed", new { approved, feedback = feedback is null ? null : Truncate(feedback) })) pending.TrySetResult(new PlanReview(approved, feedback));
                 else pending.TrySetCanceled();
             }
@@ -236,6 +282,7 @@ namespace CodeAssistant.WebApp.Services
             await _cancellation.CancelAsync();
             await _sendCancellation.CancelAsync();
             await _run;
+            await _report;
             await _pump;
             _cancellation.Dispose();
             _sendCancellation.Dispose();
@@ -282,6 +329,7 @@ namespace CodeAssistant.WebApp.Services
             foreach (TaskCompletionSource<string> pending in _questions.Values) pending.TrySetCanceled();
             _questions.Clear();
             _review?.TrySetCanceled();
+            _pendingReview = null;
             _review = null;
         }
 

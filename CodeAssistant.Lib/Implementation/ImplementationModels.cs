@@ -35,6 +35,7 @@ namespace CodeAssistant.Lib.Implementation
         Orchestrator,
         Implementer,
         Reviewer,
+        Reporter,
     }
 
     public sealed record AgentInfo(string Id, AgentRole Role, IReadOnlyList<string> TaskIds, string Model, string ReasoningEffort);
@@ -69,7 +70,16 @@ namespace CodeAssistant.Lib.Implementation
         MergeFailed,
     }
 
-    public sealed record RunReview(string Summary, string DiffStat, FeaturePlan Plan, string Branch, string WorktreePath);
+    /// <summary>A reporter's code review. <paramref name="Verdict"/> is <c>acceptable</c> or <c>needs_changes</c>.</summary>
+    public sealed record RunReport(string Verdict, string Markdown, string FilePath);
+
+    public sealed record RunReview(
+        string Summary,
+        string DiffStat,
+        FeaturePlan Plan,
+        string Branch,
+        string WorktreePath,
+        Func<CancellationToken, Task<RunReport>>? GenerateReportAsync = null);
 
     public sealed record ImplementationResult(RunState Outcome, string Message, string Branch, string WorktreePath);
 }

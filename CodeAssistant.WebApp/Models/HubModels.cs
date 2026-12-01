@@ -33,7 +33,8 @@ namespace CodeAssistant.WebApp.Models
 
     public sealed record RunEvent(long Seq, string Type, object? Data);
 
-    public sealed record RunSnapshot(RunSummary Summary, IReadOnlyList<RunEvent> Events);
+    /// <summary><see cref="ReportGenerating"/> is true while a run report is being generated (final review actions are blocked).</summary>
+    public sealed record RunSnapshot(RunSummary Summary, IReadOnlyList<RunEvent> Events, bool ReportGenerating = false);
 
     public sealed record RepositoryPlans(string Name, string Path, IReadOnlyList<PlanSummary> Plans);
 

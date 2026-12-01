@@ -210,6 +210,8 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   };
   const shownTasks = livePlan?.phases.flatMap((phase) => phase.tasks);
   const runActive = !!shown && !finished;
+  const lastReportEvent = events.findLast((event) => event.type === 'reportStarted' || event.type === 'report' || event.type === 'reportFailed');
+  const generating = lastReportEvent ? lastReportEvent.type === 'reportStarted' : !!shown?.summary.reportGenerating;
   const timeline = useMemo(() => buildTimeline(events, finished), [events, finished]);
 
   function agentLabel(id: string) {
@@ -277,8 +279,30 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                   case 'finalReview': {
                     const verdictEvent = events.slice(index + 1).find((next) => next.type === 'reviewed' || next.type === 'finalReview');
                     const verdict = verdictEvent?.type === 'reviewed' ? `${verdictEvent.data.approved ? 'Approved' : 'Changes requested'}${verdictEvent.data.feedback ? `: ${verdictEvent.data.feedback}` : ''}` : undefined;
-                    return <ReviewCard key={event.seq} title="Final review" markdown={event.data.markdown} extra={<pre className="run-diff"><code>{event.data.diffStat}</code></pre>} active={connected && runActive && !verdictEvent} verdict={verdict} approveLabel="Approve and merge" onReview={async (approved, feedback) => { await connection.invoke('ReviewRun', shown.runId, approved, feedback); }} />;
+                    const hasReport = events.slice(index + 1).some((next) => next.type === 'report');
+                    const canGenerate = connected && runActive && !verdictEvent;
+                    const generateButton = (
+                      <button disabled={!canGenerate || generating} onClick={async () => {
+                        setError(null);
+                        try { await connection.invoke('GenerateRunReport', shown.runId); } catch (err) { setError(errorMessage(err)); }
+                      }}>
+                        {generating ? 'Generating report…' : hasReport ? 'Regenerate report' : 'Generate report'}
+                      </button>
+                    );
+                    return <ReviewCard key={event.seq} title="Final review" markdown={event.data.markdown} extra={<pre className="run-diff"><code>{event.data.diffStat}</code></pre>} active={canGenerate} verdict={verdict} disabled={generating} extraActions={generateButton} approveLabel="Approve and merge" onReview={async (approved, feedback) => { await connection.invoke('ReviewRun', shown.runId, approved, feedback); }} />;
                   }
+                  case 'report':
+                    return (
+                      <div key={event.seq} className="card report-card">
+                        <p className="card-title">Run report<span className={`verdict-badge verdict-${event.data.verdict}`}>{event.data.verdict === 'acceptable' ? 'Acceptable' : 'Needs changes'}</span></p>
+                        <div className="plan-document"><Markdown text={event.data.markdown} /></div>
+                        <p className="report-path">Saved to {event.data.filePath}</p>
+                      </div>
+                    );
+                  case 'reportStarted':
+                    return <div key={event.seq} className="message message-status-info">Generating report…</div>;
+                  case 'reportFailed':
+                    return <div key={event.seq} className="message message-status-error">Report failed: {event.data.message}</div>;
                   case 'finished':
                     return <div key={event.seq} className={`message message-status-${event.data.outcome === 'completed' ? 'success' : event.data.outcome === 'failed' || event.data.outcome === 'mergeFailed' ? 'error' : 'info'}`}>{label(event.data.outcome)}: {event.data.message}</div>;
                   case 'state':
