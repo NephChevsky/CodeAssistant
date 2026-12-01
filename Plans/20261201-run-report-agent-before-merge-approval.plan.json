@@ -214,7 +214,7 @@
           "title": "ImplementationRun report state and hub method",
           "description": "ImplementationRun:\n- Add \u0060GenerateReport()\u0060. Under the lock:\n  - require a pending \u0060_review\u0060 whose RunReview.GenerateReportAsync is non-null; otherwise throw HubException(\u0027No run is awaiting final review.\u0027 or \u0027Reports are not available.\u0027);\n  - reject if a report is already generating;\n  - set \u0060_reportGenerating\u0060;\n  - append a \u0060reportStarted\u0060 event.\n- Then start a background task: \u0060await generator(_cancellation.Token)\u0060. On success append \u0060report\u0060 {verdict, markdown, filePath} (markdown truncated to MaxEventTextChars, the full text is in the file). On failure append \u0060reportFailed\u0060 {message}. On cancellation append nothing. Always clear \u0060_reportGenerating\u0060 in finally.\n- \u0060Review()\u0060 throws a HubException(\u0027A report is being generated.\u0027) while \u0060_reportGenerating\u0060 is set.\n- Expose \u0060ReportGenerating\u0060 in the run snapshot or state so a reconnecting client disables the buttons.\n- Make sure that Cancel and Dispose cancel the report through the run token.\n- Do not add \u0060report*\u0060 events to the droppable types.\n\nAssistantHub: add \u0060GenerateRunReport(string runId)\u0060, which uses GetRun(runId) and calls run.GenerateReport().\n\nTests:\n- ImplementationRunTests, using a fake generator:\n  - the events are emitted in order;\n  - Review is rejected while generating and accepted afterwards;\n  - a failure produces reportFailed and unblocks Review;\n  - a second concurrent GenerateReport throws;\n  - GenerateReport without a pending review throws.\n- AssistantHubRunTests: GenerateRunReport routes to the run, and an unknown run id throws.",
           "complexity": "high",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Services/ImplementationRun.cs",
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.0996383,
+        "total": 5.1422895,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -946,7 +946,7 @@
             ],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2389730
+            "cost": 0.2816242
           }
         ]
       }
