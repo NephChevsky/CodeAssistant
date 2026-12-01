@@ -280,7 +280,7 @@
           "title": "Document the run report",
           "description": "In README.md:\n- Add a \u0027Run report\u0027 section: the button location and its blocking behavior, the model and effort and their options (ReportModel, ReportReasoningEffort, ReportsDirectory, MaxSessionLogFileBytes), the roots available to the reporter, the CodeAssistant path rule (\u003CDevFolder\u003E/CodeAssistant), the session id persistence in plan costs, the Reports folder and file naming, and the timeline truncation note.\n- Document the three new prompts and their placeholders in the prompts table, and the \u0060{{submit_report}}\u0060 tool placeholder.\n- Mention the LLMLib 0.4.1 / CopilotLib 0.7.1 requirement.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.5370249,
+        "total": 5.5684009,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -986,7 +986,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0389394
+            "cost": 0.0703154
           }
         ]
       }
