@@ -203,6 +203,13 @@ namespace CodeAssistant.Lib.Implementation
             finally { _gate.Release(); }
         }
 
+        public async Task<string> BranchDiffAsync(IReadOnlyCollection<string>? paths, CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try { return await _git.BranchDiffAsync(WorktreePath, BaseCommit, "HEAD", paths); }
+            finally { _gate.Release(); }
+        }
+
         public async Task RestoreAsync(IReadOnlyCollection<string> paths, CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);

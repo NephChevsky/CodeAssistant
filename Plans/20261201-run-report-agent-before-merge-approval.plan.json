@@ -91,7 +91,7 @@
           "title": "Branch-wide diff",
           "description": "- GitClient: add \u0060BranchDiffAsync(string dir, string fromRef, string toRef, IReadOnlyCollection\u003Cstring\u003E? paths)\u0060. It runs \u0060git diff --end-of-options \u003Cfrom\u003E \u003Cto\u003E -- [paths]\u0060 and returns stdout; empty paths returns an empty string, like DiffAsync.\n- ImplementationWorkspace: add \u0060BranchDiffAsync(IReadOnlyCollection\u003Cstring\u003E? paths)\u0060, which uses BaseCommit..HEAD of the worktree.\n- Add a test in ImplementationWorkspaceTests (real git in a temp repo, like the existing tests): the diff includes changes from two commits on the branch, and a path filter limits the output.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs",
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.3805717,
+        "total": 1.3949905,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -856,7 +856,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0160833
+            "cost": 0.0305021
           },
           {
             "agentId": "review-14",

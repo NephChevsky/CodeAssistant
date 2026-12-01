@@ -295,6 +295,26 @@ public sealed class ImplementationWorkspaceTests
     }
 
     [Fact]
+    public async Task BranchDiff_IncludesAllBranchCommitsAndHonorsPathFilter()
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "task.txt"), "first change\n");
+        await workspace.CommitTaskAsync(workspace.Plan.Phases[0].Tasks[0], ["task.txt"]);
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "other.txt"), "second change\n");
+        await workspace.CommitTaskAsync(workspace.Plan.Phases[0].Tasks[1], ["other.txt"]);
+
+        string all = await workspace.BranchDiffAsync(null);
+        Assert.Contains("+first change", all);
+        Assert.Contains("+second change", all);
+
+        string filtered = await workspace.BranchDiffAsync(["other.txt"]);
+        Assert.Contains("+second change", filtered);
+        Assert.DoesNotContain("first change", filtered);
+        Assert.Equal("", await workspace.BranchDiffAsync([]));
+    }
+
+    [Fact]
     public async Task Merge_CreatesMergeCommitAndRemovesWorktreeAndBranch()
     {
         using var repo = new ImplementationGitFixture();

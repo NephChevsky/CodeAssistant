@@ -103,6 +103,13 @@ namespace CodeAssistant.Lib.Implementation
             return (await RunAsync(dir, new[] { "diff", "HEAD", "--" }.Concat(selection))).StandardOutput;
         }
 
+        public async Task<string> BranchDiffAsync(string dir, string fromRef, string toRef, IReadOnlyCollection<string>? paths)
+        {
+            if (paths is { Count: 0 }) return string.Empty;
+            var selection = paths ?? Array.Empty<string>();
+            return (await RunAsync(dir, new[] { "diff", "--end-of-options", fromRef, toRef, "--" }.Concat(selection))).StandardOutput;
+        }
+
         public async Task RestoreAsync(string dir, IReadOnlyCollection<string> paths)
         {
             if (paths.Count == 0) return;
