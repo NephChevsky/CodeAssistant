@@ -36,7 +36,7 @@ namespace CodeAssistant.Lib.Planning
             }
         }
 
-        public PlanningCost Build(string? model, string? effort, IReadOnlyList<string> sharedWith)
+        public PlanningCost Build(string? model, string? effort, IReadOnlyList<string> sharedWith, string? sessionId)
         {
             lock (_lock)
             {
@@ -50,6 +50,7 @@ namespace CodeAssistant.Lib.Planning
                     Shared = sharedWith.Count > 0,
                     SharedWith = [.. sharedWith],
                     CompletedAt = DateTimeOffset.Now,
+                    SessionId = sessionId,
                 };
             }
         }

@@ -72,6 +72,7 @@ public sealed class ImplementationRunnerTests
             s => AssertSessionCost(s, "review-2", AgentRole.Reviewer, ["T1.1"], "medium", 0.01m),
             s => AssertSessionCost(s, "impl-3", AgentRole.Implementer, ["T1.1"], "medium", 0.03m),
             s => AssertSessionCost(s, "review-4", AgentRole.Reviewer, ["T1.1"], "medium", 0.015m));
+        Assert.Equal(new[] { "orchestrator-1", "implementer-1", "reviewer-1", "implementer-2", "reviewer-2" }, run.Sessions.Select(s => s.SessionId));
         Assert.False(Directory.Exists(result.WorktreePath));
         Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain").Trim());
     }

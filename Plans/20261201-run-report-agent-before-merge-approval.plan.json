@@ -41,7 +41,7 @@
           "title": "Persist agent and planning session ids in costs",
           "description": "1. Add an optional \u0060string? SessionId\u0060 to \u0060AgentSessionCost\u0060 and \u0060PlanningCost\u0060 in Models/PlanCosts.cs. Use an optional trailing property or init property so existing JSON stays readable; follow how the other fields are serialized.\n2. RunCostTracker: add \u0060AttachSession(string agentId, string sessionId)\u0060, which stores the id under the lock and includes it in \u0060Snapshot()\u0060.\n3. ImplementationRunner (orchestrator session) and SubAgentRunner (implementer and reviewer sessions): call \u0060_costs.AttachSession(id, session.SessionId)\u0060 right after each \u0060CreateSessionAsync\u0060/\u0060OpenSessionAsync\u0060.\n4. PlanningCostTracker.Build: add a \u0060sessionId\u0060 parameter. FeaturePlanner passes \u0060session.SessionId\u0060.\n5. types.ts: add \u0060sessionId?: string\u0060 to the AgentSessionCost and PlanningCost types.\n\nTests:\n- ImplementationRunnerTests: after a scripted run, every AgentSessionCost in the saved plan has the SessionId of its scripted session.\n- FeaturePlannerTests: the saved plan\u0027s Costs.Planning.SessionId equals the planner session id.\n- A JSON round-trip of an older plan without sessionId still deserializes.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Models/PlanCosts.cs",
             "CodeAssistant.Lib/Implementation/RunCostTracker.cs",
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5059650,
+        "total": 0.7744427,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2472616
+            "cost": 0.2657790
           },
           {
             "agentId": "impl-1",
@@ -787,6 +787,26 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0366512
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2088118
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0411485
           }
         ]
       }

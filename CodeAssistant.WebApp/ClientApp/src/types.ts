@@ -81,6 +81,7 @@ export type PlanningCost = {
   shared: boolean;
   sharedWith: string[];
   completedAt: string;
+  sessionId?: string | null;
 };
 
 export type AgentSessionCost = {
@@ -90,6 +91,7 @@ export type AgentSessionCost = {
   model: string;
   reasoningEffort: string;
   cost: number;
+  sessionId?: string | null;
 };
 
 export type ImplementationRunOutcome = 'inProgress' | 'completed' | 'stopped' | 'mergeFailed' | 'failed' | 'cancelled';

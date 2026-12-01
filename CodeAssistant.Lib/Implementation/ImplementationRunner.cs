@@ -80,6 +80,7 @@ namespace CodeAssistant.Lib.Implementation
             string summary = "Orchestrator did not complete.";
             AgentInfo orchestratorInfo = new("orchestrator", AgentRole.Orchestrator, [], options.OrchestratorModel, options.OrchestratorReasoningEffort);
             costs.Register(orchestratorInfo);
+            costs.AttachSession("orchestrator", session.SessionId);
             interaction.OnAgentStarted(orchestratorInfo);
             try
             {
