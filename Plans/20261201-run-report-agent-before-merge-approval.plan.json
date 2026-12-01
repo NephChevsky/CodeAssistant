@@ -24,7 +24,7 @@
           "title": "Bump GenericLibs package versions",
           "description": "Requires the GenericLibs.Net plan, task T3.1 (packages in local-nuget-feed).\n- CodeAssistant.Lib.csproj: Neph.GenericLibs.Net.LLMLib 0.4.0 \u2192 0.4.1.\n- CodeAssistant.WebApp.csproj and CodeAssistant.TUI/CodeAssistant.TUI.csproj: Neph.GenericLibs.Net.CopilotLib 0.7.0 \u2192 0.7.1.\n- Run \u0060dotnet restore\u0060 and \u0060dotnet build\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/CodeAssistant.Lib.csproj",
             "CodeAssistant.WebApp/CodeAssistant.WebApp.csproj",
@@ -713,6 +713,83 @@
       ],
       "completedAt": "2026-12-01T10:02:20.4573184+01:00"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-01T09:48:07.1068439+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.5059650,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2472616
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0551598
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0353854
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0391891
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0317875
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0605304
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0366512
+          }
+        ]
+      }
+    ]
   }
 }
