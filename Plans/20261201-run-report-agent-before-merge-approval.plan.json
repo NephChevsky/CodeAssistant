@@ -72,7 +72,7 @@
           "title": "Models and options for the reporter",
           "description": "- ImplementationModels.cs:\n  - Add \u0060AgentRole.Reporter\u0060.\n  - Add \u0060public sealed record RunReport(string Verdict, string Markdown, string FilePath);\u0060 where Verdict is \u0060acceptable\u0060 or \u0060needs_changes\u0060.\n  - Extend \u0060RunReview\u0060 with an optional last parameter \u0060Func\u003CCancellationToken, Task\u003CRunReport\u003E\u003E? GenerateReportAsync = null\u0060.\n- ImplementationOptions.cs: add \u0060ReportModel\u0060 (default \u0060claude-opus-5.5\u0060), \u0060ReportReasoningEffort\u0060 (default \u0060high\u0060), \u0060ReportsDirectory\u0060 (default \u0060Path.Combine(AppContext.BaseDirectory, \u0022Reports\u0022)\u0060), \u0060CodeAssistantRepositoryPath\u0060 (string?, default null) and \u0060MaxSessionLogFileBytes\u0060 (default 64 MB).\n- Check that AgentRole is serialized camelCase as \u0060reporter\u0060 wherever roles are serialized, the same way as the existing roles.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationModels.cs",
             "CodeAssistant.Lib/Implementation/ImplementationOptions.cs"
@@ -91,7 +91,7 @@
           "title": "Branch-wide diff",
           "description": "- GitClient: add \u0060BranchDiffAsync(string dir, string fromRef, string toRef, IReadOnlyCollection\u003Cstring\u003E? paths)\u0060. It runs \u0060git diff --end-of-options \u003Cfrom\u003E \u003Cto\u003E -- [paths]\u0060 and returns stdout; empty paths returns an empty string, like DiffAsync.\n- ImplementationWorkspace: add \u0060BranchDiffAsync(IReadOnlyCollection\u003Cstring\u003E? paths)\u0060, which uses BaseCommit..HEAD of the worktree.\n- Add a test in ImplementationWorkspaceTests (real git in a temp repo, like the existing tests): the diff includes changes from two commits on the branch, and a path filter limits the output.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs",
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
@@ -112,7 +112,7 @@
           "title": "Multi-root read-only tools",
           "description": "Create \u0060Tools/MultiRootReadOnlyTools.cs\u0060. It provides list_dir, read_file, grep_search and file_search with the same parameters and output format as ReadOnlyRepositoryTools, plus a required \u0060root\u0060 string parameter.\n- Build it from a dictionary \u0060rootName -\u003E RepositorySandbox\u0060, reusing RepositorySandbox and the existing ReadOnlyRepositoryTools implementation helpers. Refactor them to internal static helpers taking a sandbox and limits if needed, without changing existing tool behavior.\n- Root kinds:\n  - \u0060worktree\u0060: run worktree, default exclusions.\n  - \u0060codeassistant\u0060: default exclusions; present only when the folder exists.\n  - \u0060session:\u003CagentId\u003E\u0060 and \u0060session:planning\u0060: no excluded directories, MaxFileBytes = MaxSessionLogFileBytes, read-only.\n- An unknown root returns an error that lists the valid roots. Path traversal outside a root is still rejected by RepositorySandbox.\n- Add \u0060MultiRootReadOnlyToolsTests.cs\u0060, using temp directories:\n  - reading in each root;\n  - an unknown root;\n  - a traversal attempt (\u0060..\u0060) rejected;\n  - files under a \u0060bin\u0060 folder in a session root are visible, while they stay hidden in the worktree root.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7744427,
+        "total": 1.3562204,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2657790
+            "cost": 0.2961456
           },
           {
             "agentId": "impl-1",
@@ -807,6 +807,66 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0411485
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0927921
+          },
+          {
+            "agentId": "impl-10",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1096418
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2595439
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0263782
+          },
+          {
+            "agentId": "review-13",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0160833
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0469718
           }
         ]
       }
