@@ -180,7 +180,7 @@
           "title": "RunReporterAsync and RunReview wiring",
           "description": "Implement \u0060RunReporterAsync(string summary, string diffStat, CancellationToken ct) -\u003E Task\u003CRunReport\u003E\u0060 on SubAgentRunner. Add it to the internal ISubAgentRunner interface, and add a stub throwing NotSupportedException to the FakeRunner in OrchestratorToolsTests.\n1. Build the roots:\n   - \u0060worktree\u0060 (WorktreePath);\n   - \u0060codeassistant\u0060 when \u0060_options.CodeAssistantRepositoryPath\u0060 exists;\n   - for each entry in \u0060_costs.Snapshot()\u0060 with a SessionId, \u0060_llm.GetSessionLogDirectory(sessionId)\u0060 \u2192 \u0060session:\u003CagentId\u003E\u0060 when non-null;\n   - \u0060session:planning\u0060 from \u0060_workspace.Plan.Costs?.Planning?.SessionId\u0060.\n   - Sessions whose logs are unavailable are still listed in {{sessions}} as \u0027logs unavailable\u0027.\n2. Register the agent \u0060report-{Interlocked.Increment(ref _nextAgentId)}\u0060 with Role Reporter, Model \u0060_options.ReportModel\u0060 and ReasoningEffort \u0060_options.ReportReasoningEffort\u0060. Call \u0060_costs.Register\u0060 and \u0060_interaction.OnAgentStarted\u0060.\n3. Tools:\n   - MultiRootReadOnlyTools;\n   - run_command from WritableRepositoryTools with the worktree sandbox and the same CommandPolicy as reviewers;\n   - a git_diff variant backed by \u0060_workspace.BranchDiffAsync\u0060 (full branch; optional paths);\n   - ReporterTools.\n   The reporter gets no write, claim or merge tools. Add a \u0060CreateReporterTools\u0060 factory in WritableRepositoryTools if that is the cleanest.\n4. Create the session, call \u0060AttachSession\u0060, and run AgentConversation with the same message, cost, reasoning and toolStarted callbacks as the reviewers. Call \u0060AwaitCompletionAsync(task prompt, reporterTools.TakeReport, reminder, _options.MaxCompletionReminders, ct)\u0060. Throw a clear InvalidOperationException on reminder exhaustion.\n5. Write \u0060Directory.CreateDirectory(ReportsDirectory)\u0060 then \u0060\u003CyyyyMMdd-HHmmss\u003E-\u003CplanId\u003E-\u003CrepositoryName\u003E.report.md\u0060, sanitizing file-name characters. Start it with a header (plan title, repository, branch, base..head commits, verdict, model and effort, UTC timestamp), followed by the Markdown. Return a RunReport with the full path.\n6. Dispose the session in finally, following the existing pattern.\n\nIn ImplementationRunner.OrchestrateAsync, pass \u0060GenerateReportAsync: ct =\u003E subAgents.RunReporterAsync(summary, diffStat, ct)\u0060 in the RunReview, using a token linked with the run cancellation. Reporter costs are included when SaveCostsAsync runs on approval.\n\nTests in ImplementationRunnerTests (extend the private ScriptedLLMService and fake interaction there):\n- the reporter (matched by \u0027You write the post-implementation report\u0027) calls submit_report;\n- the fake interaction\u0027s ReviewRunAsync calls review.GenerateReportAsync and then approves;\n- assert: the report file exists in a temp ReportsDirectory with the header and Markdown; the reporter session was created with claude-opus-5.5/high; the tool set contains \u0060root\u0060-aware read tools, run_command, git_diff and submit_report but no write tools; the saved costs contain a Reporter entry; the planning and agent session roots are passed when the fake GetSessionLogDirectory returns directories;\n- a second test: GetSessionLogDirectory returns null, and the report still completes with \u0027logs unavailable\u0027 in the task prompt.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
             "CodeAssistant.Lib/Implementation/ISubAgentRunner.cs",
@@ -214,7 +214,7 @@
           "title": "ImplementationRun report state and hub method",
           "description": "ImplementationRun:\n- Add \u0060GenerateReport()\u0060. Under the lock:\n  - require a pending \u0060_review\u0060 whose RunReview.GenerateReportAsync is non-null; otherwise throw HubException(\u0027No run is awaiting final review.\u0027 or \u0027Reports are not available.\u0027);\n  - reject if a report is already generating;\n  - set \u0060_reportGenerating\u0060;\n  - append a \u0060reportStarted\u0060 event.\n- Then start a background task: \u0060await generator(_cancellation.Token)\u0060. On success append \u0060report\u0060 {verdict, markdown, filePath} (markdown truncated to MaxEventTextChars, the full text is in the file). On failure append \u0060reportFailed\u0060 {message}. On cancellation append nothing. Always clear \u0060_reportGenerating\u0060 in finally.\n- \u0060Review()\u0060 throws a HubException(\u0027A report is being generated.\u0027) while \u0060_reportGenerating\u0060 is set.\n- Expose \u0060ReportGenerating\u0060 in the run snapshot or state so a reconnecting client disables the buttons.\n- Make sure that Cancel and Dispose cancel the report through the run token.\n- Do not add \u0060report*\u0060 events to the droppable types.\n\nAssistantHub: add \u0060GenerateRunReport(string runId)\u0060, which uses GetRun(runId) and calls run.GenerateReport().\n\nTests:\n- ImplementationRunTests, using a fake generator:\n  - the events are emitted in order;\n  - Review is rejected while generating and accepted afterwards;\n  - a failure produces reportFailed and unblocks Review;\n  - a second concurrent GenerateReport throws;\n  - GenerateReport without a pending review throws.\n- AssistantHubRunTests: GenerateRunReport routes to the run, and an unknown run id throws.",
           "complexity": "high",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/Services/ImplementationRun.cs",
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
@@ -718,7 +718,7 @@
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.7339825,
+        "total": 5.0996383,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.3397768
+            "cost": 0.5925332
           },
           {
             "agentId": "impl-1",
@@ -907,6 +907,46 @@
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
             "cost": 0.0481348
+          },
+          {
+            "agentId": "impl-19",
+            "role": "implementer",
+            "taskIds": [
+              "T2.6"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.4098926
+          },
+          {
+            "agentId": "impl-20",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.0587562
+          },
+          {
+            "agentId": "review-21",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.6"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.4052776
+          },
+          {
+            "agentId": "review-22",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2389730
           }
         ]
       }
