@@ -716,9 +716,9 @@
     "implementation": [
       {
         "startedAt": "2026-12-01T09:48:07.1068439+00:00",
-        "finishedAt": null,
-        "outcome": "inProgress",
-        "total": 5.7066727,
+        "finishedAt": "2026-12-01T11:50:15.0559802+01:00",
+        "outcome": "completed",
+        "total": 5.7410633,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -726,7 +726,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.6627794
+            "cost": 0.6971700
           },
           {
             "agentId": "impl-1",
