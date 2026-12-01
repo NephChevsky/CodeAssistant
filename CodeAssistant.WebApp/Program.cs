@@ -27,6 +27,9 @@ namespace CodeAssistant.WebApp
             {
                 string? worktreesRoot = builder.Configuration["Implementation:WorktreesRoot"];
                 if (!string.IsNullOrWhiteSpace(worktreesRoot)) options.WorktreesRoot = worktreesRoot;
+
+                string? devFolder = builder.Configuration["DevFolder"];
+                if (!string.IsNullOrWhiteSpace(devFolder)) options.CodeAssistantRepositoryPath = Path.Combine(devFolder.Trim(), "CodeAssistant");
             });
             builder.Services.AddSingleton<AssistantConnections>();
             builder.Services.AddSingleton<PlanLibrary>();
