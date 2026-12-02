@@ -29,7 +29,7 @@ namespace CodeAssistant.WebApp.Services
             _loggerFactory = loggerFactory;
         }
 
-        public ImplementationRun Start(RepositoryInfo repo, string planFileName)
+        public ImplementationRun Start(RepositoryInfo repo, string planFileName, string? sourceBranch = null)
         {
             if (string.IsNullOrWhiteSpace(planFileName) || planFileName.IndexOfAny(['/', '\\']) >= 0
                 || planFileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
@@ -57,7 +57,7 @@ namespace CodeAssistant.WebApp.Services
                 string originalJson = Path.Combine(repo.Path, "Plans", request.PlanId + ".plan.json");
                 FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(File.Exists(worktreeJson) ? worktreeJson : originalJson));
                 List<PlanTask> tasks = plan.Phases.SelectMany(phase => phase.Tasks).ToList();
-                ImplementationRun run = new(_hub, _loggerFactory.CreateLogger<ImplementationRun>(), request.PlanId, repo.Name, planFileName, plan.Title, tasks, _options, OnRunFinished);
+                ImplementationRun run = new(_hub, _loggerFactory.CreateLogger<ImplementationRun>(), request.PlanId, repo.Name, planFileName, plan.Title, tasks, _options, OnRunFinished, sourceBranch, _options.BranchPrefix + request.PlanId);
                 _runs.Add(run.RunId, (run, repositoryPath));
                 run.Start(_runner, request);
                 return run;

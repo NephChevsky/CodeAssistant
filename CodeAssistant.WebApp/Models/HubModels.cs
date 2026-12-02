@@ -8,6 +8,10 @@ namespace CodeAssistant.WebApp.Models
 
     public sealed record ImplementationSettings(string Repository, string FileName);
 
+    public sealed record BranchListResult(string Repository, IReadOnlyList<string> Branches, string? CurrentBranch);
+
+    public sealed record RunBranches(string Repository, string? SourceBranch, string Branch, bool BranchExists);
+
     public enum ChatChunkKind
     {
         Text,
