@@ -1,7 +1,7 @@
 # Implementation run
 Plan: {{planTitle}}
 Repository: {{repositoryName}}
-Worktree: {{worktreePath}}
+Run worktree: {{worktreePath}} (each task gets its own worktree)
 {{resumeNote}}
 
 Plan JSON:
