@@ -59,6 +59,24 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void List_IgnoresTasksFolderUnderPlanDirectory()
+        {
+            string planDirectory = Path.Combine(_root, "worktrees", PlanId);
+            string plans = Path.Combine(planDirectory, _repository.Name, "Plans");
+            Directory.CreateDirectory(plans);
+            File.WriteAllText(Path.Combine(plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Worktree plan", 1, 0)));
+            string taskPlans = Path.Combine(planDirectory, ".tasks", _repository.Name, "T1", "Plans");
+            Directory.CreateDirectory(taskPlans);
+            File.WriteAllText(Path.Combine(taskPlans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Task plan", 1, 0)));
+            Directory.CreateDirectory(Path.Combine(planDirectory, ".tasks", "Plans"));
+            File.WriteAllText(Path.Combine(planDirectory, ".tasks", "Plans", PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Tasks plan", 1, 0)));
+
+            RunSummary summary = Assert.Single(_registry.List());
+            Assert.Equal(_repository.Name, summary.Repository);
+            Assert.Equal("Worktree plan", summary.Title);
+        }
+
+        [Fact]
         public async Task RemoveConnection_LeavesRunActive()
         {
             ImplementationRun run = _registry.Start(_repository, PlanId + ".plan.md");

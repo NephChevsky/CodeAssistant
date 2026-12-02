@@ -79,6 +79,40 @@ public sealed class ImplementationRunnerTests
     }
 
     [Fact]
+    public async Task Run_ImplementerWorksInTaskWorktreeAndMergeCleansUp()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events);
+        string runWorktree = Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId, repo.Request.RepositoryName);
+        string taskWorktree = Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId, ".tasks", repo.Request.RepositoryName, "T1.1");
+        var checkedWrites = new List<int>();
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false)
+        {
+            AfterImplementerWrite = number =>
+            {
+                Assert.Equal(Content, File.ReadAllText(Path.Combine(taskWorktree, "src.txt")));
+                Assert.False(File.Exists(Path.Combine(runWorktree, "src.txt")));
+                Assert.DoesNotContain("src.txt", repo.Git(runWorktree, "status", "--porcelain"));
+                checkedWrites.Add(number);
+            },
+        };
+
+        ImplementationResult result = await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+
+        Assert.Equal(RunState.Completed, result.Outcome);
+        Assert.Equal(new[] { 1, 2 }, checkedWrites);
+        Assert.Null(Assert.Single(interaction.Agents, a => a.Role == AgentRole.Orchestrator).WorktreePath);
+        AgentInfo[] taskAgents = interaction.Agents.Where(a => a.Role is AgentRole.Implementer or AgentRole.Reviewer).ToArray();
+        Assert.Equal(4, taskAgents.Length);
+        Assert.All(taskAgents, a => Assert.Equal(taskWorktree, a.WorktreePath));
+        Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
+        Assert.False(Directory.Exists(taskWorktree));
+        Assert.Equal("", repo.Git(repo.Root, "branch", "--list", repo.Options.BranchPrefix + repo.Request.PlanId + "--*").Trim());
+    }
+
+    [Fact]
     public async Task Run_ReviewsAndKeepsUncommittedWorkAfterMerge()
     {
         using var repo = CreateRepo();
@@ -277,9 +311,10 @@ public sealed class ImplementationRunnerTests
     {
         public int FinalReviews { get; private set; }
         public RunReview? LastReview { get; private set; }
+        public List<AgentInfo> Agents { get; } = [];
         public RunReport? LastReport { get; private set; }
         public void OnStateChanged(RunState state) { if (state == RunState.AwaitingFinalReview) beforeReview?.Invoke(); }
-        public void OnAgentStarted(AgentInfo agent) { }
+        public void OnAgentStarted(AgentInfo agent) => Agents.Add(agent);
         public void OnAgentFinished(string agentId, string summary) { }
         public void OnAgentMessage(string agentId, string markdown) { }
         public void OnToolInvoked(string agentId, string toolName, string summary) => events.Add($"tool:{agentId}:{toolName}:{summary}");
@@ -316,6 +351,7 @@ public sealed class ImplementationRunnerTests
         public List<string> SessionLogRequests { get; } = [];
         public List<string> SpawnReports { get; } = [];
         public string EarlyCompleteResult { get; private set; } = "";
+        public Action<int>? AfterImplementerWrite { get; set; }
 
         public Task<ILLMSession> CreateSessionAsync(LLMSessionOptions? options = null, CancellationToken cancellationToken = default)
         {
@@ -391,6 +427,7 @@ public sealed class ImplementationRunnerTests
                     {
                         Assert.Equal(1, _turn);
                         Assert.StartsWith("Wrote ", await Invoke(WritableRepositoryTools.WriteFileName, cancellationToken, ("path", "src.txt"), ("content", Content)));
+                        owner.AfterImplementerWrite?.Invoke(number);
                         Assert.StartsWith("Recorded.", await Invoke(ImplementerTools.CompleteTaskName, cancellationToken,
                             ("summary", "Source implemented"), ("commands", new[] { new CommandReport("none", "No build needed for text fixture") }), ("openQuestions", Array.Empty<string>())));
                     }

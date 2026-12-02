@@ -259,7 +259,7 @@
           "title": "Runner, registry and UI tests",
           "description": "In ImplementationRunnerTests (ScriptedLLMService), check that the implementer\u0027s write_file lands in \u0060.tasks/Repo/T1\u0060 and not in the run worktree, that the AgentInfo of the implementer and reviewer carries that WorktreePath, and that after approval and merge the change is in the original repository with the task worktree gone. In ImplementationRegistryTests, add a case where a \u0060.tasks\u0060 folder under a plan directory is not listed as a run. Add a ClientApp node test (new runs.test.mjs, or a case in an existing file using harness.mjs) that renders an agentStarted event with a worktreePath and checks the path text appears.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs",
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 6.8077943,
+        "total": 6.8190232,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -890,7 +890,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0276720,
+            "cost": 0.0389009,
             "sessionId": "7a0a9ba1-9bd6-4c4b-9198-52fe143dde45"
           }
         ]
