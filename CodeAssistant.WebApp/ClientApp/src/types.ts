@@ -192,6 +192,34 @@ export type PlanDocument = {
   worktreePath: string | null;
 };
 
+export type BranchList = {
+  repository: string;
+  branches: string[];
+  currentBranch: string | null;
+};
+
+export type BranchComparison = {
+  baseBranch: string;
+  headBranch: string;
+  mergeBase: string;
+  headCommit: string;
+  commits: number;
+  filesChanged: number;
+  insertions: number;
+  deletions: number;
+  patch: string;
+  truncated: boolean;
+};
+
+export type RunBranches = {
+  repository: string;
+  sourceBranch: string | null;
+  branch: string;
+  branchExists: boolean;
+};
+
+export type DiffViewMode = 'unified' | 'split';
+
 export const models = ['claude-sonnet-5.5', 'claude-opus-5.5'];
 
 export const reasoningEfforts = ['low', 'medium', 'high'];

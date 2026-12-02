@@ -24,7 +24,7 @@
           "title": "Add BranchComparer service to CodeAssistant.Lib",
           "description": "1) In GitClient.cs, add internal methods built on the existing private RunAsync:\n- \u0060ListLocalBranchesAsync(dir)\u0060: \u0060for-each-ref --format=%(refname:short) refs/heads\u0060, returning the names sorted ordinally.\n- \u0060ThreeDotDiffAsync(dir, mergeBase, headRef)\u0060: \u0060diff --no-color --no-ext-diff --no-textconv --find-renames --end-of-options \u003CmergeBase\u003E \u003CheadRef\u003E --\u0060.\n- \u0060ShortStatAsync(dir, from, to)\u0060: \u0060diff --shortstat --no-color --end-of-options from to --\u0060.\n- \u0060CountCommitsAsync(dir, from, to)\u0060: \u0060rev-list --count --end-of-options from..to\u0060.\nReuse \u0060GetCurrentBranchAsync\u0060, \u0060BranchExistsAsync\u0060 and \u0060MergeBaseAsync\u0060.\n\n2) In ImplementationOptions.cs, add \u0060public int MaxComparePatchChars { get; set; } = 5_000_000;\u0060.\n\n3) Create the public sealed class \u0060BranchComparer(ImplementationOptions options)\u0060 in CodeAssistant.Lib/Implementation/BranchComparer.cs, with public records \u0060BranchList(IReadOnlyList\u003Cstring\u003E Branches, string? CurrentBranch)\u0060 and \u0060BranchComparison(string BaseBranch, string HeadBranch, string MergeBase, string HeadCommit, int Commits, int FilesChanged, int Insertions, int Deletions, string Patch, bool Truncated)\u0060. Methods, each taking a repository root path and a CancellationToken:\n- \u0060ListBranchesAsync\u0060.\n- \u0060GetCurrentBranchAsync\u0060 (null on detached HEAD).\n- \u0060BranchExistsAsync\u0060.\n- \u0060CompareAsync(repo, baseBranch, headBranch)\u0060.\n\n\u0060CompareAsync\u0060 rules:\n- Reject branch names that are null/whitespace, start with \u0027-\u0027, or contain control characters, by throwing ArgumentException(\u0022Invalid branch name.\u0022).\n- Require both names to exist via \u0060show-ref --verify refs/heads/\u003Cname\u003E\u0060; otherwise throw ArgumentException(\u0022Unknown branch \u0027\u003Cname\u003E\u0027.\u0022).\n- Use \u0060refs/heads/\u003Cname\u003E\u0060 for every git argument.\n- Compute the merge base. If there is none (git exit 1), throw InvalidOperationException(\u0022The branches have no common history.\u0022).\n- Head commit: \u0060rev-parse --verify refs/heads/head\u0060.\n- Commits = rev-list count of mergeBase..head. Parse the shortstat line \u0022N files changed, X insertions(\u002B), Y deletions(-)\u0022 (any part may be missing; zero when the output is empty).\n- Truncate the patch: if it is longer than MaxComparePatchChars, cut at the last \u0022\\ndiff --git \u0022 boundary at or before the limit. If there is no such boundary, cut at the last \u0027\\n\u0027 before the limit. Set Truncated=true.\n- Wrap internal GitException into InvalidOperationException with the git output.\n\nThe service runs only read-only git commands (no status/index writes), so it is safe on repositories with active runs.\n\n4) Register \u0060services.AddSingleton\u003CBranchComparer\u003E()\u0060 in CodeAssistantServiceCollectionExtensions.AddCodeAssistantLib, after the ImplementationOptions registration.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs",
             "CodeAssistant.Lib/Implementation/BranchComparer.cs",
@@ -117,7 +117,7 @@
           "title": "Add diff2html, types, URL helper and DiffViewer component",
           "description": "1) In ClientApp, run \u0060npm install diff2html\u0060 so package.json and package-lock.json are updated.\n\n2) types.ts: add\n- \u0060BranchList = { repository: string; branches: string[]; currentBranch: string | null }\u0060;\n- \u0060BranchComparison = { baseBranch; headBranch; mergeBase; headCommit; commits: number; filesChanged: number; insertions: number; deletions: number; patch: string; truncated: boolean }\u0060;\n- \u0060RunBranches = { repository: string; sourceBranch: string | null; branch: string; branchExists: boolean }\u0060;\n- \u0060DiffViewMode = \u0027unified\u0027 | \u0027split\u0027\u0060.\n\n3) Create src/compare.ts with:\n- \u0060compareUrl(repository, base, head)\u0060, returning \u0060/compare?repo=\u2026\u0026base=\u2026\u0026head=\u2026\u0060 built with URLSearchParams (proper encoding of \u0027/\u0027 in \u0060codeassistant/x\u0060);\n- \u0060openCompareWindow(repository, base, head)\u0060, calling \u0060window.open(compareUrl(...), \u0027_blank\u0027, \u0027noopener\u0027)\u0060.\n\n4) Create src/components/DiffViewer.tsx: \u0060export function DiffViewer({ patch, mode }: { patch: string; mode: DiffViewMode })\u0060. It does \u0060useMemo(() =\u003E html(patch, { drawFileList: true, matching: \u0027lines\u0027, outputFormat: mode === \u0027split\u0027 ? \u0027side-by-side\u0027 : \u0027line-by-line\u0027, colorScheme: ColorSchemeType.DARK }), [patch, mode])\u0060 and renders \u0060\u003Cdiv className=\u0022diff-viewer\u0022 dangerouslySetInnerHTML={{ __html }} /\u003E\u0060. Add a short comment that diff2html escapes diff content.\n\n5) main.tsx: \u0060import \u0027diff2html/bundles/css/diff2html.min.css\u0027;\u0060 before \u0027./index.css\u0027, so local overrides win and components stay importable by the node test harness.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/package.json",
             "CodeAssistant.WebApp/ClientApp/package-lock.json",
@@ -590,6 +590,68 @@
       "completedAt": "2026-12-02T14:38:30.8001612+01:00",
       "sessionId": "0e082eac-f236-4930-ad21-da09febe00ea"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-02T13:38:59.9687469+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.5176185,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.180097,
+            "sessionId": "b8e79940-8121-45b4-bf24-8efda6133cf0"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1406168,
+            "sessionId": "c787e1c5-752a-4f61-bf8d-6c77b447c3b7"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0699617,
+            "sessionId": "4679513b-696d-4cca-a7d8-f38de588f93e"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0751921,
+            "sessionId": "4bcfed23-18a2-443c-a4af-cde820ab8dfd"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0517509,
+            "sessionId": "d6600d16-5317-48ea-ab8a-049419d2a66e"
+          }
+        ]
+      }
+    ]
   }
 }
