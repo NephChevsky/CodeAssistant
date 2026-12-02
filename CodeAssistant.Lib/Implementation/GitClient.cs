@@ -29,6 +29,26 @@ namespace CodeAssistant.Lib.Implementation
             return true;
         }
 
+        internal async Task<IReadOnlyList<string>> ListLocalBranchesAsync(string dir)
+        {
+            var output = (await RunAsync(dir, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])).StandardOutput;
+            var names = output.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+            names.Sort(StringComparer.Ordinal);
+            return names;
+        }
+
+        internal async Task<string> ThreeDotDiffAsync(string dir, string mergeBase, string headRef) =>
+            (await RunAsync(dir, ["diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--end-of-options", mergeBase, headRef, "--"])).StandardOutput;
+
+        internal async Task<string> ShortStatAsync(string dir, string from, string to) =>
+            (await RunAsync(dir, ["diff", "--shortstat", "--no-color", "--end-of-options", from, to, "--"])).StandardOutput;
+
+        internal async Task<string> ResolveRefAsync(string dir, string reference) =>
+            (await RunAsync(dir, ["rev-parse", "--verify", "--end-of-options", reference])).StandardOutput.Trim();
+
+        internal async Task<int> CountCommitsAsync(string dir, string from, string to) =>
+            int.Parse((await RunAsync(dir, ["rev-list", "--count", "--end-of-options", $"{from}..{to}"])).StandardOutput.Trim(), System.Globalization.CultureInfo.InvariantCulture);
+
         public async Task AddWorktreeAsync(string repo, string path, string branch, string startPoint)
         {
             if (await BranchExistsAsync(repo, branch))

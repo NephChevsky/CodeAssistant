@@ -17,6 +17,7 @@ namespace CodeAssistant.Lib
             ImplementationOptions implementationOptions = new();
             configureImplementation?.Invoke(implementationOptions);
             services.AddSingleton(implementationOptions);
+            services.AddSingleton<BranchComparer>();
             services.AddSingleton<IImplementationRunner, ImplementationRunner>();
             services.AddSingleton(sp => new PromptLibrary(PromptLibrary.DefaultDirectory, sp.GetService<ILogger<PromptLibrary>>()));
             services.AddSingleton<IFeaturePlanner, FeaturePlanner>();
