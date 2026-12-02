@@ -44,7 +44,7 @@
           "title": "BranchComparer tests",
           "description": "Create CodeAssistant.WebApp.Tests/BranchComparerTests.cs in the [Collection(\u0022Isolated git environment\u0022)] collection, using ImplementationGitFixture (repo on \u0060main\u0060; use fixture.Git to create branches and commits). Tests:\n(a) Three-dot semantics. Create branch \u0060feature\u0060 from main and commit a change to task.txt plus a new file. Then commit a change to other.txt on main. \u0060CompareAsync(Root, \u0022main\u0022, \u0022feature\u0022)\u0060:\n- the patch contains task.txt and the new file but not other.txt;\n- Commits == 1, FilesChanged == 2, and Insertions/Deletions match;\n- MergeBase equals \u0060git merge-base main feature\u0060.\n(b) Comparing a branch with itself gives an empty patch, 0 files and 0 commits.\n(c) Unknown branch, \u0060--output=x\u0060, \u0060-x\u0060 and whitespace names throw ArgumentException, and no file named \u0060x\u0060 is created.\n(d) Truncation. With MaxComparePatchChars set just above the first file\u0027s diff length, on a branch that changes two files: Truncated is true, the patch contains exactly one \u0060diff --git\u0060 header and ends at the file boundary, and FilesChanged still reports 2.\n(e) \u0060ListBranchesAsync\u0060 returns main and feature, with CurrentBranch \u0022main\u0022. \u0060GetCurrentBranchAsync\u0060 returns null after \u0060git checkout --detach\u0060.\n(f) Unrelated history: an orphan branch throws InvalidOperationException.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/BranchComparerTests.cs"
           ],
@@ -595,7 +595,7 @@
         "startedAt": "2026-12-02T13:38:59.9687469+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.9512434,
+        "total": 0.9628284,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -680,7 +680,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0212758,
+            "cost": 0.0328608,
             "sessionId": "bebf1afa-4d60-4795-bf74-9b4ca46d41b7"
           },
           {
