@@ -829,6 +829,7 @@ main {
 
 .diff-viewer {
   max-width: 100%;
+  padding: 12px;
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -856,6 +857,9 @@ main {
 
 .diff-viewer .d2h-code-linenumber,
 .diff-viewer .d2h-code-side-linenumber {
+  position: static;
+  display: table-cell;
+  vertical-align: top;
   background: var(--panel);
   border-color: var(--border);
   color: var(--muted);
@@ -869,4 +873,31 @@ main {
 
 .diff-viewer .d2h-code-line-ctn {
   color: var(--text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+
+.diff-viewer .d2h-code-line,
+.diff-viewer .d2h-code-side-line {
+  display: flex;
+  align-items: flex-start;
+  width: auto;
+  padding: 0 6px;
+  white-space: pre-wrap;
+}
+
+.diff-viewer .d2h-code-line-prefix {
+  flex: none;
+}
+
+.diff-viewer .d2h-file-diff,
+.diff-viewer .d2h-file-side-diff {
+  overflow-x: hidden;
+}
+
+.diff-viewer .d2h-diff-table {
+  width: 100%;
 }
