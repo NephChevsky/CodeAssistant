@@ -129,7 +129,7 @@ public sealed class OrchestratorToolsTests
             await tools.SpawnImplementerAsync(["T1"]);
             await tools.SpawnReviewerAsync("T1");
         }
-        Assert.Equal("T1 change\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
+        Assert.Equal("T1 change\n", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T1"), "task.txt")));
         Assert.StartsWith("Skipped", await tools.SkipTaskAsync("T1", "test skip"));
         Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
         Assert.Equal(PlanTaskStatus.Skipped, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);

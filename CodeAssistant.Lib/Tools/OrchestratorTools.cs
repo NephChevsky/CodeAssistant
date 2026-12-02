@@ -21,7 +21,6 @@ namespace CodeAssistant.Lib.Tools
             public int Attempts;
             public string? LastReview;
             public TaskReport? PendingReport;
-            public IReadOnlyList<string> LastFiles = [];
             public bool Running;
         }
 
@@ -54,7 +53,7 @@ namespace CodeAssistant.Lib.Tools
         [
             AIFunctionFactory.Create(SpawnImplementerAsync, SpawnImplementerName, "Run one implementer per task, concurrently when allowed.", FeaturePlanJson.Options),
             AIFunctionFactory.Create(SpawnReviewerAsync, SpawnReviewerName, "Review a completed implementer report.", FeaturePlanJson.Options),
-            AIFunctionFactory.Create(SkipTaskAsync, SkipTaskName, "Skip a failed task and restore its files.", FeaturePlanJson.Options),
+            AIFunctionFactory.Create(SkipTaskAsync, SkipTaskName, "Skip a failed task and discard its task worktree.", FeaturePlanJson.Options),
             AIFunctionFactory.Create(AskUserAsync, PlannerInteractionTools.AskUserName, "Ask the user a question.", FeaturePlanJson.Options),
             AIFunctionFactory.Create(StopRun, StopRunName, "Stop the implementation run.", FeaturePlanJson.Options),
             AIFunctionFactory.Create(CompleteRunAsync, CompleteRunName, "Complete the run when every task is approved or skipped.", FeaturePlanJson.Options),
@@ -116,19 +115,32 @@ namespace CodeAssistant.Lib.Tools
                 selectedModel = ModelSelector.Select(_options, selected, complexityOverride, model, reasoningEffort, out string? modelError);
                 if (modelError is not null) errors.Add(modelError);
                 if (errors.Count > 0) return "Rejected:\n- " + string.Join("\n- ", errors);
-                lock (_lock)
-                {
-                    foreach (PlanTask task in selected)
-                    {
-                        TaskState state = _states[task.Id];
-                        if (task.Status is PlanTaskStatus.Failed or PlanTaskStatus.Done) state.Attempts = 0;
-                        state.Running = true;
-                    }
-                }
+                lock (_lock) foreach (PlanTask task in selected) _states[task.Id].Running = true;
                 Dictionary<string, TaskWorktree> worktrees = [];
                 try
                 {
-                    foreach (PlanTask task in selected) worktrees[task.Id] = await _workspace.GetOrCreateTaskWorktreeAsync(task, cancellationToken);
+                    foreach (PlanTask task in selected)
+                    {
+                        // A reopened Done task starts over from the current run HEAD; any leftover of its integrated worktree is disposable.
+                        if (task.Status == PlanTaskStatus.Done) await _workspace.DiscardTaskAsync(task, cancellationToken);
+                        worktrees[task.Id] = await _workspace.GetOrCreateTaskWorktreeAsync(task, cancellationToken);
+                    }
+                }
+                catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
+                {
+                    lock (_lock) foreach (PlanTask task in selected) _states[task.Id].Running = false;
+                    return "Error: could not prepare the task worktree: " + ((ex as GitException)?.Output ?? ex.Message);
+                }
+                catch
+                {
+                    lock (_lock) foreach (PlanTask task in selected) _states[task.Id].Running = false;
+                    throw;
+                }
+                try
+                {
+                    lock (_lock)
+                        foreach (PlanTask task in selected)
+                            if (task.Status is PlanTaskStatus.Failed or PlanTaskStatus.Done) _states[task.Id].Attempts = 0;
                     foreach (PlanTask task in selected) await SetStatusAsync(task, PlanTaskStatus.InProgress, cancellationToken);
                 }
                 catch
@@ -147,7 +159,7 @@ namespace CodeAssistant.Lib.Tools
                     string? previous;
                     lock (_lock) previous = _states[task.Id].LastReview;
                     TaskReport report = await _runner.RunImplementerAsync([task], taskWorktrees[task.Id], instructions, previous, selectedModel, cancellationToken);
-                    lock (_lock) { _states[task.Id].PendingReport = report.Completed ? report : null; _states[task.Id].LastFiles = report.FilesChanged; }
+                    lock (_lock) _states[task.Id].PendingReport = report.Completed ? report : null;
                     return report;
                 }
                 finally { lock (_lock) _states[task.Id].Running = false; }
@@ -193,26 +205,40 @@ namespace CodeAssistant.Lib.Tools
                     if (review?.Verdict == ReviewVerdict.Approve)
                     {
                         await SetStatusAsync(task, PlanTaskStatus.Done, cancellationToken);
-                        string? sha;
-                        try { sha = await _workspace.CommitTaskAsync(task, report.FilesChanged, cancellationToken); }
+                        TaskIntegrationResult integration;
+                        try { integration = await _workspace.IntegrateTaskAsync(task, cancellationToken); }
                         catch { await SetStatusAsync(task, PlanTaskStatus.InProgress, CancellationToken.None); throw; }
-                        lock (_lock) { state.PendingReport = null; state.LastReview = null; }
-                        return $"{taskId}: approved, committed {sha ?? "(no changes)"}";
+                        if (integration.Succeeded)
+                        {
+                            lock (_lock) { state.PendingReport = null; state.LastReview = null; }
+                            string approved = $"{taskId}: approved, committed {integration.Commit ?? "(no changes)"}";
+                            return string.IsNullOrWhiteSpace(integration.Output) ? approved : approved + "\n" + integration.Output;
+                        }
+                        await SetStatusAsync(task, PlanTaskStatus.InProgress, CancellationToken.None);
+                        string files = integration.ConflictedFiles.Count == 0 ? "(no file reported)" : string.Join(", ", integration.ConflictedFiles);
+                        string conflict = $"Integration conflict with the run branch; the run branch was merged into your worktree with conflict markers in: {files}. Resolve them, keep both intents, rebuild and test.";
+                        if (!string.IsNullOrWhiteSpace(integration.Output)) conflict += "\n" + Truncate(integration.Output.Trim(), _options.MaxCommandOutputChars);
+                        return await RejectAsync(task, state, conflict, cancellationToken);
                     }
                     string findings = review is null ? "reviewer did not submit a review" : string.Join("\n", review.Findings);
-                    int attempts;
-                    lock (_lock) { state.PendingReport = null; state.LastReview = findings; attempts = ++state.Attempts; }
-                    if (attempts >= _options.MaxAttemptsPerTask)
-                    {
-                        await SetStatusAsync(task, PlanTaskStatus.Failed, cancellationToken);
-                        await _workspace.CommitPlanAsync($"{task.Id}: failed after {attempts} attempts", cancellationToken);
-                        return $"{findings}\nTask failed after {attempts} attempts: ask the user with ask_user whether to Skip, Retry or Stop.";
-                    }
-                    return $"{findings}\nattempt {attempts}/{_options.MaxAttemptsPerTask}, re-spawn the implementer with these findings";
+                    return await RejectAsync(task, state, findings, cancellationToken);
                 }
                 finally { _transition.Release(); }
             }
             finally { lock (_lock) _states[taskId].Running = false; }
+        }
+
+        private async Task<string> RejectAsync(PlanTask task, TaskState state, string findings, CancellationToken cancellationToken)
+        {
+            int attempts;
+            lock (_lock) { state.PendingReport = null; state.LastReview = findings; attempts = ++state.Attempts; }
+            if (attempts >= _options.MaxAttemptsPerTask)
+            {
+                await SetStatusAsync(task, PlanTaskStatus.Failed, cancellationToken);
+                await _workspace.CommitPlanAsync($"{task.Id}: failed after {attempts} attempts", cancellationToken);
+                return $"{findings}\nTask failed after {attempts} attempts: ask the user with ask_user whether to Skip, Retry or Stop.";
+            }
+            return $"{findings}\nattempt {attempts}/{_options.MaxAttemptsPerTask}, re-spawn the implementer with these findings";
         }
 
         public async Task<string> SkipTaskAsync(string taskId, string reason, CancellationToken cancellationToken = default)
@@ -228,7 +254,7 @@ namespace CodeAssistant.Lib.Tools
                 lock (_lock) { if (_states[taskId].Running) return "Rejected: task is running."; _states[taskId].Running = true; }
                 try
                 {
-                    await _workspace.RestoreAsync(_states[taskId].LastFiles, cancellationToken);
+                    await _workspace.DiscardTaskAsync(task, cancellationToken);
                     await SetStatusAsync(task, PlanTaskStatus.Skipped, cancellationToken);
                     await _workspace.CommitPlanAsync($"{task.Id}: skipped", cancellationToken);
                     return $"Skipped {taskId}: {reason}";
@@ -286,6 +312,15 @@ namespace CodeAssistant.Lib.Tools
             if (task.Status == status) return;
             await _workspace.SetStatusAsync(task.Id, status, cancellationToken);
             _interaction.OnTaskStatusChanged(task.Id, status);
+        }
+
+        private static string Truncate(string text, int limit)
+        {
+            limit = Math.Max(0, limit);
+            if (text.Length <= limit) return text;
+            int length = limit;
+            if (length > 0 && char.IsHighSurrogate(text[length - 1]) && char.IsLowSurrogate(text[length])) length--;
+            return $"{text[..length]}\u2026 (truncated {text.Length - length} characters)";
         }
 
         internal static string FormatReport(TaskReport report)

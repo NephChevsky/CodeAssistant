@@ -84,9 +84,15 @@ namespace CodeAssistant.Lib.Implementation
             try
             {
                 interaction.OnStateChanged(RunState.Running);
-                string resumeNote = workspace.IsResumed
-                    ? "This run resumes an existing worktree. Remaining tasks: " + string.Join(", ", workspace.Plan.Phases.SelectMany(p => p.Tasks).Where(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)).Select(t => t.Id)) + ". Done and Skipped tasks are kept."
-                    : string.Empty;
+                string resumeNote = string.Empty;
+                if (workspace.IsResumed)
+                {
+                    PlanTask[] remaining = workspace.Plan.Phases.SelectMany(p => p.Tasks).Where(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)).ToArray();
+                    string[] kept = remaining.Where(t => workspace.HasTaskWorktree(t.Id)).Select(t => t.Id).ToArray();
+                    resumeNote = "This run resumes an existing worktree. Remaining tasks: " + string.Join(", ", remaining.Select(t => t.Id)) + ". Done and Skipped tasks are kept.";
+                    if (kept.Length > 0)
+                        resumeNote += " The task worktrees of " + string.Join(", ", kept) + " are kept with their partial work; re-spawned implementers continue from it.";
+                }
                 string prompt = prompts.OrchestratorStart(workspace.Plan.Title, request.RepositoryName, workspace.WorktreePath, FeaturePlanJson.SerializeForAgent(workspace.Plan), resumeNote);
                 while (true)
                 {

@@ -113,7 +113,7 @@
           "title": "Orchestrator integration, conflict and skip flow",
           "description": "In OrchestratorTools (constructor without FileClaims):\n- SpawnImplementerAsync: inside the \u0060_transition\u0060 section, after validation and before setting InProgress, call \u0060GetOrCreateTaskWorktreeAsync\u0060 for each selected task and pass the result to the runner. Creation failures reset Running and return an error.\n- SpawnReviewerAsync on Approve: SetStatus(Done), then \u0060IntegrateTaskAsync\u0060. On success, return \u0060{id}: approved, committed {sha}\u0060.\n- On an integration conflict: revert the status to InProgress and count an attempt (\u0060\u002B\u002Bstate.Attempts\u0060). Set LastReview to \u0060Integration conflict with the run branch; the run branch was merged into your worktree with conflict markers in: \u003Cfiles\u003E. Resolve them, keep both intents, rebuild and test.\u0060 plus the git output, truncated with Truncate-like limits. Return a re-spawn instruction, or Failed with ask_user once the attempts reach MaxAttemptsPerTask, mirroring the rejection path.\n- On an integration exception: revert to InProgress and rethrow.\n- SkipTaskAsync: call DiscardTaskAsync instead of RestoreAsync, then SetStatus(Skipped) and CommitPlanAsync.\n- The feedback-round reopening of Done tasks creates a fresh worktree through GetOrCreateTaskWorktreeAsync.\nIn ImplementationRunner, extend the resume note to list the unfinished tasks whose worktree is kept with partial work.",
           "complexity": "high",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
             "CodeAssistant.Lib/Implementation/ImplementationRunner.cs"
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.7095669,
+        "total": 5.9789577,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -813,7 +813,7 @@
             ],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1974996,
+            "cost": 0.4668904,
             "sessionId": "b08d88c2-d848-4d0a-89c8-52c72ca6ceee"
           },
           {
