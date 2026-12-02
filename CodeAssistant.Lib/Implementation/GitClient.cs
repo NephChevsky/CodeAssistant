@@ -7,7 +7,7 @@ namespace CodeAssistant.Lib.Implementation
         public string Output { get; } = output;
     }
 
-    internal sealed record MergeResult(bool Succeeded, string Output);
+    internal sealed record MergeResult(bool Succeeded, string Output, IReadOnlyList<string>? ConflictedFiles = null);
 
     internal sealed class GitClient
     {
@@ -155,6 +155,79 @@ namespace CodeAssistant.Lib.Implementation
             await RunAsync(repo, ["merge", "--abort"], false);
             return new MergeResult(false, result.Output);
         }
+
+        private static StringComparer PathComparer => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+
+        private static string NormalizePath(string path) => path.Replace('\\', '/');
+
+        internal async Task<IReadOnlyList<string>> ChangedFilesAsync(string dir, string baseCommit, IReadOnlyCollection<string> excluded)
+        {
+            var tracked = SplitPaths((await RunAsync(dir, ["diff", "--name-only", "--no-renames", "-z", baseCommit, "--"])).StandardOutput);
+            var untracked = SplitPaths((await RunAsync(dir, ["ls-files", "--others", "--exclude-standard", "-z"])).StandardOutput);
+            var skip = new HashSet<string>(excluded.Select(NormalizePath), PathComparer);
+            var seen = new HashSet<string>(PathComparer);
+            var result = new List<string>();
+            foreach (var path in tracked.Concat(untracked))
+                if (!skip.Contains(NormalizePath(path)) && seen.Add(path)) result.Add(path);
+            return result;
+        }
+
+        internal async Task<string> DiffFromAsync(string dir, string baseCommit, IReadOnlyCollection<string>? paths)
+        {
+            if (paths is { Count: 0 }) return string.Empty;
+            var selection = paths ?? Array.Empty<string>();
+            var untracked = SplitPaths((await RunAsync(dir, new[] { "ls-files", "--others", "--exclude-standard", "-z", "--" }.Concat(selection))).StandardOutput);
+            if (untracked.Length > 0)
+                await RunAsync(dir, new[] { "add", "--intent-to-add", "--" }.Concat(untracked));
+            return (await RunAsync(dir, new[] { "diff", baseCommit, "--" }.Concat(selection))).StandardOutput;
+        }
+
+        internal async Task<string?> CommitAllAsync(string dir, IReadOnlyCollection<string> excluded, string message)
+        {
+            var skip = new HashSet<string>(excluded.Select(NormalizePath), PathComparer);
+            var entries = SplitPaths((await RunAsync(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])).StandardOutput);
+            var paths = new List<string>();
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                if (entry.Length < 4) continue;
+                var path = entry[3..];
+                // Renames and copies are followed by the original path as a separate entry.
+                if (entry[0] is 'R' or 'C' || entry[1] is 'R' or 'C') i++;
+                if (!skip.Contains(NormalizePath(path))) paths.Add(path);
+            }
+            if (paths.Count > 0) await RunAsync(dir, new[] { "add", "-A", "--" }.Concat(paths));
+            var staged = await RunAsync(dir, ["diff", "--cached", "--quiet"], false);
+            if (staged.ExitCode != 0 && staged.ExitCode != 1) EnsureSuccess(staged);
+            var merging = (await RunAsync(dir, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"], false)).ExitCode == 0;
+            if (staged.ExitCode == 0 && !merging) return null;
+
+            var args = await GetIdentityOptionsAsync(dir);
+            args.AddRange(["commit", "-m", message]);
+            await RunAsync(dir, args);
+            return (await RunAsync(dir, ["rev-parse", "--short", "HEAD"])).StandardOutput.Trim();
+        }
+
+        private static async Task<IReadOnlyList<string>> ConflictedFilesAsync(string dir) =>
+            SplitPaths((await RunAsync(dir, ["diff", "--name-only", "--diff-filter=U", "-z"])).StandardOutput);
+
+        internal async Task<MergeResult> MergeSquashAsync(string dir, string branch)
+        {
+            var result = await RunAsync(dir, ["merge", "--squash", "--", branch], false);
+            if (result.ExitCode == 0) return new MergeResult(true, result.Output, []);
+            var conflicts = await ConflictedFilesAsync(dir);
+            await RunAsync(dir, ["reset", "--merge"], false);
+            return new MergeResult(false, result.Output, conflicts);
+        }
+
+        internal async Task<IReadOnlyList<string>> MergeNoCommitAsync(string dir, string branch)
+        {
+            await RunAsync(dir, ["merge", "--no-ff", "--no-commit", "--", branch], false);
+            return await ConflictedFilesAsync(dir);
+        }
+
+        internal async Task<bool> ValidateBranchNameAsync(string name) =>
+            (await RunAsync(Environment.CurrentDirectory, ["check-ref-format", "--branch", name], false)).ExitCode == 0;
 
         private static async Task<List<string>> GetIdentityOptionsAsync(string dir)
         {

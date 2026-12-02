@@ -26,7 +26,7 @@
           "title": "Add GitClient helpers for task worktrees",
           "description": "In GitClient add internal methods (all keep \u0060--literal-pathspecs\u0060 and must not use pathspec magic):\n- \u0060ChangedFilesAsync(dir, baseCommit, IReadOnlyCollection\u003Cstring\u003E excluded)\u0060: the union of \u0060diff --name-only --no-renames -z \u003Cbase\u003E --\u0060 (working tree against base) and \u0060ls-files --others --exclude-standard -z\u0060, minus excluded paths, compared with the OS path comparer.\n- \u0060DiffFromAsync(dir, baseCommit, paths)\u0060: marks untracked files intent-to-add, like DiffAsync, then returns \u0060git diff \u003Cbase\u003E -- paths\u0060.\n- \u0060CommitAllAsync(dir, excluded, message)\u0060: computes the paths from \u0060status --porcelain=v1 -z --untracked-files=all\u0060, filters out excluded ones, runs \u0060add -A -- \u003Cpaths\u003E\u0060, then runs \u0060commit -m\u0060 WITHOUT pathspec so it also concludes an in-progress merge. Returns null when nothing is staged and no MERGE_HEAD exists. Reuses the GetIdentityOptionsAsync identity fallback.\n- \u0060MergeSquashAsync(dir, branch)\u0060: runs \u0060merge --squash --\u0060. On failure it runs \u0060reset --merge\u0060, which keeps unrelated uncommitted plan JSON edits, and returns a MergeResult with the output and conflicted files.\n- \u0060MergeNoCommitAsync(dir, branch)\u0060: runs \u0060merge --no-ff --no-commit --\u0060. It returns the conflicted file list (\u0060diff --name-only --diff-filter=U -z\u0060) and leaves markers in place.\n- \u0060ValidateBranchNameAsync(name)\u0060: runs \u0060check-ref-format --branch\u0060.\nMake AddWorktreeAsync usable to re-create a worktree from an existing branch (it already handles this).",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs"
           ],
@@ -71,7 +71,7 @@
           "title": "Remove FileClaims from tools",
           "description": "Delete FileClaims.cs. In WritableRepositoryTools, remove the claims parameter from the constructor and the factory methods (CreateImplementerTools, CreateReviewerTools, CreateReporterTools). PrepareWrite then only checks protected paths and links. Update the comment about claims in ResolveWritePath to mention protected paths only. ImplementerTools no longer takes claims: CompleteTask records the report with an empty FilesChanged list, and SubAgentRunner fills it in afterwards.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/FileClaims.cs",
             "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
@@ -135,7 +135,7 @@
           "title": "Update implementation prompts",
           "description": "Implementer System: you work in your own task worktree, isolated from other tasks; other tasks\u0027 changes are not visible; the app commits and integrates your work; if the task brief mentions an integration conflict, resolve the conflict markers in the listed files. Reviewer System: review the changes in the task worktree against its base. Orchestrator System: each task runs in its own worktree; parallel tasks may touch the same files; integration conflicts come back as a rejected attempt with findings, so re-spawn the implementer. Orchestrator Start: label \u0060{{worktreePath}}\u0060 as the run worktree. Keep the existing placeholders so PromptLibrary validation still passes.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Prompts/Implementation.Implementer.System.md",
             "CodeAssistant.Lib/Prompts/Implementation.Reviewer.System.md",
@@ -635,6 +635,79 @@
       "completedAt": "2026-12-02T16:14:43.8229758+01:00",
       "sessionId": "444c4c23-0d03-45d8-b1f9-4a2f8b70ff6e"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-02T15:16:41.4535666+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.9034580,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.268523,
+            "sessionId": "a8ac5b5c-6939-4b4f-8f8a-ae7d7292eb95"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0874264,
+            "sessionId": "5d536191-c4b0-4883-bbd9-c5f91a24e1f9"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.3995780,
+            "sessionId": "f5fd8acd-9098-4d8b-82df-930b7cfa9c27"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0679597,
+            "sessionId": "684b6a5f-b124-4601-b0a6-0ec3894bd7d5"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0414408,
+            "sessionId": "50a84f6c-cb93-4f06-b90b-9bb20422c402"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0385301,
+            "sessionId": "3a391c71-4c07-44e8-ad99-8eb6cb9e75dd"
+          }
+        ]
+      }
+    ]
   }
 }
