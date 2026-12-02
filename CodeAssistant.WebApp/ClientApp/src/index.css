@@ -82,7 +82,7 @@ label > textarea {
 .app {
   display: grid;
   grid-template-columns: 200px minmax(0, 1fr);
-  grid-template-rows: auto 1fr;
+  grid-template-rows: auto minmax(0, 1fr);
   grid-template-areas:
     'sidebar notice'
     'sidebar main';
@@ -154,6 +154,7 @@ main {
   grid-area: main;
   min-height: 0;
   min-width: 0;
+  overflow-y: auto;
 }
 
 .view {
