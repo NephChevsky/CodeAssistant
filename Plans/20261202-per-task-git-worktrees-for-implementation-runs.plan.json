@@ -185,7 +185,7 @@
           "title": "Document per-task worktrees in README",
           "description": "Update the \u0027Implementation runs\u0027 section of README.md:\n- Layout: the run worktree, plus \u0060worktrees/{PlanId}/.tasks/{Repo}/{TaskId}\u0060 on branch \u0060codeassistant/{PlanId}--{TaskId}\u0060.\n- Approval: squash into \u0060\u003Ctask-id\u003E: \u003Ctitle\u003E\u0060 and removal of the task worktree.\n- Integration conflicts: counted as an attempt, with conflict markers left in the task worktree.\n- Skip: discards the task worktree.\n- Resume: reuses unfinished task worktrees and cleans up Done or Skipped leftovers.\n- Final merge cleanup of the task worktrees.\n- Each worktree has its own build output and dependencies.\n- Removal of the parallel file-claim restriction.\n- The Runs tab shows agent worktree paths.\nReplace the sentences that describe a single shared worktree and the uncommitted-worktree note where needed.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -236,7 +236,7 @@
           "title": "Orchestrator and tool tests",
           "description": "Update OrchestratorToolsTests. FakeRunner receives the TaskWorktree and writes into \u0060taskWorktree.Path\u0060. Replace ParallelSpawns_ReachBarrierAndConflictingClaimIsRejected with a test where parallel T1 and T2 both write task.txt in separate worktrees without rejection, and the run worktree is untouched until approval. Adapt ApproveCommitsClaimedFileAndDoneStatus to check the run-branch commit and the task worktree removal. Add a test where approving T2 after T1 with overlapping edits returns the conflict findings, counts attempt 1/3, and passes the conflict text as previousReview on re-spawn. Adapt SkipOnlyFailed to check that the task worktree and branch are removed and the Skipped status is committed. In WritableRepositoryToolsTests, remove the claims usage and Claims_RejectOtherTaskUntilOwnerReleases.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
@@ -259,7 +259,7 @@
           "title": "Runner, registry and UI tests",
           "description": "In ImplementationRunnerTests (ScriptedLLMService), check that the implementer\u0027s write_file lands in \u0060.tasks/Repo/T1\u0060 and not in the run worktree, that the AgentInfo of the implementer and reviewer carries that WorktreePath, and that after approval and merge the change is in the original repository with the task worktree gone. In ImplementationRegistryTests, add a case where a \u0060.tasks\u0060 folder under a plan directory is not listed as a run. Add a ClientApp node test (new runs.test.mjs, or a case in an existing file using harness.mjs) that renders an agentStarted event with a worktreePath and checks the path text appears.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs",
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.9789577,
+        "total": 6.7984568,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -648,7 +648,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.9023280,
+            "cost": 1.0906276,
             "sessionId": "a8ac5b5c-6939-4b4f-8f8a-ae7d7292eb95"
           },
           {
@@ -826,6 +826,72 @@
             "reasoningEffort": "medium",
             "cost": 0.0579518,
             "sessionId": "faf5caab-af46-4a86-961f-44b5479d84bf"
+          },
+          {
+            "agentId": "impl-17",
+            "role": "implementer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0659273,
+            "sessionId": "516d648c-9e18-4c59-994c-03ce17d5e7f0"
+          },
+          {
+            "agentId": "impl-18",
+            "role": "implementer",
+            "taskIds": [
+              "T4.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1548583,
+            "sessionId": "db350e54-91d4-462c-8c5a-e9a0b9e378dc"
+          },
+          {
+            "agentId": "impl-19",
+            "role": "implementer",
+            "taskIds": [
+              "T4.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2826668,
+            "sessionId": "c5d70acf-75e9-42d9-a71e-a895c63ddba8"
+          },
+          {
+            "agentId": "review-20",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0781193,
+            "sessionId": "aa3f447f-1777-4e85-b84b-f51af235da8a"
+          },
+          {
+            "agentId": "review-21",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0219558,
+            "sessionId": "b58fb74e-e627-43dd-ad7b-ecc13e64dd05"
+          },
+          {
+            "agentId": "review-22",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0276720,
+            "sessionId": "7a0a9ba1-9bd6-4c4b-9198-52fe143dde45"
           }
         ]
       }
