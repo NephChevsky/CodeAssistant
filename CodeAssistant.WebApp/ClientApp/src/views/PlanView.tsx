@@ -168,7 +168,7 @@ export function PlanView({ connected }: { connected: boolean }) {
           Feature
           <textarea
             value={description}
-            rows={4}
+            rows={12}
             placeholder="Describe the feature to plan"
             disabled={running}
             onChange={(e) => setDescription(e.target.value)}
