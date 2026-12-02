@@ -169,7 +169,7 @@
           "title": "View diff button in the Runs view",
           "description": "In RunsView.tsx:\n- Add \u0060const [branches, setBranches] = useState\u003CRunBranches | null\u003E(null)\u0060.\n- Add an effect keyed on \u0060[shown?.runId, state, connected]\u0060 that invokes \u0060GetRunBranches(shown.runId)\u0060 when connected and a run is shown. Guard with a disposed flag, set the result, and on error set null without overwriting the main error. Reset to null when the selected run changes.\n- Because \u0060state\u0060 changes on every state event (preparing \u2192 running \u2192 \u2026 \u2192 completed/stopped), the button appears once the worktree branch exists and disappears after a merge deleted it.\n- In the run header, before Cancel, render \u0060\u003Cbutton onClick={() =\u003E openCompareWindow(branches.repository, branches.sourceBranch!, branches.branch)} disabled={!connected}\u003EView diff\u003C/button\u003E\u0060 only when \u0060branches?.branchExists \u0026\u0026 branches.sourceBranch\u0060. Import openCompareWindow from \u0027../compare\u0027.\n- Add \u0060RunBranches\u0060 to the type imports.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/RunsView.tsx"
           ],
@@ -595,7 +595,7 @@
         "startedAt": "2026-12-02T13:38:59.9687469+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.5345431,
+        "total": 1.6826410,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -603,7 +603,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2638374,
+            "cost": 0.3245132,
             "sessionId": "b8e79940-8121-45b4-bf24-8efda6133cf0"
           },
           {
@@ -759,6 +759,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0374169,
             "sessionId": "abce7441-c264-41b3-b423-3211ef536979"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0534421,
+            "sessionId": "2083d2f4-013b-4a7f-87ef-6a3b385869dd"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0339800,
+            "sessionId": "40b393a6-c4de-4a87-ad4e-5737eb57fa69"
           }
         ]
       }
