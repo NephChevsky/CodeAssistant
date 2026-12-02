@@ -82,5 +82,11 @@ namespace CodeAssistant.Lib.Implementation
         Func<CancellationToken, Task<RunReport>>? GenerateReportAsync = null);
 
     public sealed record ImplementationResult(RunState Outcome, string Message, string Branch, string WorktreePath);
+
+    /// <summary>A task's own git worktree. <paramref name="BaseCommit"/> is where the task branch meets the run branch.</summary>
+    public sealed record TaskWorktree(string TaskId, string Path, string Branch, string BaseCommit);
+
+    /// <summary>Outcome of integrating a task into the run branch. On a conflict, <paramref name="Commit"/> is null and the run branch is merged into the task worktree.</summary>
+    public sealed record TaskIntegrationResult(bool Succeeded, string? Commit, IReadOnlyList<string> ConflictedFiles, string Output = "");
 }
 

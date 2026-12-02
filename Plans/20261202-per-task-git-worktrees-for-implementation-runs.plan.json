@@ -42,7 +42,7 @@
           "title": "Task worktree lifecycle in ImplementationWorkspace",
           "description": "Extend ImplementationWorkspace:\n- \u0060TaskBranch(taskId)\u0060 returns \u0060{Branch}--{taskId}\u0060. \u0060TaskWorktreePath(taskId)\u0060 returns \u0060{_planDirectory}/.tasks/{RepositoryName}/{taskId}\u0060. Validate the taskId with ValidatePathComponent and the git ref check.\n- \u0060GetOrCreateTaskWorktreeAsync(PlanTask task)\u0060, under \u0060_gate\u0060. If the directory exists, validate it with the same checks as the run-worktree resume: registered in \u0060worktree list\u0060, same common dir, toplevel equal to the path, current branch equal to the task branch. If only the branch exists, re-add the worktree from it. Otherwise call \u0060git worktree add -b \u003CtaskBranch\u003E \u003Cpath\u003E \u003Crun HEAD\u003E\u0060. Run RejectLinks before and after creating the directories. Record the base commit as \u0060merge-base \u003CtaskBranch\u003E \u003CBranch\u003E\u0060, recomputed on each call. Return a \u0060TaskWorktree\u0060 record (TaskId, Path, Branch, BaseCommit).\n- \u0060TaskChangedFilesAsync(task)\u0060 and \u0060TaskDiffAsync(task, paths)\u0060 delegate to the new GitClient helpers with ProtectedPaths excluded.\n- \u0060IntegrateTaskAsync(PlanTask task, CancellationToken)\u0060, under \u0060_gate\u0060. Steps: CommitAllAsync in the task worktree (message \u0060\u003Cid\u003E: \u003Ctitle\u003E\u0060, protected paths excluded); MergeSquashAsync of the task branch in the run worktree; on success, commit the squashed files together with PlanJsonRelativePath as \u0060\u003Cid\u003E: \u003Ctitle\u003E\u0060 (paths from \u0060diff --cached --name-only\u0060); then remove the task worktree and branch and empty parent folders, and return \u0060TaskIntegrationResult(true, sha, [])\u0060. On squash conflict: the squash is already reset; run MergeNoCommitAsync of the run branch in the task worktree and return \u0060TaskIntegrationResult(false, null, conflictedFiles, output)\u0060 without removing anything. If the merge into the task worktree is clean (the conflict came from the squash only), leave it uncommitted for the implementer and still report a failure, so the integration is reviewed again.\n- \u0060DiscardTaskAsync(task)\u0060: force-removes the task worktree when present, deletes the task branch when present, and deletes empty \u0060.tasks/{Repo}\u0060 and \u0060.tasks\u0060 folders.\n- OpenAsync resume: after the InProgress-to-Todo reset, call DiscardTaskAsync for Done or Skipped tasks that still have a task worktree or branch, and keep the others. Expose \u0060HasTaskWorktree(taskId)\u0060 for the resume note.\n- MergeAsync: after a successful merge with a clean run worktree, discard any remaining task worktrees and branches (best effort, before the run worktree removal) so \u0060_planDirectory\u0060 can be deleted. If any remaining task worktree has outstanding changes, keep it and report its location the same way as for the run worktree.\n- Remove the now-unused CommitTaskAsync, RestoreAsync and DiffAsync, or keep only what other callers need.",
           "complexity": "high",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
             "CodeAssistant.Lib/Implementation/ImplementationModels.cs"
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.2255018,
+        "total": 3.1039602,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -648,7 +648,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2845196,
+            "cost": 0.4225626,
             "sessionId": "a8ac5b5c-6939-4b4f-8f8a-ae7d7292eb95"
           },
           {
@@ -725,8 +725,19 @@
             ],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.2244248,
+            "cost": 1.3322330,
             "sessionId": "5538f98d-ae88-4f58-b8b7-3b3e2e9c691f"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.6326072,
+            "sessionId": "db26fdb0-bdde-416d-afed-0f3941b4a63b"
           }
         ]
       }

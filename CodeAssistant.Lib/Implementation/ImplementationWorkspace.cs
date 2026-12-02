@@ -7,6 +7,7 @@ namespace CodeAssistant.Lib.Implementation
 {
     internal sealed class ImplementationWorkspace
     {
+        private const string TasksFolder = ".tasks";
         private readonly GitClient _git;
         private readonly SemaphoreSlim _gate = new(1, 1);
         private readonly string _planDirectory;
@@ -24,11 +25,13 @@ namespace CodeAssistant.Lib.Implementation
             IsResumed = isResumed;
             _git = git;
             _planDirectory = Path.GetDirectoryName(worktreePath)!;
+            RepositoryName = Path.GetFileName(worktreePath);
             PlanJsonRelativePath = $"Plans/{planId}.plan.json";
             ProtectedPaths = Array.AsReadOnly(new[] { $"Plans/{planId}.plan.md", PlanJsonRelativePath });
         }
 
         public string RepositoryRoot { get; }
+        public string RepositoryName { get; }
         public string WorktreePath { get; }
         public string Branch { get; }
         public string BaseCommit { get; }
@@ -58,6 +61,8 @@ namespace CodeAssistant.Lib.Implementation
             await ReadPlanAsync(jsonPath, cancellationToken);
             ValidatePathComponent(request.PlanId, "PlanId");
             ValidatePathComponent(request.RepositoryName, "RepositoryName");
+            if (string.Equals(request.RepositoryName, TasksFolder, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException($"RepositoryName must not be '{TasksFolder}'.");
             string branch = options.BranchPrefix + request.PlanId;
             string worktreesRoot = Path.GetFullPath(options.WorktreesRoot);
             string worktreePath = Path.GetFullPath(Path.Combine(worktreesRoot, request.PlanId, request.RepositoryName));
@@ -68,22 +73,7 @@ namespace CodeAssistant.Lib.Implementation
             bool resumed = Directory.Exists(worktreePath);
             if (resumed)
             {
-                try
-                {
-                    string repoCommon = (await GitOutputAsync(repositoryRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
-                    string treeCommon = (await GitOutputAsync(worktreePath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
-                    string treeRoot = (await GitOutputAsync(worktreePath, ["rev-parse", "--show-toplevel"])).TrimEnd('\r', '\n');
-                    string worktrees = await GitOutputAsync(repositoryRoot, ["worktree", "list", "--porcelain", "-z"]);
-                    bool registered = worktrees.Split('\0', StringSplitOptions.RemoveEmptyEntries)
-                        .Where(entry => entry.StartsWith("worktree ", StringComparison.Ordinal))
-                        .Any(entry => SamePath(entry["worktree ".Length..], worktreePath));
-                    if (!registered || !SamePath(repoCommon, treeCommon) || !SamePath(treeRoot, worktreePath) || await git.GetCurrentBranchAsync(worktreePath) != branch)
-                        throw new InvalidOperationException($"Existing directory '{worktreePath}' is not the expected worktree and branch of the repository.");
-                }
-                catch (GitException ex)
-                {
-                    throw new InvalidOperationException($"Existing directory '{worktreePath}' is not a worktree of the repository: {ex.Output}", ex);
-                }
+                await ValidateExistingWorktreeAsync(git, repositoryRoot, worktreePath, branch);
             }
             else
             {
@@ -114,7 +104,15 @@ namespace CodeAssistant.Lib.Implementation
             if (reset)
                 await File.WriteAllTextAsync(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.json"), FeaturePlanJson.Serialize(plan), cancellationToken);
             string baseCommit = await git.MergeBaseAsync(repositoryRoot, branch, originalHead);
-            return new ImplementationWorkspace(repositoryRoot, worktreePath, branch, baseCommit, request.PlanId, plan, resumed, git);
+            var workspace = new ImplementationWorkspace(repositoryRoot, worktreePath, branch, baseCommit, request.PlanId, plan, resumed, git);
+            foreach (PlanTask task in plan.Phases.SelectMany(phase => phase.Tasks))
+            {
+                if (task.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped) || !IsSafeTaskId(task.Id)) continue;
+                // Leftovers of finished tasks are disposable; a failed cleanup must not block the resume.
+                try { await workspace.DiscardTaskCoreAsync(workspace.TaskWorktreePath(task.Id), workspace.TaskBranch(task.Id)); }
+                catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException) { }
+            }
+            return workspace;
         }
 
         /// <summary>Appends a run entry to the plan costs; every later plan write replaces it with a fresh snapshot.</summary>
@@ -215,6 +213,255 @@ namespace CodeAssistant.Lib.Implementation
             await _gate.WaitAsync(cancellationToken);
             try { await _git.RestoreAsync(WorktreePath, paths); }
             finally { _gate.Release(); }
+        }
+
+        public string TaskBranch(string taskId)
+        {
+            ValidateTaskId(taskId);
+            return $"{Branch}--{taskId}";
+        }
+
+        public string TaskWorktreePath(string taskId)
+        {
+            ValidateTaskId(taskId);
+            return Path.GetFullPath(Path.Combine(_planDirectory, TasksFolder, RepositoryName, taskId));
+        }
+
+        public bool HasTaskWorktree(string taskId) => IsSafeTaskId(taskId) && Directory.Exists(TaskWorktreePath(taskId));
+
+        public async Task<TaskWorktree> GetOrCreateTaskWorktreeAsync(PlanTask task, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            (string path, string branch) = await ResolveTaskAsync(task.Id);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                RejectLinks(path);
+                if (Directory.Exists(path))
+                {
+                    await ValidateExistingWorktreeAsync(_git, RepositoryRoot, path, branch);
+                }
+                else
+                {
+                    if (Path.Exists(path))
+                        throw new InvalidOperationException($"Task worktree path '{path}' already exists and is not a directory.");
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    RejectLinks(path);
+                    // A worktree whose directory was deleted stays registered and blocks a new 'worktree add'.
+                    if ((await ListWorktreePathsAsync(RepositoryRoot)).Any(registered => SamePath(registered, path)))
+                        await GitOutputAsync(RepositoryRoot, ["worktree", "prune"]);
+                    string runHead = await _git.GetHeadAsync(WorktreePath);
+                    await _git.AddWorktreeAsync(RepositoryRoot, path, branch, runHead);
+                    RejectLinks(path);
+                }
+                return new TaskWorktree(task.Id, path, branch, await TaskBaseCommitAsync(path, branch));
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task<IReadOnlyList<string>> TaskChangedFilesAsync(PlanTask task, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            (string path, string branch) = await ResolveTaskAsync(task.Id);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                EnsureTaskWorktreeExists(path);
+                return await _git.ChangedFilesAsync(path, await TaskBaseCommitAsync(path, branch), ProtectedPaths);
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task<string> TaskDiffAsync(PlanTask task, IReadOnlyCollection<string>? paths, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            (string path, string branch) = await ResolveTaskAsync(task.Id);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                EnsureTaskWorktreeExists(path);
+                string baseCommit = await TaskBaseCommitAsync(path, branch);
+                IReadOnlyCollection<string> selection = paths is null
+                    ? await _git.ChangedFilesAsync(path, baseCommit, ProtectedPaths)
+                    : paths.Where(candidate => !IsProtected(candidate)).ToArray();
+                return await _git.DiffFromAsync(path, baseCommit, selection);
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task<TaskIntegrationResult> IntegrateTaskAsync(PlanTask task, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            (string path, string branch) = await ResolveTaskAsync(task.Id);
+            await _gate.WaitAsync(cancellationToken);
+            try
+            {
+                EnsureTaskWorktreeExists(path);
+                RejectLinks(path);
+                await ValidateExistingWorktreeAsync(_git, RepositoryRoot, path, branch);
+                string message = $"{task.Id}: {task.Title}";
+                // CommitAllAsync commits the whole index, so protected plan files must not carry staged task changes.
+                await ResetProtectedPathsAsync(path);
+                await _git.CommitAllAsync(path, ProtectedPaths, message);
+
+                MergeResult squash = await _git.MergeSquashAsync(WorktreePath, branch);
+                if (!squash.Succeeded)
+                {
+                    IReadOnlyList<string> taskConflicts = await _git.MergeNoCommitAsync(path, Branch);
+                    string output = squash.Output;
+                    if (taskConflicts.Count == 0)
+                        output += await HasMergeHeadAsync(path)
+                            ? $"\nThe run branch '{Branch}' merged into the task worktree without conflicts; the merge is left uncommitted at {path}."
+                            : $"\nThe run branch '{Branch}' could not be merged into the task worktree at {path}.";
+                    IReadOnlyList<string> conflicts = taskConflicts.Count > 0 ? taskConflicts : squash.ConflictedFiles ?? [];
+                    return new TaskIntegrationResult(false, null, conflicts, output);
+                }
+
+                string staged = await GitOutputAsync(WorktreePath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+                string[] files = staged.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+                    .Append(PlanJsonRelativePath).Distinct(StringComparer.Ordinal).ToArray();
+                string? sha = await _git.CommitAsync(WorktreePath, files, message);
+                string cleanup = string.Empty;
+                try { await DiscardTaskCoreAsync(path, branch); }
+                catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    cleanup = $"Integrated, but the task worktree '{path}' or branch '{branch}' could not be removed: {(ex as GitException)?.Output ?? ex.Message}";
+                }
+                return new TaskIntegrationResult(true, sha, [], cleanup);
+            }
+            finally { _gate.Release(); }
+        }
+
+        public async Task DiscardTaskAsync(PlanTask task, CancellationToken cancellationToken = default)
+        {
+            ArgumentNullException.ThrowIfNull(task);
+            (string path, string branch) = await ResolveTaskAsync(task.Id);
+            await _gate.WaitAsync(cancellationToken);
+            try { await DiscardTaskCoreAsync(path, branch); }
+            finally { _gate.Release(); }
+        }
+
+        private async Task DiscardTaskCoreAsync(string path, string branch)
+        {
+            if ((await ListWorktreePathsAsync(RepositoryRoot)).Any(registered => SamePath(registered, path)))
+            {
+                RejectLinks(path);
+                await _git.RemoveWorktreeAsync(RepositoryRoot, path);
+            }
+            if (await _git.BranchExistsAsync(RepositoryRoot, branch))
+                await _git.DeleteBranchAsync(RepositoryRoot, branch);
+            DeleteEmptyTaskFolders();
+        }
+
+        /// <summary>Removes clean task worktrees and all task branches; returns a note for each worktree kept because of changes.</summary>
+        private async Task<string> CleanupTaskWorktreesAsync()
+        {
+            var kept = new System.Text.StringBuilder();
+            string repositoryTasks = Path.Combine(_planDirectory, TasksFolder, RepositoryName);
+            try
+            {
+                foreach (string registered in await ListWorktreePathsAsync(RepositoryRoot))
+                {
+                    string? parent = Path.GetDirectoryName(Path.GetFullPath(registered));
+                    if (parent is null || !SamePath(parent, repositoryTasks)) continue;
+                    string path = Path.GetFullPath(registered);
+                    try
+                    {
+                        if (Directory.Exists(path))
+                        {
+                            RejectLinks(path);
+                            string outstanding = await _git.OutstandingChangesAsync(path);
+                            if (outstanding.Length > 0)
+                            {
+                                kept.Append($"\nMerge succeeded; task worktree kept at {path} because of uncommitted changes:\n{outstanding}");
+                                continue;
+                            }
+                        }
+                        await _git.RemoveWorktreeAsync(RepositoryRoot, path);
+                    }
+                    catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                    {
+                        kept.Append($"\nMerge succeeded; task worktree kept at {path} because it could not be removed: {(ex as GitException)?.Output ?? ex.Message}");
+                    }
+                }
+                foreach (string taskBranch in await _git.ListLocalBranchesAsync(RepositoryRoot))
+                {
+                    if (!taskBranch.StartsWith(Branch + "--", StringComparison.Ordinal)) continue;
+                    // A branch still checked out in a kept worktree cannot be deleted and is kept with it.
+                    try { await _git.DeleteBranchAsync(RepositoryRoot, taskBranch); }
+                    catch (GitException) { }
+                }
+            }
+            catch (GitException) { }
+            DeleteEmptyTaskFolders();
+            return kept.ToString();
+        }
+
+        private void DeleteEmptyTaskFolders()
+        {
+            string tasksRoot = Path.Combine(_planDirectory, TasksFolder);
+            foreach (string directory in new[] { Path.Combine(tasksRoot, RepositoryName), tasksRoot })
+            {
+                try
+                {
+                    if (Directory.Exists(directory) && !Directory.EnumerateFileSystemEntries(directory).Any())
+                        Directory.Delete(directory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            }
+        }
+
+        private async Task<(string Path, string Branch)> ResolveTaskAsync(string taskId)
+        {
+            string branch = TaskBranch(taskId);
+            if (!await _git.ValidateBranchNameAsync(branch))
+                throw new InvalidOperationException($"TaskId '{taskId}' does not form a valid git branch name ('{branch}').");
+            return (TaskWorktreePath(taskId), branch);
+        }
+
+        private static void EnsureTaskWorktreeExists(string path)
+        {
+            if (!Directory.Exists(path))
+                throw new InvalidOperationException($"Task worktree '{path}' does not exist.");
+        }
+
+        private async Task<string> TaskBaseCommitAsync(string path, string branch)
+        {
+            // While a merge of the run branch is unfinished, the merged run commit becomes the base once it is committed.
+            if (await HasMergeHeadAsync(path))
+                return (await GitOutputAsync(path, ["rev-parse", "--verify", "MERGE_HEAD"])).Trim();
+            return await _git.MergeBaseAsync(RepositoryRoot, "refs/heads/" + branch, "refs/heads/" + Branch);
+        }
+
+        private static async Task<bool> HasMergeHeadAsync(string dir)
+        {
+            try
+            {
+                await GitOutputAsync(dir, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
+                return true;
+            }
+            catch (GitException) { return false; }
+        }
+
+        /// <summary>Resets the protected plan files in a task worktree to the committed (or merged-in run) version.</summary>
+        private async Task ResetProtectedPathsAsync(string dir)
+        {
+            string source = await HasMergeHeadAsync(dir) ? "MERGE_HEAD" : "HEAD";
+            foreach (string path in ProtectedPaths)
+            {
+                RejectLinks(Path.Combine(dir, path));
+                if ((await GitOutputAsync(dir, ["ls-tree", "-z", "--name-only", source, "--", path])).Length > 0)
+                    await GitOutputAsync(dir, ["checkout", source, "--", path]);
+                else
+                    await GitOutputAsync(dir, ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", path]);
+            }
+        }
+
+        private bool IsProtected(string path)
+        {
+            string normalized = path.Replace('\\', '/');
+            return ProtectedPaths.Any(candidate => string.Equals(candidate, normalized,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
         }
 
         public async Task<MergeResult> MergeAsync(CancellationToken cancellationToken = default)
@@ -349,11 +596,12 @@ namespace CodeAssistant.Lib.Implementation
                     if (outstanding.Length > 0)
                         return new MergeResult(true, result.Output + $"\nMerge succeeded; worktree kept at {WorktreePath} because of uncommitted changes:\n" + outstanding);
                     // A clean porcelain status excludes only ignored, disposable build output.
+                    string keptTasks = await CleanupTaskWorktreesAsync();
                     await _git.RemoveWorktreeAsync(RepositoryRoot, WorktreePath);
                     await _git.DeleteBranchAsync(RepositoryRoot, Branch);
                     if (Directory.Exists(_planDirectory) && !Directory.EnumerateFileSystemEntries(_planDirectory).Any())
                         Directory.Delete(_planDirectory);
-                    return result;
+                    return keptTasks.Length == 0 ? result : result with { Output = result.Output + keptTasks };
                 }
                 finally
                 {
@@ -435,6 +683,44 @@ namespace CodeAssistant.Lib.Implementation
         {
             if (string.IsNullOrWhiteSpace(component) || component.Contains("..", StringComparison.Ordinal) || component.IndexOfAny(['/', '\\']) >= 0)
                 throw new InvalidOperationException($"{name} must be a single safe path component without '..'.");
+        }
+
+        private static void ValidateTaskId(string taskId)
+        {
+            ValidatePathComponent(taskId, "TaskId");
+            if (taskId == "." || taskId.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                throw new InvalidOperationException("TaskId must be a single safe path component without '..'.");
+        }
+
+        private static bool IsSafeTaskId(string taskId)
+        {
+            try { ValidateTaskId(taskId); return true; }
+            catch (InvalidOperationException) { return false; }
+        }
+
+        private static async Task<IReadOnlyList<string>> ListWorktreePathsAsync(string repositoryRoot)
+        {
+            string worktrees = await GitOutputAsync(repositoryRoot, ["worktree", "list", "--porcelain", "-z"]);
+            return worktrees.Split('\0', StringSplitOptions.RemoveEmptyEntries)
+                .Where(entry => entry.StartsWith("worktree ", StringComparison.Ordinal))
+                .Select(entry => entry["worktree ".Length..]).ToArray();
+        }
+
+        private static async Task ValidateExistingWorktreeAsync(GitClient git, string repositoryRoot, string worktreePath, string branch)
+        {
+            try
+            {
+                string repoCommon = (await GitOutputAsync(repositoryRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
+                string treeCommon = (await GitOutputAsync(worktreePath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
+                string treeRoot = (await GitOutputAsync(worktreePath, ["rev-parse", "--show-toplevel"])).TrimEnd('\r', '\n');
+                bool registered = (await ListWorktreePathsAsync(repositoryRoot)).Any(path => SamePath(path, worktreePath));
+                if (!registered || !SamePath(repoCommon, treeCommon) || !SamePath(treeRoot, worktreePath) || await git.GetCurrentBranchAsync(worktreePath) != branch)
+                    throw new InvalidOperationException($"Existing directory '{worktreePath}' is not the expected worktree and branch of the repository.");
+            }
+            catch (GitException ex)
+            {
+                throw new InvalidOperationException($"Existing directory '{worktreePath}' is not a worktree of the repository: {ex.Output}", ex);
+            }
         }
 
         private static void ValidatePlanDestinations(string worktreePath, string planId)
