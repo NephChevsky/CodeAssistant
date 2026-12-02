@@ -91,7 +91,7 @@
           "title": "Sub-agents work in the task worktree",
           "description": "Change ISubAgentRunner.RunImplementerAsync and RunReviewerAsync to receive the TaskWorktree. In SubAgentRunner:\n- The implementer gets \u0060RepositorySandbox(taskWorktree.Path, \u2026)\u0060 for its read-only and writable tools.\n- After completion, and in the reminder-exhaustion path, \u0060FilesChanged = await _workspace.TaskChangedFilesAsync(task)\u0060.\n- The reviewer gets a sandbox on the task worktree. Its initial diff is \u0060TaskDiffAsync(task, report.FilesChanged)\u0060, truncated as today, and git_diff uses \u0060(paths, ct) =\u003E _workspace.TaskDiffAsync(task, paths, ct)\u0060.\n- Implementer and reviewer AgentInfo carry \u0060WorktreePath = taskWorktree.Path\u0060.\n- The reporter and orchestrator keep using \u0060_workspace.WorktreePath\u0060.\nRemove claims from the constructor and from ImplementationRunner.OrchestrateAsync. Update the class summary comment.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/ISubAgentRunner.cs",
             "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 4.1046134,
+        "total": 4.1248293,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -769,7 +769,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.038348,
+            "cost": 0.0585639,
             "sessionId": "04d19e2d-31b5-41be-ab64-2cfc94cb0e8c"
           },
           {

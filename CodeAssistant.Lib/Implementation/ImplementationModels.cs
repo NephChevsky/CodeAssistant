@@ -38,7 +38,7 @@ namespace CodeAssistant.Lib.Implementation
         Reporter,
     }
 
-    public sealed record AgentInfo(string Id, AgentRole Role, IReadOnlyList<string> TaskIds, string Model, string ReasoningEffort);
+    public sealed record AgentInfo(string Id, AgentRole Role, IReadOnlyList<string> TaskIds, string Model, string ReasoningEffort, string? WorktreePath = null);
 
     public sealed record CommandReport(string Command, string Outcome);
 

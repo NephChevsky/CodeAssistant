@@ -59,7 +59,7 @@ namespace CodeAssistant.Lib.Implementation
                 interaction.OnTaskStatusChanged(task.Id, task.Status);
 
             ImplementationPrompts prompts = new(promptLibrary);
-                SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, git, interaction, costs);
+            SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, git, interaction, costs);
             AgentConversation? conversation = null;
             void Invoked(string name, string detail)
             {

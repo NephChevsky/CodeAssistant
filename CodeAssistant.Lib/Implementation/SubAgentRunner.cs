@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 
 namespace CodeAssistant.Lib.Implementation
 {
-    /// <summary>Creates isolated role sessions in the shared worktree, using run-wide cost tracking.</summary>
+    /// <summary>Creates isolated role sessions, using run-wide cost tracking. Implementers and reviewers work in their task worktree; the reporter uses the run worktree.</summary>
     internal sealed class SubAgentRunner : ISubAgentRunner
     {
         private readonly ILLMService _llm;
@@ -16,7 +16,7 @@ namespace CodeAssistant.Lib.Implementation
         private readonly PlannerOptions _plannerOptions;
         private readonly ImplementationPrompts _prompts;
         private readonly ImplementationWorkspace _workspace;
-            private readonly GitClient _git;
+        private readonly GitClient _git;
         private readonly IImplementationInteraction _interaction;
         private readonly RunCostTracker _costs;
         private int _nextAgentId;
@@ -28,18 +28,18 @@ namespace CodeAssistant.Lib.Implementation
             _workspace = workspace; _git = git; _interaction = interaction; _costs = costs;
         }
 
-        public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
+        public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, TaskWorktree taskWorktree, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
         {
             if (tasks.Count != 1) throw new ArgumentException("Each implementer must be bound to exactly one task.", nameof(tasks));
             PlanTask task = tasks[0];
             string id = $"impl-{Interlocked.Increment(ref _nextAgentId)}";
             string summary = "Implementer did not complete.";
-            AgentInfo info = new(id, AgentRole.Implementer, [task.Id], model.Model, model.ReasoningEffort);
+            AgentInfo info = new(id, AgentRole.Implementer, [task.Id], model.Model, model.ReasoningEffort, taskWorktree.Path);
             _costs.Register(info);
             _interaction.OnAgentStarted(info);
             try
             {
-                RepositorySandbox sandbox = new(_workspace.WorktreePath, _plannerOptions.ExcludedDirectories);
+                RepositorySandbox sandbox = new(taskWorktree.Path, _plannerOptions.ExcludedDirectories);
                 AgentConversation? conversation = null;
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ImplementerTools completion = new(task.Id, Invoked);
@@ -58,46 +58,34 @@ namespace CodeAssistant.Lib.Implementation
                 {
                     TaskReport report = await conversation.AwaitCompletionAsync(prompt, completion.TakeReport, _prompts.ImplementerReminder(), _options.MaxCompletionReminders, cancellationToken);
                     summary = report.Summary;
-                    return report with { FilesChanged = await ChangedFilesAsync(cancellationToken) };
+                    return report with { FilesChanged = (await _workspace.TaskChangedFilesAsync(task, cancellationToken)).ToArray() };
                 }
                 catch (InvalidOperationException ex) when (IsReminderExhaustion(ex))
                 {
-                    return new TaskReport(task.Id, false, summary, [], await ChangedFilesAsync(cancellationToken), [], ex.Message);
+                    return new TaskReport(task.Id, false, summary, [], (await _workspace.TaskChangedFilesAsync(task, cancellationToken)).ToArray(), [], ex.Message);
                 }
             }
             finally { _interaction.OnAgentFinished(id, summary); }
         }
 
-        // Temporary: lists all outstanding worktree changes until per-task worktrees give an exact per-task diff.
-        private async Task<string[]> ChangedFilesAsync(CancellationToken cancellationToken)
-        {
-            string status = await _workspace.OutstandingChangesAsync(cancellationToken);
-            return status.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                .Select(line => line.TrimEnd('\r'))
-                .Where(line => line.Length > 3)
-                .Select(line => line[3..].Split(" -> ")[^1].Trim('"'))
-                .Except(_workspace.ProtectedPaths, StringComparer.Ordinal)
-                .ToArray();
-        }
-
-        public async Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskReport report, AgentModel model, CancellationToken cancellationToken)
+        public async Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskWorktree taskWorktree, TaskReport report, AgentModel model, CancellationToken cancellationToken)
         {
             string id = $"review-{Interlocked.Increment(ref _nextAgentId)}";
             string summary = "Reviewer did not submit a review.";
-            AgentInfo info = new(id, AgentRole.Reviewer, [task.Id], model.Model, model.ReasoningEffort);
+            AgentInfo info = new(id, AgentRole.Reviewer, [task.Id], model.Model, model.ReasoningEffort, taskWorktree.Path);
             _costs.Register(info);
             _interaction.OnAgentStarted(info);
             try
             {
-                string diff = await _workspace.DiffAsync(report.FilesChanged, cancellationToken);
+                string diff = await _workspace.TaskDiffAsync(task, report.FilesChanged, cancellationToken);
                 int limit = Math.Max(0, _options.MaxCommandOutputChars);
                 if (diff.Length > limit) diff = diff[..limit] + "\n[Diff truncated.]";
-                RepositorySandbox sandbox = new(_workspace.WorktreePath, _plannerOptions.ExcludedDirectories);
+                RepositorySandbox sandbox = new(taskWorktree.Path, _plannerOptions.ExcludedDirectories);
                 AgentConversation? conversation = null;
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ReviewerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked, _workspace.DiffAsync),
+                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked, (paths, ct) => _workspace.TaskDiffAsync(task, paths, ct)),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {

@@ -74,6 +74,7 @@ namespace CodeAssistant.Lib.Tools
             await _transition.WaitAsync(cancellationToken);
             List<PlanTask> selected = [];
             AgentModel selectedModel;
+            IReadOnlyDictionary<string, TaskWorktree> taskWorktrees;
             try
             {
                 List<string> errors = [];
@@ -124,8 +125,10 @@ namespace CodeAssistant.Lib.Tools
                         state.Running = true;
                     }
                 }
+                Dictionary<string, TaskWorktree> worktrees = [];
                 try
                 {
+                    foreach (PlanTask task in selected) worktrees[task.Id] = await _workspace.GetOrCreateTaskWorktreeAsync(task, cancellationToken);
                     foreach (PlanTask task in selected) await SetStatusAsync(task, PlanTaskStatus.InProgress, cancellationToken);
                 }
                 catch
@@ -133,6 +136,7 @@ namespace CodeAssistant.Lib.Tools
                     lock (_lock) foreach (PlanTask task in selected) _states[task.Id].Running = false;
                     throw;
                 }
+                taskWorktrees = worktrees;
             }
             finally { _transition.Release(); }
 
@@ -142,7 +146,7 @@ namespace CodeAssistant.Lib.Tools
                 {
                     string? previous;
                     lock (_lock) previous = _states[task.Id].LastReview;
-                    TaskReport report = await _runner.RunImplementerAsync([task], instructions, previous, selectedModel, cancellationToken);
+                    TaskReport report = await _runner.RunImplementerAsync([task], taskWorktrees[task.Id], instructions, previous, selectedModel, cancellationToken);
                     lock (_lock) { _states[task.Id].PendingReport = report.Completed ? report : null; _states[task.Id].LastFiles = report.FilesChanged; }
                     return report;
                 }
@@ -158,6 +162,7 @@ namespace CodeAssistant.Lib.Tools
             cancellationToken = linked.Token;
             PlanTask? task;
             TaskReport report;
+            TaskWorktree taskWorktree;
             AgentModel selectedModel;
             await _transition.WaitAsync(cancellationToken);
             try
@@ -173,13 +178,14 @@ namespace CodeAssistant.Lib.Tools
                 }
                 selectedModel = ModelSelector.Select(_options, [task], null, model, reasoningEffort, out string? error);
                 if (error is not null) return "Rejected: " + error;
+                taskWorktree = await _workspace.GetOrCreateTaskWorktreeAsync(task, cancellationToken);
                 lock (_lock) state.Running = true;
             }
             finally { _transition.Release(); }
 
             try
             {
-                ReviewReport? review = await _runner.RunReviewerAsync(task, report, selectedModel, cancellationToken);
+                ReviewReport? review = await _runner.RunReviewerAsync(task, taskWorktree, report, selectedModel, cancellationToken);
                 await _transition.WaitAsync(cancellationToken);
                 try
                 {

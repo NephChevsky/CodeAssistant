@@ -186,17 +186,17 @@ public sealed class OrchestratorToolsTests
         public ReviewVerdict Verdict { get; set; } = ReviewVerdict.Reject;
         public Func<PlanTask, string?, Task<TaskReport>>? Implement { get; set; }
 
-        public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
+        public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, TaskWorktree taskWorktree, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
         {
             PlanTask task = Assert.Single(tasks);
             PreviousReviews.Enqueue(previousReview);
             if (Implement is not null) return await Implement(task, previousReview);
             string path = task.Id == "T1" ? "task.txt" : "other.txt";
-            await File.WriteAllTextAsync(Path.Combine(workspace.WorktreePath, path), task.Id + " change\n", cancellationToken);
+            await File.WriteAllTextAsync(Path.Combine(taskWorktree.Path, path), task.Id + " change\n", cancellationToken);
             return Report(task.Id) with { FilesChanged = [path] };
         }
 
-        public Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskReport report, AgentModel model, CancellationToken cancellationToken) =>
+        public Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskWorktree taskWorktree, TaskReport report, AgentModel model, CancellationToken cancellationToken) =>
             Task.FromResult<ReviewReport?>(new(task.Id, Verdict, ["fix the test"], "verified"));
 
         public Task<RunReport> RunReporterAsync(string summary, string diffStat, CancellationToken cancellationToken) => throw new NotSupportedException();
