@@ -280,7 +280,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                 const { event, index } = item;
                 switch (event.type) {
                   case 'agentStarted':
-                    return <div key={event.seq} className={`agent-label agent-${event.data.role}`}>{label(event.data.role)} {event.data.id}{event.data.taskIds.length > 0 && ` · ${event.data.taskIds.join(', ')}`} · {event.data.model}/{event.data.reasoningEffort}</div>;
+                    return <div key={event.seq} className={`agent-label agent-${event.data.role}`}>{label(event.data.role)} {event.data.id}{event.data.taskIds.length > 0 && ` · ${event.data.taskIds.join(', ')}`} · {event.data.model}/{event.data.reasoningEffort}{event.data.worktreePath && <> · <code>{event.data.worktreePath}</code></>}</div>;
                   case 'message':
                     return <div key={event.seq} className="message message-assistant"><span className={`agent-label agent-${roleClass(event.data.agentId)}`}>{agentLabel(event.data.agentId)}</span><Markdown text={event.data.markdown} /></div>;
                   case 'tool':

@@ -80,6 +80,7 @@ namespace CodeAssistant.WebApp.Services
                     foreach (string repositoryDirectory in Directories(planDirectory))
                     {
                         string repository = Path.GetFileName(repositoryDirectory);
+                        if (repository.StartsWith('.')) continue;
                         List<int> matching = Enumerable.Range(0, summaries.Count).Where(index =>
                             PathComparer.Equals(summaries[index].PlanId, planId)
                             && PathComparer.Equals(summaries[index].Repository, repository)).ToList();

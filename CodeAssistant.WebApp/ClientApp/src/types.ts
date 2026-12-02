@@ -46,6 +46,7 @@ export type AgentInfo = {
   taskIds: string[];
   model: string;
   reasoningEffort: string;
+  worktreePath?: string | null;
 };
 
 export type PlanTaskStatus = 'todo' | 'inProgress' | 'done' | 'failed' | 'skipped';

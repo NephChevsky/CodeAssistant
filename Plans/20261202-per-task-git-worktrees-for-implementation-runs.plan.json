@@ -113,7 +113,7 @@
           "title": "Orchestrator integration, conflict and skip flow",
           "description": "In OrchestratorTools (constructor without FileClaims):\n- SpawnImplementerAsync: inside the \u0060_transition\u0060 section, after validation and before setting InProgress, call \u0060GetOrCreateTaskWorktreeAsync\u0060 for each selected task and pass the result to the runner. Creation failures reset Running and return an error.\n- SpawnReviewerAsync on Approve: SetStatus(Done), then \u0060IntegrateTaskAsync\u0060. On success, return \u0060{id}: approved, committed {sha}\u0060.\n- On an integration conflict: revert the status to InProgress and count an attempt (\u0060\u002B\u002Bstate.Attempts\u0060). Set LastReview to \u0060Integration conflict with the run branch; the run branch was merged into your worktree with conflict markers in: \u003Cfiles\u003E. Resolve them, keep both intents, rebuild and test.\u0060 plus the git output, truncated with Truncate-like limits. Return a re-spawn instruction, or Failed with ask_user once the attempts reach MaxAttemptsPerTask, mirroring the rejection path.\n- On an integration exception: revert to InProgress and rethrow.\n- SkipTaskAsync: call DiscardTaskAsync instead of RestoreAsync, then SetStatus(Skipped) and CommitPlanAsync.\n- The feedback-round reopening of Done tasks creates a fresh worktree through GetOrCreateTaskWorktreeAsync.\nIn ImplementationRunner, extend the resume note to list the unfinished tasks whose worktree is kept with partial work.",
           "complexity": "high",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
             "CodeAssistant.Lib/Implementation/ImplementationRunner.cs"
@@ -163,7 +163,7 @@
           "title": "Registry ignores .tasks; Runs tab shows worktree path",
           "description": "In ImplementationRegistry.List, skip repository directories whose name starts with \u0027.\u0027 (the \u0060.tasks\u0060 folder). In types.ts, add \u0060worktreePath?: string | null\u0060 to the AgentInfo type. In RunsView.tsx, for \u0060agentStarted\u0060 events with a worktreePath, append \u0060 \u00B7 \u003Ccode\u003E{worktreePath}\u003C/code\u003E\u0060 (or a title tooltip) to the agent label line. Check that PlanLibrary still resolves only \u0060WorktreesRoot/{planId}/{repo}\u0060 (no change expected).",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Services/ImplementationRegistry.cs",
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 4.1248293,
+        "total": 5.7095669,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -648,7 +648,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.7203536,
+            "cost": 0.9023280,
             "sessionId": "a8ac5b5c-6939-4b4f-8f8a-ae7d7292eb95"
           },
           {
@@ -782,6 +782,50 @@
             "reasoningEffort": "medium",
             "cost": 0.0447541,
             "sessionId": "e76b6fa2-60cc-43be-a5c0-efac710e3486"
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.9136402,
+            "sessionId": "df2b3f33-d67d-4f2e-bef4-369af23c8125"
+          },
+          {
+            "agentId": "impl-14",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2336716,
+            "sessionId": "352dce63-197a-4263-b2bb-dd326557b77a"
+          },
+          {
+            "agentId": "review-15",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1974996,
+            "sessionId": "b08d88c2-d848-4d0a-89c8-52c72ca6ceee"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0579518,
+            "sessionId": "faf5caab-af46-4a86-961f-44b5479d84bf"
           }
         ]
       }
