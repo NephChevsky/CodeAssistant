@@ -21,11 +21,11 @@ namespace CodeAssistant.Lib.Tools
             public int Attempts;
             public string? LastReview;
             public TaskReport? PendingReport;
+            public IReadOnlyList<string> LastFiles = [];
             public bool Running;
         }
 
         private readonly ImplementationWorkspace _workspace;
-        private readonly FileClaims _claims;
         private readonly ISubAgentRunner _runner;
         private readonly IImplementationInteraction _interaction;
         private readonly ImplementationOptions _options;
@@ -37,10 +37,9 @@ namespace CodeAssistant.Lib.Tools
         private bool _feedbackRound;
         private RunCompletion? _completion;
 
-        public OrchestratorTools(ImplementationWorkspace workspace, FileClaims claims, ISubAgentRunner runner, IImplementationInteraction interaction, ImplementationOptions options, Action<string, string>? onInvoked = null, CancellationToken runCancellationToken = default)
+        public OrchestratorTools(ImplementationWorkspace workspace, ISubAgentRunner runner, IImplementationInteraction interaction, ImplementationOptions options, Action<string, string>? onInvoked = null, CancellationToken runCancellationToken = default)
         {
             _workspace = workspace;
-            _claims = claims;
             _runner = runner;
             _interaction = interaction;
             _options = options;
@@ -144,7 +143,7 @@ namespace CodeAssistant.Lib.Tools
                     string? previous;
                     lock (_lock) previous = _states[task.Id].LastReview;
                     TaskReport report = await _runner.RunImplementerAsync([task], instructions, previous, selectedModel, cancellationToken);
-                    lock (_lock) _states[task.Id].PendingReport = report.Completed ? report : null;
+                    lock (_lock) { _states[task.Id].PendingReport = report.Completed ? report : null; _states[task.Id].LastFiles = report.FilesChanged; }
                     return report;
                 }
                 finally { lock (_lock) _states[task.Id].Running = false; }
@@ -189,9 +188,8 @@ namespace CodeAssistant.Lib.Tools
                     {
                         await SetStatusAsync(task, PlanTaskStatus.Done, cancellationToken);
                         string? sha;
-                        try { sha = await _workspace.CommitTaskAsync(task, _claims.GetFiles(taskId), cancellationToken); }
+                        try { sha = await _workspace.CommitTaskAsync(task, report.FilesChanged, cancellationToken); }
                         catch { await SetStatusAsync(task, PlanTaskStatus.InProgress, CancellationToken.None); throw; }
-                        _claims.Release(taskId);
                         lock (_lock) { state.PendingReport = null; state.LastReview = null; }
                         return $"{taskId}: approved, committed {sha ?? "(no changes)"}";
                     }
@@ -224,10 +222,9 @@ namespace CodeAssistant.Lib.Tools
                 lock (_lock) { if (_states[taskId].Running) return "Rejected: task is running."; _states[taskId].Running = true; }
                 try
                 {
-                    await _workspace.RestoreAsync(_claims.GetFiles(taskId), cancellationToken);
+                    await _workspace.RestoreAsync(_states[taskId].LastFiles, cancellationToken);
                     await SetStatusAsync(task, PlanTaskStatus.Skipped, cancellationToken);
                     await _workspace.CommitPlanAsync($"{task.Id}: skipped", cancellationToken);
-                    _claims.Release(taskId);
                     return $"Skipped {taskId}: {reason}";
                 }
                 finally { lock (_lock) _states[taskId].Running = false; }

@@ -59,15 +59,14 @@ namespace CodeAssistant.Lib.Implementation
                 interaction.OnTaskStatusChanged(task.Id, task.Status);
 
             ImplementationPrompts prompts = new(promptLibrary);
-            FileClaims claims = new();
-            SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, claims, git, interaction, costs);
+                SubAgentRunner runner = new(llm, options, plannerOptions, prompts, workspace, git, interaction, costs);
             AgentConversation? conversation = null;
             void Invoked(string name, string detail)
             {
                 conversation!.Flush();
                 interaction.OnToolInvoked("orchestrator", name, detail);
             }
-            OrchestratorTools orchestratorTools = new(workspace, claims, runner, interaction, options, Invoked, cancellationToken);
+            OrchestratorTools orchestratorTools = new(workspace, runner, interaction, options, Invoked, cancellationToken);
             RepositorySandbox sandbox = new(workspace.WorktreePath, plannerOptions.ExcludedDirectories);
             List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, plannerOptions, Invoked), .. orchestratorTools.CreateFunctions()];
             await using ILLMSession session = await llm.CreateSessionAsync(new LLMSessionOptions

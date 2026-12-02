@@ -18,7 +18,6 @@ namespace CodeAssistant.Lib.Tools
         private readonly RepositorySandbox _sandbox;
         private readonly ImplementationOptions _options;
         private readonly string _taskId;
-        private readonly FileClaims _claims;
         private readonly HashSet<string> _protectedPaths;
         private readonly GitClient _git;
         private readonly Action<string, string>? _onInvoked;
@@ -27,12 +26,11 @@ namespace CodeAssistant.Lib.Tools
         internal Action? AfterTemporaryWrite { get; set; }
         internal Action? BeforeFileDelete { get; set; }
 
-        public WritableRepositoryTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
+        public WritableRepositoryTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
         {
             _sandbox = sandbox;
             _options = options;
             _taskId = taskId;
-            _claims = claims;
             _git = git;
             _onInvoked = onInvoked;
             _diff = diff;
@@ -41,9 +39,9 @@ namespace CodeAssistant.Lib.Tools
             foreach (string path in protectedPaths) _protectedPaths.Add(_sandbox.ToRelative(ResolvePath(path)));
         }
 
-        public static IReadOnlyList<AIFunction> CreateImplementerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null)
+        public static IReadOnlyList<AIFunction> CreateImplementerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null)
         {
-            WritableRepositoryTools tools = new(sandbox, options, taskId, claims, protectedPaths, git, onInvoked);
+            WritableRepositoryTools tools = new(sandbox, options, taskId, protectedPaths, git, onInvoked);
             return
             [
                 AIFunctionFactory.Create(tools.WriteFile, WriteFileName, "Create or overwrite a file in the worktree."),
@@ -53,9 +51,9 @@ namespace CodeAssistant.Lib.Tools
             ];
         }
 
-        public static IReadOnlyList<AIFunction> CreateReviewerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, FileClaims claims, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
+        public static IReadOnlyList<AIFunction> CreateReviewerTools(RepositorySandbox sandbox, ImplementationOptions options, string taskId, IEnumerable<string> protectedPaths, GitClient git, Action<string, string>? onInvoked = null, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>>? diff = null)
         {
-            WritableRepositoryTools tools = new(sandbox, options, taskId, claims, protectedPaths, git, onInvoked, diff);
+            WritableRepositoryTools tools = new(sandbox, options, taskId, protectedPaths, git, onInvoked, diff);
             return
             [
                 AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree."),
@@ -66,7 +64,7 @@ namespace CodeAssistant.Lib.Tools
         /// <summary>Read-only reporter tools: run_command in the worktree and git_diff over the full branch (<paramref name="branchDiff"/>).</summary>
         public static IReadOnlyList<AIFunction> CreateReporterTools(RepositorySandbox sandbox, ImplementationOptions options, GitClient git, Func<IReadOnlyCollection<string>?, CancellationToken, Task<string>> branchDiff, Action<string, string>? onInvoked = null)
         {
-            WritableRepositoryTools tools = new(sandbox, options, string.Empty, new FileClaims(), [], git, onInvoked, branchDiff);
+            WritableRepositoryTools tools = new(sandbox, options, string.Empty, [], git, onInvoked, branchDiff);
             return
             [
                 AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree. Use it for inspection only; never modify files."),
@@ -310,8 +308,7 @@ namespace CodeAssistant.Lib.Tools
             string fullPath = ResolveWritePath(path);
             string relative = _sandbox.ToRelative(fullPath);
             if (_protectedPaths.Contains(relative)) return (fullPath, relative, $"Error: '{relative}' is a protected file.");
-            string? owner = _claims.TryClaim(_taskId, relative);
-            return (fullPath, relative, owner is null ? null : $"Error: {relative} is being changed by task {owner} in parallel; coordinate through your report instead");
+            return (fullPath, relative, null);
         }
 
         private string ResolveWritePath(string path)
@@ -320,7 +317,7 @@ namespace CodeAssistant.Lib.Tools
             if (string.Equals(fullPath, _sandbox.Root, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
                 throw new ArgumentException("A file path is required.");
 
-            // Reject links even when their target is inside the worktree: aliases could bypass claims or protected paths.
+            // Reject links even when their target is inside the worktree: aliases could bypass protected paths.
             string current = _sandbox.Root!;
             foreach (string part in Path.GetRelativePath(current, fullPath).Split(Path.DirectorySeparatorChar, StringSplitOptions.RemoveEmptyEntries))
             {

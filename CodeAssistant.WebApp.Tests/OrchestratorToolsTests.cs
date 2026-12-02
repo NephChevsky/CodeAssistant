@@ -18,7 +18,7 @@ public sealed class OrchestratorToolsTests
         var second = Task2();
         second.DependsOn.Add("T1");
         using var repo = new ImplementationGitFixture(Task1(), second);
-        var (workspace, tools, runner, _) = await CreateAsync(repo);
+        var (workspace, tools, runner) = await CreateAsync(repo);
         string dependency = await tools.SpawnImplementerAsync(["T2"]);
         Assert.StartsWith("Rejected:", dependency);
         Assert.Contains("T1", dependency);
@@ -32,28 +32,28 @@ public sealed class OrchestratorToolsTests
     }
 
     [Fact]
-    public async Task ParallelSpawns_ReachBarrierAndConflictingClaimIsRejected()
+    public async Task ParallelSpawns_ReachBarrierAndBothWritesAreAccepted()
     {
         var first = Task1();
         first.ParallelWith.Add("T2");
         using var repo = new ImplementationGitFixture(first, Task2());
-        var (workspace, tools, runner, claims) = await CreateAsync(repo);
-        var firstClaimed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var (workspace, tools, runner) = await CreateAsync(repo);
+        var firstWritten = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var bothReached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int arrivals = 0;
-        string? conflict = null;
+        string? second = null;
         runner.Implement = async (task, _) =>
         {
-            var writable = new WritableRepositoryTools(new RepositorySandbox(workspace.WorktreePath, [".git"]), repo.Options, task.Id, claims, workspace.ProtectedPaths, new GitClient());
+            var writable = new WritableRepositoryTools(new RepositorySandbox(workspace.WorktreePath, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, new GitClient());
             if (task.Id == "T1")
             {
                 Assert.StartsWith("Wrote ", writable.WriteFile("task.txt", "first\n"));
-                firstClaimed.TrySetResult();
+                firstWritten.TrySetResult();
             }
             else
             {
-                await firstClaimed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                conflict = writable.WriteFile("task.txt", "second\n");
+                await firstWritten.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                second = writable.WriteFile("task.txt", "second\n");
             }
             if (Interlocked.Increment(ref arrivals) == 2) bothReached.TrySetResult();
             await bothReached.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -63,15 +63,15 @@ public sealed class OrchestratorToolsTests
         Assert.Equal(2, arrivals);
         Assert.Contains("T1: completed", result);
         Assert.Contains("T2: completed", result);
-        Assert.Contains("is being changed by task T1 in parallel", conflict);
-        Assert.Equal("first\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
+        Assert.StartsWith("Wrote ", second);
+        Assert.Equal("second\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
     }
 
     [Fact]
     public async Task ReviewerWithoutPendingReportIsRejected()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (_, tools, _, _) = await CreateAsync(repo);
+        var (_, tools, _) = await CreateAsync(repo);
         string result = await tools.SpawnReviewerAsync("T1");
         Assert.StartsWith("Rejected:", result);
         Assert.Contains("pending report", result);
@@ -81,7 +81,7 @@ public sealed class OrchestratorToolsTests
     public async Task ApproveCommitsClaimedFileAndDoneStatus()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner, _) = await CreateAsync(repo);
+        var (workspace, tools, runner) = await CreateAsync(repo);
         runner.Verdict = ReviewVerdict.Approve;
         await tools.SpawnImplementerAsync(["T1"]);
         string result = await tools.SpawnReviewerAsync("T1");
@@ -99,7 +99,7 @@ public sealed class OrchestratorToolsTests
     public async Task ThreeRejectsFailAndRetryReceivesFindingsWithResetAttempts()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner, _) = await CreateAsync(repo);
+        var (workspace, tools, runner) = await CreateAsync(repo);
         string result = "";
         for (int i = 0; i < 3; i++)
         {
@@ -122,7 +122,7 @@ public sealed class OrchestratorToolsTests
     public async Task SkipOnlyFailed_RestoresFilesAndPersistsSkipped()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, _, _) = await CreateAsync(repo);
+        var (workspace, tools, _) = await CreateAsync(repo);
         Assert.StartsWith("Rejected:", await tools.SkipTaskAsync("T1", "not failed"));
         for (int i = 0; i < 3; i++)
         {
@@ -141,7 +141,7 @@ public sealed class OrchestratorToolsTests
     public async Task CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner, _) = await CreateAsync(repo);
+        var (workspace, tools, runner) = await CreateAsync(repo);
         Assert.StartsWith("Rejected:", await tools.CompleteRunAsync("unfinished"));
         runner.Verdict = ReviewVerdict.Approve;
         await tools.SpawnImplementerAsync(["T1"]);
@@ -159,7 +159,7 @@ public sealed class OrchestratorToolsTests
     public async Task IncompleteReportLeavesInProgressAndDoesNotConsumeReviewAttempt()
     {
         using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner, _) = await CreateAsync(repo);
+        var (workspace, tools, runner) = await CreateAsync(repo);
         runner.Implement = (task, _) => Task.FromResult(Report(task.Id) with { Completed = false });
         await tools.SpawnImplementerAsync(["T1"]);
         Assert.Equal(PlanTaskStatus.InProgress, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
@@ -171,16 +171,15 @@ public sealed class OrchestratorToolsTests
 
     private static TaskReport Report(string id) => new(id, true, "implemented", [], [], [], null);
 
-    private static async Task<(ImplementationWorkspace, OrchestratorTools, FakeRunner, FileClaims)> CreateAsync(ImplementationGitFixture repo)
+    private static async Task<(ImplementationWorkspace, OrchestratorTools, FakeRunner)> CreateAsync(ImplementationGitFixture repo)
     {
         var workspace = await repo.OpenAsync();
-        var claims = new FileClaims();
         var interaction = new RecordingInteraction();
-        var runner = new FakeRunner(workspace, claims, interaction);
-        return (workspace, new OrchestratorTools(workspace, claims, runner, interaction, repo.Options), runner, claims);
+        var runner = new FakeRunner(workspace, interaction);
+        return (workspace, new OrchestratorTools(workspace, runner, interaction, repo.Options), runner);
     }
 
-    private sealed class FakeRunner(ImplementationWorkspace workspace, FileClaims claims, RecordingInteraction interaction) : ISubAgentRunner
+    private sealed class FakeRunner(ImplementationWorkspace workspace, RecordingInteraction interaction) : ISubAgentRunner
     {
         public RecordingInteraction Interaction { get; } = interaction;
         public ConcurrentQueue<string?> PreviousReviews { get; } = new();
@@ -193,7 +192,6 @@ public sealed class OrchestratorToolsTests
             PreviousReviews.Enqueue(previousReview);
             if (Implement is not null) return await Implement(task, previousReview);
             string path = task.Id == "T1" ? "task.txt" : "other.txt";
-            Assert.Null(claims.TryClaim(task.Id, path));
             await File.WriteAllTextAsync(Path.Combine(workspace.WorktreePath, path), task.Id + " change\n", cancellationToken);
             return Report(task.Id) with { FilesChanged = [path] };
         }

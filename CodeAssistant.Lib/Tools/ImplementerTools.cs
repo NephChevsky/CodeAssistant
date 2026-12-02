@@ -11,16 +11,14 @@ namespace CodeAssistant.Lib.Tools
         public const string CompleteTaskName = "complete_task";
 
         private readonly string _taskId;
-        private readonly FileClaims _claims;
         private readonly Action<string, string>? _onInvoked;
         private readonly object _reportLock = new();
         private TaskReport? _report;
 
-        public ImplementerTools(string taskId, FileClaims claims, Action<string, string>? onInvoked = null)
+        public ImplementerTools(string taskId, Action<string, string>? onInvoked = null)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(taskId);
             _taskId = taskId;
-            _claims = claims;
             _onInvoked = onInvoked;
         }
 
@@ -111,7 +109,7 @@ namespace CodeAssistant.Lib.Tools
                 Completed: true,
                 summary.Trim(),
                 normalizedCommands,
-                _claims.GetFiles(_taskId).ToArray(),
+                [],
                 openQuestions?.ToArray() ?? [],
                 notes);
             lock (_reportLock)

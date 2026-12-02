@@ -71,7 +71,7 @@
           "title": "Remove FileClaims from tools",
           "description": "Delete FileClaims.cs. In WritableRepositoryTools, remove the claims parameter from the constructor and the factory methods (CreateImplementerTools, CreateReviewerTools, CreateReporterTools). PrepareWrite then only checks protected paths and links. Update the comment about claims in ResolveWritePath to mention protected paths only. ImplementerTools no longer takes claims: CompleteTask records the report with an empty FilesChanged list, and SubAgentRunner fills it in afterwards.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/FileClaims.cs",
             "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.9034580,
+        "total": 0.9456846,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -692,7 +692,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0414408,
+            "cost": 0.0673595,
             "sessionId": "50a84f6c-cb93-4f06-b90b-9bb20422c402"
           },
           {
@@ -703,7 +703,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0385301,
+            "cost": 0.0548380,
             "sessionId": "3a391c71-4c07-44e8-ad99-8eb6cb9e75dd"
           }
         ]

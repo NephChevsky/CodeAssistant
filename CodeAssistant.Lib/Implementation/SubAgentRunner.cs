@@ -8,7 +8,7 @@ using Microsoft.Extensions.AI;
 
 namespace CodeAssistant.Lib.Implementation
 {
-    /// <summary>Creates isolated role sessions in the shared worktree, using run-wide claims and cost tracking.</summary>
+    /// <summary>Creates isolated role sessions in the shared worktree, using run-wide cost tracking.</summary>
     internal sealed class SubAgentRunner : ISubAgentRunner
     {
         private readonly ILLMService _llm;
@@ -16,17 +16,16 @@ namespace CodeAssistant.Lib.Implementation
         private readonly PlannerOptions _plannerOptions;
         private readonly ImplementationPrompts _prompts;
         private readonly ImplementationWorkspace _workspace;
-        private readonly FileClaims _claims;
-        private readonly GitClient _git;
+            private readonly GitClient _git;
         private readonly IImplementationInteraction _interaction;
         private readonly RunCostTracker _costs;
         private int _nextAgentId;
 
         public SubAgentRunner(ILLMService llm, ImplementationOptions options, PlannerOptions plannerOptions, ImplementationPrompts prompts,
-            ImplementationWorkspace workspace, FileClaims claims, GitClient git, IImplementationInteraction interaction, RunCostTracker costs)
+            ImplementationWorkspace workspace, GitClient git, IImplementationInteraction interaction, RunCostTracker costs)
         {
             _llm = llm; _options = options; _plannerOptions = plannerOptions; _prompts = prompts;
-            _workspace = workspace; _claims = claims; _git = git; _interaction = interaction; _costs = costs;
+            _workspace = workspace; _git = git; _interaction = interaction; _costs = costs;
         }
 
         public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
@@ -43,9 +42,9 @@ namespace CodeAssistant.Lib.Implementation
                 RepositorySandbox sandbox = new(_workspace.WorktreePath, _plannerOptions.ExcludedDirectories);
                 AgentConversation? conversation = null;
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
-                ImplementerTools completion = new(task.Id, _claims, Invoked);
+                ImplementerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateImplementerTools(sandbox, _options, task.Id, _claims, _workspace.ProtectedPaths, _git, Invoked),
+                    .. WritableRepositoryTools.CreateImplementerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
@@ -59,14 +58,26 @@ namespace CodeAssistant.Lib.Implementation
                 {
                     TaskReport report = await conversation.AwaitCompletionAsync(prompt, completion.TakeReport, _prompts.ImplementerReminder(), _options.MaxCompletionReminders, cancellationToken);
                     summary = report.Summary;
-                    return report;
+                    return report with { FilesChanged = await ChangedFilesAsync(cancellationToken) };
                 }
                 catch (InvalidOperationException ex) when (IsReminderExhaustion(ex))
                 {
-                    return new TaskReport(task.Id, false, summary, [], _claims.GetFiles(task.Id).ToArray(), [], ex.Message);
+                    return new TaskReport(task.Id, false, summary, [], await ChangedFilesAsync(cancellationToken), [], ex.Message);
                 }
             }
             finally { _interaction.OnAgentFinished(id, summary); }
+        }
+
+        // Temporary: lists all outstanding worktree changes until per-task worktrees give an exact per-task diff.
+        private async Task<string[]> ChangedFilesAsync(CancellationToken cancellationToken)
+        {
+            string status = await _workspace.OutstandingChangesAsync(cancellationToken);
+            return status.Split('\n', StringSplitOptions.RemoveEmptyEntries)
+                .Select(line => line.TrimEnd('\r'))
+                .Where(line => line.Length > 3)
+                .Select(line => line[3..].Split(" -> ")[^1].Trim('"'))
+                .Except(_workspace.ProtectedPaths, StringComparer.Ordinal)
+                .ToArray();
         }
 
         public async Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskReport report, AgentModel model, CancellationToken cancellationToken)
@@ -86,7 +97,7 @@ namespace CodeAssistant.Lib.Implementation
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ReviewerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _claims, _workspace.ProtectedPaths, _git, Invoked, _workspace.DiffAsync),
+                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked, _workspace.DiffAsync),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {

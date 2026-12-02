@@ -8,7 +8,6 @@ namespace CodeAssistant.WebApp.Tests
     {
         private readonly string _parent = Path.Combine(Path.GetTempPath(), "WritableRepositoryToolsTests-" + Guid.NewGuid().ToString("N"));
         private readonly string _root;
-        private readonly FileClaims _claims = new();
         private readonly RepositorySandbox _sandbox;
         private readonly WritableRepositoryTools _tools;
 
@@ -20,7 +19,7 @@ namespace CodeAssistant.WebApp.Tests
             _tools = CreateTools("task-1");
         }
 
-        private WritableRepositoryTools CreateTools(string taskId) => new(_sandbox, new ImplementationOptions(), taskId, _claims,
+        private WritableRepositoryTools CreateTools(string taskId) => new(_sandbox, new ImplementationOptions(), taskId,
             ["Plans/feature.plan.md", "Plans/feature.plan.json"], new GitClient());
 
         public void Dispose()
@@ -70,7 +69,7 @@ namespace CodeAssistant.WebApp.Tests
             string nested = Path.Combine(worktree, "sub", ".git");
             Directory.CreateDirectory(Path.GetDirectoryName(nested)!);
             File.WriteAllText(nested, "nested metadata");
-            var tools = new WritableRepositoryTools(new RepositorySandbox(worktree, [".git", "bin"]), new ImplementationOptions(), "task-1", new FileClaims(), [], new GitClient());
+            var tools = new WritableRepositoryTools(new RepositorySandbox(worktree, [".git", "bin"]), new ImplementationOptions(), "task-1", [], new GitClient());
             foreach (string relative in new[] { ".git", "sub/.git" })
             {
                 string full = Path.Combine(worktree, relative);
@@ -230,20 +229,6 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public void Claims_RejectOtherTaskUntilOwnerReleases()
-        {
-            WritableRepositoryTools other = CreateTools("task-2");
-            Assert.StartsWith("Wrote ", _tools.WriteFile("dir/file.txt", "owner"));
-            string result = other.WriteFile("dir/./file.txt", "other");
-            Assert.StartsWith("Error: ", result);
-            Assert.Contains("task-1", result);
-            Assert.Equal("owner", File.ReadAllText(Path.Combine(_root, "dir", "file.txt")));
-            _claims.Release("task-1");
-            Assert.StartsWith("Wrote ", other.WriteFile("dir/file.txt", "other"));
-            Assert.Equal("other", File.ReadAllText(Path.Combine(_root, "dir", "file.txt")));
-        }
-
-        [Fact]
         public async Task RunCommand_RunsAllowedCommandsInRoot()
         {
             string command = OperatingSystem.IsWindows() ? "(Get-Location).Path" : "pwd";
@@ -262,7 +247,7 @@ namespace CodeAssistant.WebApp.Tests
             try
             {
                 string? summary = null;
-                var tools = new WritableRepositoryTools(_sandbox, new ImplementationOptions(), "task-1", _claims, [], new GitClient(), (_, text) => summary = text);
+                var tools = new WritableRepositoryTools(_sandbox, new ImplementationOptions(), "task-1", [], new GitClient(), (_, text) => summary = text);
                 string result = await tools.RunCommandAsync($"echo '{secret}'");
                 Assert.StartsWith("exit code 0", result);
                 Assert.DoesNotContain(secret, result);
