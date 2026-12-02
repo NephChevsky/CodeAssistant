@@ -188,7 +188,7 @@
           "title": "Client tests for compare helpers, DiffViewer, CompareView and the run button",
           "description": "Extend tests/harness.mjs:\n- \u0060react.useMemo = (factory) =\u003E factory()\u0060;\n- \u0060react-router-dom\u0060 stub additions: \u0060useSearchParams: () =\u003E [searchParams, (next) =\u003E { searchParams = new URLSearchParams(next); }]\u0060, with \u0060searchParams\u0060 settable through \u0060createHarness({ search })\u0060, and \u0060useLocation: () =\u003E ({ state: null, key: \u0027k\u0027 })\u0060;\n- module stubs \u0060\u0027../components/DiffViewer\u0027: { DiffViewer: function DiffViewer() {} }\u0060, \u0060\u0027../components/ThinkingBlock\u0027: { ThinkingBlock: function ThinkingBlock() {} }\u0060, and \u0060\u0027../compare\u0027\u0060 exposing a recorded \u0060openCompareWindow\u0060 (an \u0060opened\u0060 array returned by the harness).\nKeep existing tests passing.\n\nCreate tests/compare.test.mjs:\n(a) Load src/compare.ts with loadComponent: \u0060compareUrl(\u0027Repo\u0027, \u0027main\u0027, \u0027codeassistant/x\u0027)\u0060 equals \u0060/compare?repo=Repo\u0026base=main\u0026head=codeassistant%2Fx\u0060.\n(b) Render DiffViewer with real React (\u0060renderToStaticMarkup\u0060, requiring the real diff2html) on a two-file sample patch. Unified mode markup contains both file names and \u0060d2h-file-list\u0060 but no \u0060d2h-file-side-diff\u0060; split mode contains \u0060d2h-file-side-diff\u0060. A \u0060\u003Cscript\u003E\u0060 line in the patch appears escaped (\u0060\u0026lt;script\u0026gt;\u0060).\n(c) CompareView through the harness with search \u0060repo=Repo\u0026base=main\u0026head=feature\u0060 and a stub invoke (GetRepositories \u2192 [{name:\u0027Repo\u0027}], ListBranches \u2192 {branches:[\u0027main\u0027,\u0027feature\u0027], currentBranch:\u0027main\u0027}, CompareBranches \u2192 a comparison):\n- after flushes, the invocations include \u0060[\u0027CompareBranches\u0027,\u0027Repo\u0027,\u0027main\u0027,\u0027feature\u0027]\u0060 and DiffViewer receives the patch;\n- the summary text shows the commit/file/\u002B/- counts;\n- when the comparison has \u0060truncated: true\u0060, the truncation notice is rendered;\n- clicking Refresh invokes CompareBranches again;\n- when invoke rejects with \u0027Unknown branch\u0027, the error is shown;\n- an empty patch shows \u0022There isn\u0027t anything to compare.\u0022\n(d) RunsView through the harness, with \u0060location.state = { runId: \u0027r1\u0027 }\u0060 set through the useLocation stub and invoke stubs for ListRuns/AttachRun/GetPlan/GetRunBranches:\n- the \u0022View diff\u0022 button is absent when branchExists is false or sourceBranch is null;\n- when branchExists is true, clicking it records \u0060[\u0027Repo\u0027, \u0027main\u0027, \u0027codeassistant/feature\u0027]\u0060 in \u0060opened\u0060.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
             "CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs"
@@ -595,7 +595,7 @@
         "startedAt": "2026-12-02T13:38:59.9687469+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.9765593,
+        "total": 1.9868350,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -812,7 +812,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0357062,
+            "cost": 0.0459819,
             "sessionId": "745b1e42-2c3d-4714-ab6d-9125ed0092b7"
           },
           {
