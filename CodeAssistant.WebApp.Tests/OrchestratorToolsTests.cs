@@ -44,7 +44,8 @@ public sealed class OrchestratorToolsTests
         string? second = null;
         runner.Implement = async (task, _) =>
         {
-            var writable = new WritableRepositoryTools(new RepositorySandbox(workspace.WorktreePath, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, new GitClient());
+            string root = workspace.TaskWorktreePath(task.Id);
+            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, new GitClient());
             if (task.Id == "T1")
             {
                 Assert.StartsWith("Wrote ", writable.WriteFile("task.txt", "first\n"));
@@ -57,14 +58,50 @@ public sealed class OrchestratorToolsTests
             }
             if (Interlocked.Increment(ref arrivals) == 2) bothReached.TrySetResult();
             await bothReached.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            return Report(task.Id);
+            return Report(task.Id) with { FilesChanged = ["task.txt"] };
         };
         string result = await tools.SpawnImplementerAsync(["T1", "T2"]).WaitAsync(TimeSpan.FromSeconds(20));
         Assert.Equal(2, arrivals);
         Assert.Contains("T1: completed", result);
         Assert.Contains("T2: completed", result);
+        Assert.Contains("task.txt", result);
+        Assert.DoesNotContain("being changed by task", result);
         Assert.StartsWith("Wrote ", second);
-        Assert.Equal("second\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
+        Assert.Equal("first\n", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T1"), "task.txt")));
+        Assert.Equal("second\n", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T2"), "task.txt")));
+        Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
+        Assert.Equal("", repo.Git(workspace.WorktreePath, "status", "--porcelain", "--", "task.txt").Trim());
+    }
+
+    [Fact]
+    public async Task ApproveOverlappingTaskReturnsConflictAndRespawnReceivesIt()
+    {
+        var first = Task1();
+        first.ParallelWith.Add("T2");
+        using var repo = new ImplementationGitFixture(first, Task2());
+        var (workspace, tools, runner) = await CreateAsync(repo);
+        runner.Verdict = ReviewVerdict.Approve;
+        runner.Implement = async (task, _) =>
+        {
+            await File.WriteAllTextAsync(Path.Combine(workspace.TaskWorktreePath(task.Id), "task.txt"), task.Id + " edit\n");
+            return Report(task.Id) with { FilesChanged = ["task.txt"] };
+        };
+        await tools.SpawnImplementerAsync(["T1", "T2"]);
+        Assert.Contains("approved, committed", await tools.SpawnReviewerAsync("T1"));
+        string head = repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim();
+
+        string conflict = await tools.SpawnReviewerAsync("T2");
+        Assert.Contains("Integration conflict", conflict);
+        Assert.Contains("task.txt", conflict);
+        Assert.Contains("attempt 1/3", conflict);
+        Assert.Equal(PlanTaskStatus.InProgress, workspace.Plan.Phases[0].Tasks[1].Status);
+        Assert.Equal(head, repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim());
+        Assert.Contains("<<<<<<<", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T2"), "task.txt")));
+
+        string respawn = await tools.SpawnImplementerAsync(["T2"]);
+        Assert.False(respawn.StartsWith("Rejected:", StringComparison.Ordinal), respawn);
+        Assert.Contains("Integration conflict", runner.PreviousReviews.Last());
+        Assert.Contains("task.txt", runner.PreviousReviews.Last());
     }
 
     [Fact]
@@ -78,13 +115,21 @@ public sealed class OrchestratorToolsTests
     }
 
     [Fact]
-    public async Task ApproveCommitsClaimedFileAndDoneStatus()
+    public async Task ApproveCommitsTaskChangesAndDoneStatusOnRunBranch()
     {
         using var repo = new ImplementationGitFixture(Task1());
         var (workspace, tools, runner) = await CreateAsync(repo);
         runner.Verdict = ReviewVerdict.Approve;
         await tools.SpawnImplementerAsync(["T1"]);
+        string before = repo.Git(workspace.WorktreePath, "rev-list", "--count", "HEAD").Trim();
+        Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
+        string taskPath = workspace.TaskWorktreePath("T1");
+        string taskBranch = workspace.TaskBranch("T1");
         string result = await tools.SpawnReviewerAsync("T1");
+        Assert.Equal(int.Parse(before) + 1, int.Parse(repo.Git(workspace.WorktreePath, "rev-list", "--count", "HEAD").Trim()));
+        Assert.Equal("T1: One", repo.Git(workspace.WorktreePath, "log", "-1", "--format=%s").Trim());
+        Assert.False(Directory.Exists(taskPath));
+        Assert.Equal("", repo.Git(workspace.WorktreePath, "branch", "--list", taskBranch).Trim());
         Assert.Contains("approved, committed", result);
         Assert.Equal(PlanTaskStatus.Done, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
         string names = repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD");
@@ -119,7 +164,7 @@ public sealed class OrchestratorToolsTests
     }
 
     [Fact]
-    public async Task SkipOnlyFailed_RestoresFilesAndPersistsSkipped()
+    public async Task SkipOnlyFailed_RemovesTaskWorktreeAndPersistsSkipped()
     {
         using var repo = new ImplementationGitFixture(Task1());
         var (workspace, tools, _) = await CreateAsync(repo);
@@ -131,6 +176,8 @@ public sealed class OrchestratorToolsTests
         }
         Assert.Equal("T1 change\n", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T1"), "task.txt")));
         Assert.StartsWith("Skipped", await tools.SkipTaskAsync("T1", "test skip"));
+        Assert.False(Directory.Exists(workspace.TaskWorktreePath("T1")));
+        Assert.Equal("", repo.Git(workspace.WorktreePath, "branch", "--list", workspace.TaskBranch("T1")).Trim());
         Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
         Assert.Equal(PlanTaskStatus.Skipped, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
         Assert.Equal("", repo.Git(workspace.WorktreePath, "status", "--porcelain").Trim());
@@ -175,11 +222,11 @@ public sealed class OrchestratorToolsTests
     {
         var workspace = await repo.OpenAsync();
         var interaction = new RecordingInteraction();
-        var runner = new FakeRunner(workspace, interaction);
+        var runner = new FakeRunner(interaction);
         return (workspace, new OrchestratorTools(workspace, runner, interaction, repo.Options), runner);
     }
 
-    private sealed class FakeRunner(ImplementationWorkspace workspace, RecordingInteraction interaction) : ISubAgentRunner
+    private sealed class FakeRunner(RecordingInteraction interaction) : ISubAgentRunner
     {
         public RecordingInteraction Interaction { get; } = interaction;
         public ConcurrentQueue<string?> PreviousReviews { get; } = new();

@@ -236,7 +236,7 @@
           "title": "Orchestrator and tool tests",
           "description": "Update OrchestratorToolsTests. FakeRunner receives the TaskWorktree and writes into \u0060taskWorktree.Path\u0060. Replace ParallelSpawns_ReachBarrierAndConflictingClaimIsRejected with a test where parallel T1 and T2 both write task.txt in separate worktrees without rejection, and the run worktree is untouched until approval. Adapt ApproveCommitsClaimedFileAndDoneStatus to check the run-branch commit and the task worktree removal. Add a test where approving T2 after T1 with overlapping edits returns the conflict findings, counts attempt 1/3, and passes the conflict text as previousReview on re-spawn. Adapt SkipOnlyFailed to check that the task worktree and branch are removed and the Skipped status is committed. In WritableRepositoryToolsTests, remove the claims usage and Claims_RejectOtherTaskUntilOwnerReleases.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 6.7984568,
+        "total": 6.8077943,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -879,7 +879,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0219558,
+            "cost": 0.0312933,
             "sessionId": "b58fb74e-e627-43dd-ad7b-ecc13e64dd05"
           },
           {
