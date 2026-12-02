@@ -1,3 +1,4 @@
+using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
 using CodeAssistant.Lib.Prompts;
@@ -16,6 +17,7 @@ namespace CodeAssistant.WebApp.Hubs
     /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
     /// Implementation: <see cref="StartImplementation"/> starts a connection-independent run; <see cref="AttachRun"/> joins its live event group and replays its snapshot.
     /// <see cref="GenerateRunReport"/> starts a run report at final review (reportStarted, then report or reportFailed events).
+    /// Branches: <see cref="ListBranches"/> and <see cref="CompareBranches"/> compare local branches; <see cref="GetRunBranches"/> returns a run's source branch, run branch and whether it exists.
     /// </summary>
     public sealed class AssistantHub : Hub
     {
@@ -28,8 +30,9 @@ namespace CodeAssistant.WebApp.Hubs
         private readonly IConfiguration _configuration;
         private readonly PlanLibrary _plans;
         private readonly ImplementationRegistry _runs;
+        private readonly BranchComparer _branches;
 
-        public AssistantHub(ILLMService llm, PromptLibrary prompts, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans, ImplementationRegistry runs)
+        public AssistantHub(ILLMService llm, PromptLibrary prompts, IFeaturePlanner planner, AssistantConnections connections, IHubContext<AssistantHub> hubContext, ILogger<PlanningRun> planningLogger, IConfiguration configuration, PlanLibrary plans, ImplementationRegistry runs, BranchComparer branches)
         {
             _llm = llm;
             _prompts = prompts;
@@ -40,6 +43,7 @@ namespace CodeAssistant.WebApp.Hubs
             _configuration = configuration;
             _plans = plans;
             _runs = runs;
+            _branches = branches;
         }
 
         private ConnectionState State => _connections.Get(Context.ConnectionId);
@@ -110,7 +114,8 @@ namespace CodeAssistant.WebApp.Hubs
                     throw new HubException("Plan has no valid tasks.");
                 }
 
-                ImplementationRun run = _runs.Start(repository, plan.FileName);
+                string? source = await TryGetCurrentBranchAsync(repository.Path);
+                ImplementationRun run = _runs.Start(repository, plan.FileName, source);
                 await Groups.AddToGroupAsync(Context.ConnectionId, $"run:{run.RunId}");
                 return run.RunId;
             }
@@ -121,6 +126,73 @@ namespace CodeAssistant.WebApp.Hubs
         }
 
         public IReadOnlyList<RunSummary> ListRuns() => _runs.List();
+
+        /// <summary>Local branches of a DevFolder repository and its checked-out branch (null when detached).</summary>
+        public async Task<BranchListResult> ListBranches(string repository)
+        {
+            RepositoryInfo repo = FindRepository(repository);
+            try
+            {
+                BranchList list = await _branches.ListBranchesAsync(repo.Path, Context.ConnectionAborted);
+                return new BranchListResult(repo.Name, list.Branches, list.CurrentBranch);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                throw new HubException(ex.Message);
+            }
+        }
+
+        /// <summary>Three-dot comparison (merge base of the branches to head) of two local branches.</summary>
+        public async Task<BranchComparison> CompareBranches(string repository, string baseBranch, string headBranch)
+        {
+            RepositoryInfo repo = FindRepository(repository);
+            try
+            {
+                return await _branches.CompareAsync(repo.Path, baseBranch, headBranch, Context.ConnectionAborted);
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
+            {
+                throw new HubException(ex.Message);
+            }
+        }
+
+        /// <summary>The run's repository, source branch (null when unknown), run branch and whether the run branch exists.</summary>
+        public async Task<RunBranches> GetRunBranches(string runId)
+        {
+            ImplementationRun run = GetRun(runId);
+            string branch = run.Branch ?? string.Empty;
+            RepositoryInfo? repo = _plans.GetRepositories().FirstOrDefault(r =>
+                string.Equals(r.Name, run.Repository, StringComparison.OrdinalIgnoreCase));
+            bool exists = false;
+            if (repo is not null)
+            {
+                try
+                {
+                    exists = await _branches.BranchExistsAsync(repo.Path, branch, Context.ConnectionAborted);
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+                {
+                }
+            }
+
+            return new RunBranches(run.Repository, run.SourceBranch, branch, exists);
+        }
+
+        private RepositoryInfo FindRepository(string name) =>
+            _plans.GetRepositories().FirstOrDefault(repo => string.Equals(repo.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new HubException("Unknown repository.");
+
+        private async Task<string?> TryGetCurrentBranchAsync(string path)
+        {
+            try
+            {
+                return await _branches.GetCurrentBranchAsync(path, Context.ConnectionAborted);
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+            {
+                return null;
+            }
+        }
 
         public async Task<RunSnapshot> AttachRun(string runId)
         {

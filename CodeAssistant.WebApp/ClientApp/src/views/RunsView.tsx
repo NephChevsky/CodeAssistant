@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { connection, errorMessage } from '../hub';
-import type { AgentInfo, FeaturePlan, PlanDocument, PlanTaskStatus, RunEvent, RunSnapshot, RunSummary } from '../types';
+import type { AgentInfo, FeaturePlan, PlanDocument, PlanTaskStatus, RunBranches, RunEvent, RunSnapshot, RunSummary } from '../types';
+import { openCompareWindow } from '../compare';
 import { Markdown } from '../components/Markdown';
 import { PlanTasks } from '../components/PlanTasks';
 import { QuestionCard } from '../components/QuestionCard';
@@ -82,6 +83,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   const [plan, setPlan] = useState<FeaturePlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [branches, setBranches] = useState<RunBranches | null>(null);
   const listRequest = useRef(0);
   // Serialize group membership changes so a late attach cannot undo a later detach.
   const membership = useRef<Promise<void>>(Promise.resolve());
@@ -210,6 +212,16 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   };
   const shownTasks = livePlan?.phases.flatMap((phase) => phase.tasks);
   const runActive = !!shown && !finished;
+  useEffect(() => { setBranches(null); }, [shown?.runId]);
+  useEffect(() => {
+    if (!shown || !connected) return;
+    let disposed = false;
+    connection.invoke<RunBranches>('GetRunBranches', shown.runId).then(
+      (result) => { if (!disposed) setBranches(result); },
+      () => { if (!disposed) setBranches(null); },
+    );
+    return () => { disposed = true; };
+  }, [shown?.runId, state, connected]);
   const lastReportEvent = events.findLast((event) => event.type === 'reportStarted' || event.type === 'report' || event.type === 'reportFailed');
   const generating = lastReportEvent ? lastReportEvent.type === 'reportStarted' : !!shown?.summary.reportGenerating;
   const timeline = useMemo(() => buildTimeline(events, finished), [events, finished]);
@@ -251,6 +263,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
               <h2>{shown.summary.title}</h2>
               <span className={`run-state run-state-${state}`}>{label(state ?? shown.summary.state)}</span>
               <SessionCost cost={cost} />
+              {branches?.branchExists && branches.sourceBranch && <button onClick={() => openCompareWindow(branches.repository, branches.sourceBranch!, branches.branch)} disabled={!connected}>View diff</button>}
               {runActive && <button className="cancel-button" disabled={!connected} onClick={async () => {
                 try { await connection.invoke('CancelRun', shown.runId); } catch (err) { setError(errorMessage(err)); }
               }}>Cancel</button>}

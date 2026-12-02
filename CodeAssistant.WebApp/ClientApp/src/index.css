@@ -804,3 +804,64 @@ main {
   border-radius: 6px;
   overflow-x: auto;
 }
+
+.compare {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.compare-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.compare-summary {
+  margin: 0;
+  color: var(--muted);
+}
+
+.diff-viewer {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.diff-viewer .d2h-wrapper,
+.diff-viewer .d2h-file-wrapper,
+.diff-viewer .d2h-file-header,
+.diff-viewer .d2h-file-list-wrapper,
+.diff-viewer .d2h-file-list-header {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.diff-viewer .d2h-file-wrapper {
+  border: 1px solid var(--border);
+}
+
+.diff-viewer .d2h-file-name,
+.diff-viewer .d2h-file-list-title,
+.diff-viewer .d2h-file-list-line a {
+  color: var(--text);
+}
+
+.diff-viewer .d2h-code-linenumber,
+.diff-viewer .d2h-code-side-linenumber {
+  background: var(--panel);
+  border-color: var(--border);
+  color: var(--muted);
+}
+
+.diff-viewer .d2h-code-line,
+.diff-viewer .d2h-code-line-ctn,
+.diff-viewer .d2h-code-side-line {
+  font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.diff-viewer .d2h-code-line-ctn {
+  color: var(--text);
+}

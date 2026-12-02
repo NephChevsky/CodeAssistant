@@ -36,7 +36,7 @@ namespace CodeAssistant.WebApp.Tests
             File.WriteAllText(Path.Combine(plans, "missing-tasks.plan.md"), "# Plan: Missing tasks");
             _registry = new ImplementationRegistry(_events, _runner,
                 new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") }, NullLoggerFactory.Instance);
-            _hub = new AssistantHub(null!, null!, null!, null!, null!, null!, null!, new PlanLibrary(_root), _registry)
+            _hub = new AssistantHub(null!, null!, null!, null!, null!, null!, null!, new PlanLibrary(_root), _registry, new BranchComparer(new ImplementationOptions()))
             {
                 Context = new TestContext(), Groups = _groups,
             };

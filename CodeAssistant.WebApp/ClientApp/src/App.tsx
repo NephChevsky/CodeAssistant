@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Navigate, NavLink, Route, Routes, useLocation } from 'react-router-dom';
 import { connection, ensureStarted, errorMessage } from './hub';
 import { ChatView } from './views/ChatView';
+import { CompareView } from './views/CompareView';
 import { PlanView } from './views/PlanView';
 import { PlansView } from './views/PlansView';
 import { RunsView } from './views/RunsView';
@@ -62,6 +63,9 @@ export function App() {
           <NavLink to="/runs" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
             Runs
           </NavLink>
+          <NavLink to="/compare" className={({ isActive }) => (isActive ? 'tab active' : 'tab')}>
+            Compare
+          </NavLink>
         </nav>
         <span className={`status status-${status}`}>{status}</span>
         {status === 'disconnected' && <button onClick={reconnect}>Reconnect</button>}
@@ -81,6 +85,7 @@ export function App() {
           <Route path="/plan" element={null} />
           <Route path="/plans" element={null} />
           <Route path="/runs" element={null} />
+          <Route path="/compare" element={null} />
           <Route path="*" element={<Navigate to="/chat" replace />} />
         </Routes>
         <div className="view" hidden={pathname !== '/chat'}>
@@ -94,6 +99,9 @@ export function App() {
         </div>
         <div className="view" hidden={pathname !== '/runs'}>
           <RunsView connected={connected} active={pathname === '/runs'} epoch={epoch} />
+        </div>
+        <div className="view" hidden={pathname !== '/compare'}>
+          <CompareView key={`compare-${epoch}`} connected={connected} active={pathname === '/compare'} />
         </div>
       </main>
     </div>

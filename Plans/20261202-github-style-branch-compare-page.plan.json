@@ -1,0 +1,842 @@
+{
+  "title": "GitHub-style branch compare page",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Add a general Compare page at /compare, reachable from a new Compare tab in the header. The user picks a DevFolder repository and two local branches, and the page shows a GitHub-style three-dot diff (merge-base(base, head)..head, committed changes only). The diff is rendered with diff2html, with a unified / side-by-side toggle, a summary (commits, files, \u002B/-), and a Refresh button. Server side, a new public Lib service \u0060BranchComparer\u0060 builds on \u0060GitClient\u0060: it lists local branches, validates branch names against refs/heads, and computes the diff with a size cap that truncates at a file boundary. It is exposed through the AssistantHub methods \u0060ListBranches\u0060 and \u0060CompareBranches\u0060. When an implementation run starts, the hub records the original repository\u0027s checked-out branch as the run\u0027s source branch. A new \u0060GetRunBranches\u0060 hub method returns the repository, source branch, run branch (\u0060codeassistant/{PlanId}\u0060) and whether that branch still exists. The Runs view shows a \u0022View diff\u0022 button while the run branch exists. The button opens /compare?repo=\u0026base=\u0026head= in a new window, prefilled and loaded automatically.",
+  "findings": [
+    "The WebApp talks to the client only through SignalR (\u0060AssistantHub\u0060, \u0060/hubs/assistant\u0060). There are no REST endpoints, and the Vite dev server proxies only \u0060/hubs\u0060.",
+    "\u0060App.tsx\u0060 keeps every view mounted and hides them by pathname. Routes are \u0060/chat\u0060, \u0060/plan\u0060, \u0060/plans\u0060 and \u0060/runs\u0060; anything else redirects to \u0060/chat\u0060. Header tabs are \u0060NavLink\u0060s.",
+    "\u0060GitClient\u0060 (CodeAssistant.Lib/Implementation) is internal and already has \u0060MergeBaseAsync\u0060, \u0060GetCurrentBranchAsync\u0060, \u0060BranchExistsAsync\u0060 and \u0060BranchDiffAsync\u0060. It runs \u0060git --literal-pathspecs\u0060 and uses \u0060--end-of-options\u0060. Lib grants InternalsVisibleTo only to the test projects, not to WebApp, so WebApp needs a public Lib API.",
+    "The run branch is \u0060ImplementationOptions.BranchPrefix\u0060 (\u0060codeassistant/\u0060) \u002B PlanId. The source branch is not recorded: \u0060ImplementationWorkspace.OpenAsync\u0060 branches from the original repo\u0027s HEAD. After a successful merge, the worktree and branch are deleted when the worktree is clean.",
+    "Task work is committed only when a task is approved, so a committed-only diff grows task by task.",
+    "\u0060ImplementationRegistry.Start(repo, planFileName)\u0060 is synchronous and holds a lock. \u0060AssistantHub.StartImplementation\u0060 is async and resolves the \u0060RepositoryInfo\u0060 (name \u002B path) from \u0060PlanLibrary.GetRepositories()\u0060 (git repos directly under DevFolder).",
+    "The \u0060RunSummary\u0060 / \u0060RunSnapshot\u0060 records are built in \u0060ImplementationRun.SummaryLocked\u0060 and \u0060ImplementationRegistry.List\u0060. \u0060AssistantHubRunTests\u0060 constructs \u0060AssistantHub\u0060 positionally, so a new constructor parameter requires updating it.",
+    "Server tests use xUnit in CodeAssistant.WebApp.Tests. \u0060ImplementationGitFixture\u0060 (internal, in ImplementationWorkspaceTests.cs) creates isolated real git repos at \u0060\u003Cparent\u003E/Repo\u0060 on branch \u0060main\u0060, in the non-parallel collection \u0022Isolated git environment\u0022.",
+    "Client tests run with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/\u0060. \u0060tests/harness.mjs\u0060 stubs React hooks (useState/useRef/useEffect only), \u0060react-router-dom\u0060 (useNavigate only), the hub connection and some components. Pure components are rendered with the real React \u0060renderToStaticMarkup\u0060. There are no RunsView tests yet.",
+    "The client has few dependencies (signalr, react, react-dom, react-markdown, react-router-dom, remark-gfm). Styles use CSS variables in \u0060src/index.css\u0060 (dark theme)."
+  ],
+  "phases": [
+    {
+      "name": "Server: branch comparison and run branches",
+      "goal": "Lib can list branches and compute a capped three-dot diff, runs record their source branch, and the hub exposes ListBranches, CompareBranches and GetRunBranches.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Add BranchComparer service to CodeAssistant.Lib",
+          "description": "1) In GitClient.cs, add internal methods built on the existing private RunAsync:\n- \u0060ListLocalBranchesAsync(dir)\u0060: \u0060for-each-ref --format=%(refname:short) refs/heads\u0060, returning the names sorted ordinally.\n- \u0060ThreeDotDiffAsync(dir, mergeBase, headRef)\u0060: \u0060diff --no-color --no-ext-diff --no-textconv --find-renames --end-of-options \u003CmergeBase\u003E \u003CheadRef\u003E --\u0060.\n- \u0060ShortStatAsync(dir, from, to)\u0060: \u0060diff --shortstat --no-color --end-of-options from to --\u0060.\n- \u0060CountCommitsAsync(dir, from, to)\u0060: \u0060rev-list --count --end-of-options from..to\u0060.\nReuse \u0060GetCurrentBranchAsync\u0060, \u0060BranchExistsAsync\u0060 and \u0060MergeBaseAsync\u0060.\n\n2) In ImplementationOptions.cs, add \u0060public int MaxComparePatchChars { get; set; } = 5_000_000;\u0060.\n\n3) Create the public sealed class \u0060BranchComparer(ImplementationOptions options)\u0060 in CodeAssistant.Lib/Implementation/BranchComparer.cs, with public records \u0060BranchList(IReadOnlyList\u003Cstring\u003E Branches, string? CurrentBranch)\u0060 and \u0060BranchComparison(string BaseBranch, string HeadBranch, string MergeBase, string HeadCommit, int Commits, int FilesChanged, int Insertions, int Deletions, string Patch, bool Truncated)\u0060. Methods, each taking a repository root path and a CancellationToken:\n- \u0060ListBranchesAsync\u0060.\n- \u0060GetCurrentBranchAsync\u0060 (null on detached HEAD).\n- \u0060BranchExistsAsync\u0060.\n- \u0060CompareAsync(repo, baseBranch, headBranch)\u0060.\n\n\u0060CompareAsync\u0060 rules:\n- Reject branch names that are null/whitespace, start with \u0027-\u0027, or contain control characters, by throwing ArgumentException(\u0022Invalid branch name.\u0022).\n- Require both names to exist via \u0060show-ref --verify refs/heads/\u003Cname\u003E\u0060; otherwise throw ArgumentException(\u0022Unknown branch \u0027\u003Cname\u003E\u0027.\u0022).\n- Use \u0060refs/heads/\u003Cname\u003E\u0060 for every git argument.\n- Compute the merge base. If there is none (git exit 1), throw InvalidOperationException(\u0022The branches have no common history.\u0022).\n- Head commit: \u0060rev-parse --verify refs/heads/head\u0060.\n- Commits = rev-list count of mergeBase..head. Parse the shortstat line \u0022N files changed, X insertions(\u002B), Y deletions(-)\u0022 (any part may be missing; zero when the output is empty).\n- Truncate the patch: if it is longer than MaxComparePatchChars, cut at the last \u0022\\ndiff --git \u0022 boundary at or before the limit. If there is no such boundary, cut at the last \u0027\\n\u0027 before the limit. Set Truncated=true.\n- Wrap internal GitException into InvalidOperationException with the git output.\n\nThe service runs only read-only git commands (no status/index writes), so it is safe on repositories with active runs.\n\n4) Register \u0060services.AddSingleton\u003CBranchComparer\u003E()\u0060 in CodeAssistantServiceCollectionExtensions.AddCodeAssistantLib, after the ImplementationOptions registration.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.Lib/Implementation/GitClient.cs",
+            "CodeAssistant.Lib/Implementation/BranchComparer.cs",
+            "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
+            "CodeAssistant.Lib/CodeAssistantServiceCollectionExtensions.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "BranchComparer tests",
+          "description": "Create CodeAssistant.WebApp.Tests/BranchComparerTests.cs in the [Collection(\u0022Isolated git environment\u0022)] collection, using ImplementationGitFixture (repo on \u0060main\u0060; use fixture.Git to create branches and commits). Tests:\n(a) Three-dot semantics. Create branch \u0060feature\u0060 from main and commit a change to task.txt plus a new file. Then commit a change to other.txt on main. \u0060CompareAsync(Root, \u0022main\u0022, \u0022feature\u0022)\u0060:\n- the patch contains task.txt and the new file but not other.txt;\n- Commits == 1, FilesChanged == 2, and Insertions/Deletions match;\n- MergeBase equals \u0060git merge-base main feature\u0060.\n(b) Comparing a branch with itself gives an empty patch, 0 files and 0 commits.\n(c) Unknown branch, \u0060--output=x\u0060, \u0060-x\u0060 and whitespace names throw ArgumentException, and no file named \u0060x\u0060 is created.\n(d) Truncation. With MaxComparePatchChars set just above the first file\u0027s diff length, on a branch that changes two files: Truncated is true, the patch contains exactly one \u0060diff --git\u0060 header and ends at the file boundary, and FilesChanged still reports 2.\n(e) \u0060ListBranchesAsync\u0060 returns main and feature, with CurrentBranch \u0022main\u0022. \u0060GetCurrentBranchAsync\u0060 returns null after \u0060git checkout --detach\u0060.\n(f) Unrelated history: an orphan branch throws InvalidOperationException.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp.Tests/BranchComparerTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T1.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T1.3",
+          "title": "Record the run source branch and add hub methods",
+          "description": "1) HubModels.cs: add records\n- \u0060BranchListResult(string Repository, IReadOnlyList\u003Cstring\u003E Branches, string? CurrentBranch)\u0060;\n- \u0060RunBranches(string Repository, string? SourceBranch, string Branch, bool BranchExists)\u0060.\nReturn Lib\u0027s BranchComparison as is from CompareBranches.\n\n2) ImplementationRun.cs: add optional constructor parameters \u0060string? sourceBranch = null, string? branch = null\u0060 at the end, exposed as properties \u0060SourceBranch\u0060 and \u0060Branch\u0060.\n\n3) ImplementationRegistry.Start: add optional parameter \u0060string? sourceBranch = null\u0060. Pass \u0060sourceBranch\u0060 and \u0060_options.BranchPrefix \u002B request.PlanId\u0060 to the ImplementationRun constructor. Existing callers keep compiling.\n\n4) AssistantHub: inject \u0060BranchComparer\u0060 (new last constructor parameter) and update the doc comment.\n- In StartImplementation, after resolving the repository and before \u0060_runs.Start\u0060, capture \u0060string? source = await TryGetCurrentBranchAsync(repository.Path)\u0060. This is a best-effort wrapper that returns null on InvalidOperationException/IOException/Win32Exception, so a missing git or a fake repo does not block starting. Pass it to \u0060_runs.Start(repository, plan.FileName, source)\u0060.\n- \u0060public async Task\u003CBranchListResult\u003E ListBranches(string repository)\u0060: resolve the repository by name (case-insensitive) from \u0060_plans.GetRepositories()\u0060, otherwise throw HubException(\u0022Unknown repository.\u0022); return the branches and current branch.\n- \u0060public async Task\u003CBranchComparison\u003E CompareBranches(string repository, string baseBranch, string headBranch)\u0060: resolve the repository the same way and call \u0060CompareAsync\u0060. Map ArgumentException and InvalidOperationException to HubException(ex.Message).\n- \u0060public async Task\u003CRunBranches\u003E GetRunBranches(string runId)\u0060: \u0060run = GetRun(runId)\u0060; resolve the repository path from \u0060run.Repository\u0060. If the repository is unknown, BranchExists is false. Otherwise BranchExists = \u0060await BranchExistsAsync(path, run.Branch)\u0060, with git errors mapped to false.\n\n5) Program.cs needs no change, because BranchComparer is registered by AddCodeAssistantLib. Update the \u0060new AssistantHub(...)\u0060 call in AssistantHubRunTests.cs to pass \u0060new BranchComparer(new ImplementationOptions())\u0060.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/Models/HubModels.cs",
+            "CodeAssistant.WebApp/Services/ImplementationRun.cs",
+            "CodeAssistant.WebApp/Services/ImplementationRegistry.cs",
+            "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+            "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T1.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-04",
+            "AC-06",
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T1.4",
+          "title": "Hub tests for compare and run branches",
+          "description": "Create CodeAssistant.WebApp.Tests/AssistantHubCompareTests.cs in the \u0022Isolated git environment\u0022 collection. Use ImplementationGitFixture with \u0060new PlanLibrary(Path.GetDirectoryName(fixture.Root))\u0060 so \u0060Repo\u0060 is the only listed repository. Build an ImplementationRegistry with a fake IImplementationRunner that blocks until cancelled (same pattern as QuestionRunner in AssistantHubRunTests; copy a minimal version if it is not reusable) and \u0060fixture.Options\u0060. Build an AssistantHub with the registry, the PlanLibrary, \u0060new BranchComparer(fixture.Options)\u0060, and the TestContext/RecordingGroups helpers (reuse them from AssistantHubRunTests if accessible, otherwise minimal local equivalents). Tests:\n(a) \u0060ListBranches(\u0022repo\u0022)\u0060 lists main with CurrentBranch main, and \u0060ListBranches(\u0022unknown\u0022)\u0060 throws HubException.\n(b) After creating \u0060feature\u0060 with a commit, \u0060CompareBranches(\u0022Repo\u0022, \u0022main\u0022, \u0022feature\u0022)\u0060 returns that file, and an unknown branch throws HubException with \u0022Unknown branch\u0022.\n(c) \u0060StartImplementation(new ImplementationSettings(\u0022Repo\u0022, \u0022feature.plan.md\u0022))\u0060 records SourceBranch \u0022main\u0022. \u0060GetRunBranches(id)\u0060 returns Repository \u0022Repo\u0022, SourceBranch \u0022main\u0022, Branch \u0022codeassistant/feature\u0022 and BranchExists false. After \u0060git branch codeassistant/feature\u0060, BranchExists is true; after \u0060git branch -D\u0060, it is false again.\n(d) With the original repo on a detached HEAD at start, SourceBranch is null.\nIn ImplementationRegistryTests.cs, extend one existing test to assert that \u0060Start(repo, file, \u0022dev\u0022)\u0060 yields run.SourceBranch == \u0022dev\u0022 and run.Branch == BranchPrefix \u002B PlanId.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp.Tests/AssistantHubCompareTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs"
+          ],
+          "dependsOn": [
+            "T1.3"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-04",
+            "AC-06",
+            "AC-07"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Client: Compare page and run button",
+      "goal": "Users can compare two branches on the Compare page and open a run\u0027s diff in a new window from the Runs view.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Add diff2html, types, URL helper and DiffViewer component",
+          "description": "1) In ClientApp, run \u0060npm install diff2html\u0060 so package.json and package-lock.json are updated.\n\n2) types.ts: add\n- \u0060BranchList = { repository: string; branches: string[]; currentBranch: string | null }\u0060;\n- \u0060BranchComparison = { baseBranch; headBranch; mergeBase; headCommit; commits: number; filesChanged: number; insertions: number; deletions: number; patch: string; truncated: boolean }\u0060;\n- \u0060RunBranches = { repository: string; sourceBranch: string | null; branch: string; branchExists: boolean }\u0060;\n- \u0060DiffViewMode = \u0027unified\u0027 | \u0027split\u0027\u0060.\n\n3) Create src/compare.ts with:\n- \u0060compareUrl(repository, base, head)\u0060, returning \u0060/compare?repo=\u2026\u0026base=\u2026\u0026head=\u2026\u0060 built with URLSearchParams (proper encoding of \u0027/\u0027 in \u0060codeassistant/x\u0060);\n- \u0060openCompareWindow(repository, base, head)\u0060, calling \u0060window.open(compareUrl(...), \u0027_blank\u0027, \u0027noopener\u0027)\u0060.\n\n4) Create src/components/DiffViewer.tsx: \u0060export function DiffViewer({ patch, mode }: { patch: string; mode: DiffViewMode })\u0060. It does \u0060useMemo(() =\u003E html(patch, { drawFileList: true, matching: \u0027lines\u0027, outputFormat: mode === \u0027split\u0027 ? \u0027side-by-side\u0027 : \u0027line-by-line\u0027, colorScheme: ColorSchemeType.DARK }), [patch, mode])\u0060 and renders \u0060\u003Cdiv className=\u0022diff-viewer\u0022 dangerouslySetInnerHTML={{ __html }} /\u003E\u0060. Add a short comment that diff2html escapes diff content.\n\n5) main.tsx: \u0060import \u0027diff2html/bundles/css/diff2html.min.css\u0027;\u0060 before \u0027./index.css\u0027, so local overrides win and components stay importable by the node test harness.",
+          "complexity": "low",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/package.json",
+            "CodeAssistant.WebApp/ClientApp/package-lock.json",
+            "CodeAssistant.WebApp/ClientApp/src/types.ts",
+            "CodeAssistant.WebApp/ClientApp/src/compare.ts",
+            "CodeAssistant.WebApp/ClientApp/src/components/DiffViewer.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/main.tsx"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1",
+            "T1.2",
+            "T1.3",
+            "T1.4"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "CompareView page, Compare tab and styles",
+          "description": "Create src/views/CompareView.tsx: \u0060export function CompareView({ connected, active }: { connected: boolean; active: boolean })\u0060.\n\nState:\n- repositories (from the existing hub method \u0060GetRepositories\u0060) and branches (\u0060ListBranches\u0060);\n- the selected repo/base/head, initialised from \u0060useSearchParams()\u0060 (\u0060repo\u0060, \u0060base\u0060, \u0060head\u0060);\n- comparison, error and loading;\n- mode (DiffViewMode), stored in localStorage key \u0060compareViewMode\u0060, default \u0027unified\u0027.\n\nBehaviour (only when connected \u0026\u0026 active):\n- Load repositories once, then load branches whenever the repository changes. When base/head are not given, default base to currentBranch and head to the first other branch.\n- If the URL has repo, base and head, run the comparison automatically once the branches have loaded.\n- The \u0022Compare\u0022 button calls \u0060CompareBranches(repo, base, head)\u0060 and writes the selection to the search params with setSearchParams (replace).\n- The \u0022Refresh\u0022 button re-runs the last comparison and reloads branches.\n- Guard stale responses with a request counter, as RunsView does.\n\nRender:\n- toolbar: repository select, base select, \u0027\u2190\u0027 and compare select (GitHub order: base \u2190 compare), Compare, Refresh, and a Unified/Split toggle;\n- summary line: \u0060N commits \u00B7 F files changed \u00B7 \u002BX \u2212Y\u0060, base/head names and the short merge-base;\n- a \u0060.notice\u0060 when \u0060truncated\u0060 (\u0022The diff is too large and was truncated; only the first files are shown.\u0022);\n- the hint \u0022There isn\u0027t anything to compare.\u0022 when the patch is empty;\n- an error \u0060\u003Cp className=\u0022error\u0022\u003E\u0060 using \u0060errorMessage\u0060;\n- otherwise \u0060\u003CDiffViewer patch mode /\u003E\u0060.\nDisable buttons while loading, when disconnected, or when base === head.\n\nApp.tsx:\n- add \u0060\u003CNavLink to=\u0022/compare\u0022\u003ECompare\u003C/NavLink\u003E\u0060 after Runs;\n- add \u0060\u003CRoute path=\u0022/compare\u0022 element={null} /\u003E\u0060;\n- add a mounted view \u0060\u003Cdiv className=\u0022view\u0022 hidden={pathname !== \u0027/compare\u0027}\u003E\u003CCompareView key={\u0060compare-${epoch}\u0060} connected={connected} active={pathname === \u0027/compare\u0027} /\u003E\u003C/div\u003E\u0060.\n\nindex.css:\n- \u0060.compare\u0060 layout (toolbar flex-wrap, gap) and \u0060.compare-summary\u0060 muted text;\n- \u0060.diff-viewer\u0060 scrolling container;\n- minimal overrides so diff2html\u0027s dark scheme matches the app\u0027s --bg/--panel/--border/--text variables (file headers, file list, line numbers) and code uses the monospace font of \u0060.run-diff\u0060.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/views/CompareView.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/App.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/index.css"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T2.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T2.3",
+          "title": "View diff button in the Runs view",
+          "description": "In RunsView.tsx:\n- Add \u0060const [branches, setBranches] = useState\u003CRunBranches | null\u003E(null)\u0060.\n- Add an effect keyed on \u0060[shown?.runId, state, connected]\u0060 that invokes \u0060GetRunBranches(shown.runId)\u0060 when connected and a run is shown. Guard with a disposed flag, set the result, and on error set null without overwriting the main error. Reset to null when the selected run changes.\n- Because \u0060state\u0060 changes on every state event (preparing \u2192 running \u2192 \u2026 \u2192 completed/stopped), the button appears once the worktree branch exists and disappears after a merge deleted it.\n- In the run header, before Cancel, render \u0060\u003Cbutton onClick={() =\u003E openCompareWindow(branches.repository, branches.sourceBranch!, branches.branch)} disabled={!connected}\u003EView diff\u003C/button\u003E\u0060 only when \u0060branches?.branchExists \u0026\u0026 branches.sourceBranch\u0060. Import openCompareWindow from \u0027../compare\u0027.\n- Add \u0060RunBranches\u0060 to the type imports.",
+          "complexity": "low",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/views/RunsView.tsx"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T2.4",
+          "title": "Client tests for compare helpers, DiffViewer, CompareView and the run button",
+          "description": "Extend tests/harness.mjs:\n- \u0060react.useMemo = (factory) =\u003E factory()\u0060;\n- \u0060react-router-dom\u0060 stub additions: \u0060useSearchParams: () =\u003E [searchParams, (next) =\u003E { searchParams = new URLSearchParams(next); }]\u0060, with \u0060searchParams\u0060 settable through \u0060createHarness({ search })\u0060, and \u0060useLocation: () =\u003E ({ state: null, key: \u0027k\u0027 })\u0060;\n- module stubs \u0060\u0027../components/DiffViewer\u0027: { DiffViewer: function DiffViewer() {} }\u0060, \u0060\u0027../components/ThinkingBlock\u0027: { ThinkingBlock: function ThinkingBlock() {} }\u0060, and \u0060\u0027../compare\u0027\u0060 exposing a recorded \u0060openCompareWindow\u0060 (an \u0060opened\u0060 array returned by the harness).\nKeep existing tests passing.\n\nCreate tests/compare.test.mjs:\n(a) Load src/compare.ts with loadComponent: \u0060compareUrl(\u0027Repo\u0027, \u0027main\u0027, \u0027codeassistant/x\u0027)\u0060 equals \u0060/compare?repo=Repo\u0026base=main\u0026head=codeassistant%2Fx\u0060.\n(b) Render DiffViewer with real React (\u0060renderToStaticMarkup\u0060, requiring the real diff2html) on a two-file sample patch. Unified mode markup contains both file names and \u0060d2h-file-list\u0060 but no \u0060d2h-file-side-diff\u0060; split mode contains \u0060d2h-file-side-diff\u0060. A \u0060\u003Cscript\u003E\u0060 line in the patch appears escaped (\u0060\u0026lt;script\u0026gt;\u0060).\n(c) CompareView through the harness with search \u0060repo=Repo\u0026base=main\u0026head=feature\u0060 and a stub invoke (GetRepositories \u2192 [{name:\u0027Repo\u0027}], ListBranches \u2192 {branches:[\u0027main\u0027,\u0027feature\u0027], currentBranch:\u0027main\u0027}, CompareBranches \u2192 a comparison):\n- after flushes, the invocations include \u0060[\u0027CompareBranches\u0027,\u0027Repo\u0027,\u0027main\u0027,\u0027feature\u0027]\u0060 and DiffViewer receives the patch;\n- the summary text shows the commit/file/\u002B/- counts;\n- when the comparison has \u0060truncated: true\u0060, the truncation notice is rendered;\n- clicking Refresh invokes CompareBranches again;\n- when invoke rejects with \u0027Unknown branch\u0027, the error is shown;\n- an empty patch shows \u0022There isn\u0027t anything to compare.\u0022\n(d) RunsView through the harness, with \u0060location.state = { runId: \u0027r1\u0027 }\u0060 set through the useLocation stub and invoke stubs for ListRuns/AttachRun/GetPlan/GetRunBranches:\n- the \u0022View diff\u0022 button is absent when branchExists is false or sourceBranch is null;\n- when branchExists is true, clicking it records \u0060[\u0027Repo\u0027, \u0027main\u0027, \u0027codeassistant/feature\u0027]\u0060 in \u0060opened\u0060.",
+          "complexity": "medium",
+          "status": "done",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
+            "CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs"
+          ],
+          "dependsOn": [
+            "T2.2",
+            "T2.3"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05",
+            "AC-07"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Documentation",
+      "goal": "The README documents the Compare page and the run View diff button.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Update README",
+          "description": "In README.md, in the \u0022Web app\u0022 section, add a paragraph on the Compare tab:\n- it compares two local branches of a DevFolder repository GitHub-style, as a three-dot diff from the merge base; only committed changes are shown;\n- rendering uses diff2html, with unified/split views and a Refresh button (no auto-refresh);\n- the selection is kept in the URL (\u0060/compare?repo=\u0026base=\u0026head=\u0060);\n- diffs over \u0060ImplementationOptions.MaxComparePatchChars\u0060 (5,000,000 characters by default) are truncated at a file boundary, with a notice.\n\nIn \u0022Implementation runs\u0022, add a paragraph on the run header\u0027s **View diff** button:\n- it opens the Compare page in a new window, comparing the run branch \u0060codeassistant/{PlanId}\u0060 with the source branch;\n- the source branch is the original repository\u0027s checked-out branch when the run started or resumed, kept in memory only;\n- the button is hidden when that branch was detached or when the run branch no longer exists (for example after the merge cleanup);\n- uncommitted worktree changes (tasks not yet approved) are not shown.",
+          "complexity": "low",
+          "status": "done",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [
+            "T1.3",
+            "T2.2",
+            "T2.3"
+          ],
+          "parallelWith": [
+            "T2.4"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-08"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a DevFolder repository with branches main and feature, where feature has commits and main has later unrelated commits, when the user opens the Compare tab, selects the repository, base main and compare feature, and clicks Compare, then the page shows a GitHub-style diff of only feature\u0027s changes since the merge base, rendered by diff2html with a file list, plus a summary with the commit count, files changed, insertions and deletions.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "BranchComparerTests three-dot test: the patch includes feature\u0027s changes and excludes main-only changes, with correct stats and merge base.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~BranchComparerTests",
+          "expectedResult": "All BranchComparerTests pass; other.txt is absent from the patch and Commits == 1, FilesChanged == 2."
+        },
+        {
+          "id": "AT-01.2",
+          "kind": "unit",
+          "description": "compare.test.mjs: CompareView invokes CompareBranches with the selection and passes the patch to DiffViewer with the summary; DiffViewer renders file names and the file list.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "All client tests pass."
+        },
+        {
+          "id": "AT-01.3",
+          "kind": "manual",
+          "description": "Run \u0060dotnet run --project CodeAssistant.WebApp\u0060, open the Compare tab, pick a repository and two branches, and click Compare.",
+          "howToRun": "Manual in the browser at http://localhost:5173/compare",
+          "expectedResult": "A dark-themed, GitHub-like diff with a file list and a summary line is shown."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given a displayed comparison, when the user switches between Unified and Split, then the diff renders line-by-line or side-by-side, and the choice is remembered on the next visit.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "compare.test.mjs: DiffViewer renders line-by-line markup in unified mode and side-by-side markup (d2h-file-side-diff) in split mode; diff content is HTML-escaped.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "Assertions on the d2h classes and the escaped content pass."
+        },
+        {
+          "id": "AT-02.2",
+          "kind": "manual",
+          "description": "Toggle Split, reload the page, and check that the mode persists.",
+          "howToRun": "Manual in the browser on /compare",
+          "expectedResult": "Side-by-side view is shown after the reload."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given the URL /compare?repo=R\u0026base=B\u0026head=H, when the page opens (including in a new window), then the selectors are prefilled and the comparison loads automatically. When the user clicks Refresh, the comparison is fetched again.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "compare.test.mjs: CompareView with search params auto-invokes CompareBranches(\u0027Repo\u0027,\u0027main\u0027,\u0027feature\u0027), and Refresh invokes it again.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "The invocations contain CompareBranches twice after Refresh."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given an unknown repository, an unknown or option-like branch name (e.g. \u0060--output=x\u0060), or branches without common history, when a comparison or branch listing is requested, then the hub returns a clear error (Unknown repository / Unknown branch / Invalid branch name / no common history), no git side effects occur, and the page shows the error.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "unit",
+          "description": "BranchComparerTests: invalid/unknown/option-like names throw ArgumentException and create no files; an orphan branch throws InvalidOperationException.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~BranchComparerTests",
+          "expectedResult": "Tests pass."
+        },
+        {
+          "id": "AT-04.2",
+          "kind": "unit",
+          "description": "AssistantHubCompareTests: ListBranches(\u0027unknown\u0027) and CompareBranches with an unknown branch throw HubException with the expected messages.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~AssistantHubCompareTests",
+          "expectedResult": "Tests pass."
+        },
+        {
+          "id": "AT-04.3",
+          "kind": "unit",
+          "description": "compare.test.mjs: a rejected CompareBranches shows the error text in CompareView.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "The error paragraph contains \u0027Unknown branch\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given a diff larger than MaxComparePatchChars, when it is compared, then the returned patch is truncated at a file boundary, the stats still reflect the full diff, and the page shows a truncation notice. Given identical branches, the page says there is nothing to compare.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "unit",
+          "description": "BranchComparerTests truncation and identical-branch tests.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter FullyQualifiedName~BranchComparerTests",
+          "expectedResult": "Truncated == true, exactly one file header in the patch, FilesChanged == 2; identical branches give an empty patch."
+        },
+        {
+          "id": "AT-05.2",
+          "kind": "unit",
+          "description": "compare.test.mjs: CompareView renders the truncation notice when truncated is true and the empty-state hint for an empty patch.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "Tests pass."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given the original repository is on branch main, when an implementation run is started or resumed, then the run records main as its source branch and GetRunBranches returns the repository, source branch main, branch codeassistant/{PlanId}, and whether that branch exists. Given a detached HEAD at start, the source branch is null.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "unit",
+          "description": "AssistantHubCompareTests: StartImplementation records SourceBranch \u0027main\u0027; GetRunBranches reflects the branch existence before creation, after creation and after deletion; detached HEAD yields null. ImplementationRegistryTests asserts that Start passes sourceBranch and computes Branch.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubCompareTests|FullyQualifiedName~ImplementationRegistryTests|FullyQualifiedName~AssistantHubRunTests\u0022",
+          "expectedResult": "All tests pass, including the existing AssistantHubRunTests with the fake .git repository (source capture is best effort)."
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "Given an attached run whose branch exists and whose source branch is known, when the user views it in the Runs tab, then a \u0022View diff\u0022 button is shown in the run header. Clicking it opens /compare?repo=\u003Crepo\u003E\u0026base=\u003Csource\u003E\u0026head=codeassistant/\u003CPlanId\u003E in a new window. Given the branch does not exist (not yet created or deleted after the merge) or no source branch, the button is hidden.",
+      "tests": [
+        {
+          "id": "AT-07.1",
+          "kind": "unit",
+          "description": "compare.test.mjs: compareUrl encodes the run branch; the RunsView harness test shows/hides View diff based on GetRunBranches and records the openCompareWindow arguments on click.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/",
+          "expectedResult": "Tests pass."
+        },
+        {
+          "id": "AT-07.2",
+          "kind": "manual",
+          "description": "Start an implementation from the Plans tab, wait until a task is approved, and click View diff in the Runs header. After an approved merge with cleanup, check the button again.",
+          "howToRun": "Manual in the browser with dotnet run --project CodeAssistant.WebApp",
+          "expectedResult": "A new window shows the run\u0027s committed changes versus the source branch. After the merge cleanup, the button disappears."
+        }
+      ]
+    },
+    {
+      "id": "AC-08",
+      "description": "Given the README, when a user reads the Web app and Implementation runs sections, then the Compare tab, three-dot semantics, truncation limit, View diff button, source-branch rule and committed-only limitation are documented.",
+      "tests": [
+        {
+          "id": "AT-08.1",
+          "kind": "manual",
+          "description": "Review README.md.",
+          "howToRun": "Open README.md and read the Web app and Implementation runs sections.",
+          "expectedResult": "All listed points are described."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Implementation/GitClient.cs",
+      "change": "modify",
+      "purpose": "New read-only git helpers (list branches, three-dot diff, shortstat, commit count)."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/BranchComparer.cs",
+      "change": "create",
+      "purpose": "Public service that validates branches and computes the capped three-dot comparison."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
+      "change": "modify",
+      "purpose": "MaxComparePatchChars option."
+    },
+    {
+      "path": "CodeAssistant.Lib/CodeAssistantServiceCollectionExtensions.cs",
+      "change": "modify",
+      "purpose": "Register BranchComparer."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Models/HubModels.cs",
+      "change": "modify",
+      "purpose": "BranchListResult and RunBranches records."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/ImplementationRun.cs",
+      "change": "modify",
+      "purpose": "SourceBranch and Branch properties."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/ImplementationRegistry.cs",
+      "change": "modify",
+      "purpose": "Pass the source branch and computed branch to runs."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+      "change": "modify",
+      "purpose": "Capture the source branch at start; ListBranches, CompareBranches and GetRunBranches."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs",
+      "change": "modify",
+      "purpose": "Update the AssistantHub constructor call."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs",
+      "change": "modify",
+      "purpose": "Assert the source branch and branch on runs."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/BranchComparerTests.cs",
+      "change": "create",
+      "purpose": "Real-git tests of the comparison service."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/AssistantHubCompareTests.cs",
+      "change": "create",
+      "purpose": "Hub tests for compare and run branches."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+      "change": "reference",
+      "purpose": "ImplementationGitFixture and the isolated git collection used by the new tests."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "reference",
+      "purpose": "How branches, base commit and worktree are created."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+      "change": "reference",
+      "purpose": "GetRepositories limits the repositories that can be compared."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/package.json",
+      "change": "modify",
+      "purpose": "Add the diff2html dependency."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/package-lock.json",
+      "change": "modify",
+      "purpose": "Lockfile update from npm install."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/types.ts",
+      "change": "modify",
+      "purpose": "BranchList, BranchComparison, RunBranches and DiffViewMode types."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/compare.ts",
+      "change": "create",
+      "purpose": "compareUrl and openCompareWindow helpers."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/components/DiffViewer.tsx",
+      "change": "create",
+      "purpose": "diff2html rendering component."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/main.tsx",
+      "change": "modify",
+      "purpose": "Import the diff2html CSS."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/CompareView.tsx",
+      "change": "create",
+      "purpose": "Compare page."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/App.tsx",
+      "change": "modify",
+      "purpose": "Compare tab, route and mounted view."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/index.css",
+      "change": "modify",
+      "purpose": "Compare layout and diff2html dark-theme overrides."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/RunsView.tsx",
+      "change": "modify",
+      "purpose": "View diff button driven by GetRunBranches."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
+      "change": "modify",
+      "purpose": "useMemo, useSearchParams, useLocation and new module stubs."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs",
+      "change": "create",
+      "purpose": "Client tests for the compare features."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document the Compare page and the View diff button."
+    }
+  ],
+  "decisions": [
+    "General compare page at /compare with a Compare header tab. The run button opens the same page in a new window, prefilled through the query string \u0060?repo=\u0026base=\u0026head=\u0060 (alignment decision).",
+    "The run\u0027s source branch is the original repository\u0027s checked-out branch, captured by AssistantHub.StartImplementation just before the run starts (including resumes). It is kept on the in-memory ImplementationRun, not persisted (alignment decision \u002B assumption).",
+    "GitHub-style three-dot comparison: diff from merge-base(refs/heads/base, refs/heads/head) to refs/heads/head. The summary also counts commits ahead with \u0060rev-list --count\u0060 (alignment decision).",
+    "Only committed branch changes are compared; uncommitted worktree changes are never shown (alignment decision).",
+    "Rendering uses diff2html (\u0060html()\u0060 with drawFileList, matching \u0027lines\u0027, and ColorSchemeType.DARK), with a unified (line-by-line) / split (side-by-side) toggle. The HTML is injected with dangerouslySetInnerHTML, which is acceptable because diff2html escapes diff content (alignment decision).",
+    "The Compare page has a Refresh button and no auto-refresh. The run\u0027s \u0022View diff\u0022 button shows only while the run branch exists and a source branch was captured. RunsView re-queries \u0060GetRunBranches\u0060 on attach and whenever the run state changes (alignment decision).",
+    "Data flows through new hub methods \u0060ListBranches\u0060, \u0060CompareBranches\u0060 and \u0060GetRunBranches\u0060, following the hub-only convention. No REST endpoint and no Vite proxy change (assumption).",
+    "Only local branches (refs/heads) of repositories returned by PlanLibrary.GetRepositories() can be compared. Branch names are checked to be existing refs/heads entries and are always passed as \u0060refs/heads/\u003Cname\u003E\u0060 after \u0060--end-of-options\u0060 (assumption).",
+    "The patch is capped by a new \u0060ImplementationOptions.MaxComparePatchChars\u0060 (default 5,000,000). It is truncated at the last \u0060diff --git\u0060 file boundary under the cap, or at the last newline if none, and flagged \u0060Truncated\u0060. Stats come from the full diff (\u0060--shortstat\u0060) (assumption).",
+    "Detached HEAD at run start means there is no source branch, so the View diff button is hidden. The run\u0027s base commit is not available in the WebApp, so there is no fallback (assumption, refines the alignment fallback).",
+    "The base branch defaults to the repository\u0027s current branch, and the head branch to the first other branch. The chosen view mode (unified/split) is remembered in localStorage (assumption)."
+  ],
+  "outOfScope": [
+    "Uncommitted worktree changes in the diff.",
+    "Remote branches, tags or arbitrary commit comparisons.",
+    "Auto-refresh or live diff streaming.",
+    "Persisting the run source branch in the plan JSON or across app restarts.",
+    "View diff for disk-only resumable runs without a runId (they cannot be selected in the Runs view today).",
+    "Inline comments, review threads or any GitHub PR features beyond diff display.",
+    "Syntax highlighting beyond what diff2html provides by default."
+  ],
+  "furtherConsiderations": [
+    "Persisting the source branch in the plan JSON (costs.implementation entry) would let the button survive app restarts and work for disk-only runs.",
+    "For very large diffs, lazy per-file loading (name list first, file patches on demand) would be better than the global truncation cap.",
+    "A \u0027View diff\u0027 link could also be added to the final-review card and to the Plans tab for plans with a worktree.",
+    "diff2html can add syntax highlighting through highlight.js (diff2html-ui), at the cost of a heavier bundle."
+  ],
+  "costs": {
+    "planning": {
+      "total": 1.9509886,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 1.0249932
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.2818040
+        },
+        {
+          "phase": "design",
+          "cost": 0.6441914
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-02T14:38:30.8001612+01:00",
+      "sessionId": "0e082eac-f236-4930-ad21-da09febe00ea"
+    },
+    "implementation": [
+      {
+        "startedAt": "2026-12-02T13:38:59.9687469+00:00",
+        "finishedAt": "2026-12-02T15:02:39.8555738+01:00",
+        "outcome": "completed",
+        "total": 3.3103166,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.3953226,
+            "sessionId": "b8e79940-8121-45b4-bf24-8efda6133cf0"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1406168,
+            "sessionId": "c787e1c5-752a-4f61-bf8d-6c77b447c3b7"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0699617,
+            "sessionId": "4679513b-696d-4cca-a7d8-f38de588f93e"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0751921,
+            "sessionId": "4bcfed23-18a2-443c-a4af-cde820ab8dfd"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0517509,
+            "sessionId": "d6600d16-5317-48ea-ab8a-049419d2a66e"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1195721,
+            "sessionId": "4c6d33de-a981-42d5-80b9-f14ba65daab4"
+          },
+          {
+            "agentId": "impl-6",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2007754,
+            "sessionId": "36d5d6ca-f710-4de3-9c25-4103845e0c93"
+          },
+          {
+            "agentId": "review-7",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0328608,
+            "sessionId": "bebf1afa-4d60-4795-bf74-9b4ca46d41b7"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0519496,
+            "sessionId": "91ac7887-4ed9-4cc8-871f-3ef5f4e85ff3"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T1.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1808407,
+            "sessionId": "28692f9f-b6bd-4a61-89a6-7a64cc3d96dd"
+          },
+          {
+            "agentId": "impl-10",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1425073,
+            "sessionId": "b64af297-784f-4a37-b019-49bfcfcbb5c2"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0644643,
+            "sessionId": "6dc9a252-a996-46b4-b513-cfcc4687c5b1"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0351227,
+            "sessionId": "4e06445e-6e60-4f3c-be5b-32e911e6117b"
+          },
+          {
+            "agentId": "review-13",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0676744,
+            "sessionId": "658d2ea7-c344-4fa9-ae79-540abfaba0b5"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0374169,
+            "sessionId": "abce7441-c264-41b3-b423-3211ef536979"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0534421,
+            "sessionId": "2083d2f4-013b-4a7f-87ef-6a3b385869dd"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0339800,
+            "sessionId": "40b393a6-c4de-4a87-ad4e-5737eb57fa69"
+          },
+          {
+            "agentId": "impl-17",
+            "role": "implementer",
+            "taskIds": [
+              "T2.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1700992,
+            "sessionId": "2adb821d-4258-4a56-bd9c-33f54024f2c5"
+          },
+          {
+            "agentId": "impl-18",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0357668,
+            "sessionId": "d1b31e20-f07c-4ae4-b93f-76aa88adcdcd"
+          },
+          {
+            "agentId": "review-19",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.4"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0459819,
+            "sessionId": "745b1e42-2c3d-4714-ab6d-9125ed0092b7"
+          },
+          {
+            "agentId": "review-20",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0220501,
+            "sessionId": "6da9ec4a-acd8-468e-bc15-256c9feb57e2"
+          },
+          {
+            "agentId": "report-21",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.2829682,
+            "sessionId": "e3ec2913-25f2-4729-88cb-26a785321494"
+          }
+        ]
+      }
+    ]
+  }
+}

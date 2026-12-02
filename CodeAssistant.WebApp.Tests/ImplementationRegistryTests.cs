@@ -30,7 +30,9 @@ namespace CodeAssistant.WebApp.Tests
         [Fact]
         public async Task Start_SamePlanWhileActive_Throws()
         {
-            ImplementationRun first = _registry.Start(_repository, PlanId + ".plan.md");
+            ImplementationRun first = _registry.Start(_repository, PlanId + ".plan.md", "dev");
+            Assert.Equal("dev", first.SourceBranch);
+            Assert.Equal(_options.BranchPrefix + PlanId, first.Branch);
             await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(first.Snapshot().Summary.Active);
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => _registry.Start(_repository, PlanId + ".plan.md"));

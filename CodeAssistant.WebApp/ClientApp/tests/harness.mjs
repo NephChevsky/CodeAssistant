@@ -22,7 +22,9 @@ function loadComponentSync(path, requireModule) {
 }
 
 /** Minimal hooks and a stubbed hub connection: render() returns the element tree of a component without rendering its children. */
-export function createHarness({ invoke = async (method) => (method === 'GetRepositories' ? [] : undefined) } = {}) {
+export function createHarness({ invoke = async (method) => (method === 'GetRepositories' ? [] : undefined), search = '', state = null } = {}) {
+  let searchParams = new URLSearchParams(search);
+  const opened = [];
   const slots = [];
   let index = 0;
   const effects = new Map();
@@ -37,6 +39,7 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
       if (!(slot in slots)) slots[slot] = { current: initial };
       return slots[slot];
     },
+    useMemo: (factory) => factory(),
     useEffect(effect, deps) {
       const slot = index++;
       const old = effects.get(slot);
@@ -61,7 +64,14 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
   const modules = {
     react,
     'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: Symbol('Fragment') },
-    'react-router-dom': { useNavigate: () => (path, options) => navigations.push([path, options]) },
+    'react-router-dom': {
+      useNavigate: () => (path, options) => navigations.push([path, options]),
+      useSearchParams: () => [searchParams, (next) => { searchParams = new URLSearchParams(next); }],
+      useLocation: () => ({ state, key: 'k' }),
+    },
+    '../components/DiffViewer': { DiffViewer: function DiffViewer() {} },
+    '../components/ThinkingBlock': { ThinkingBlock: function ThinkingBlock() {} },
+    '../compare': { openCompareWindow: (...args) => opened.push(args) },
     '../hub': { connection, errorMessage: String },
     '../components/Markdown': markdownModule,
     './Markdown': markdownModule,
@@ -91,6 +101,7 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
     handlers,
     invocations,
     navigations,
+    opened,
   };
 }
 

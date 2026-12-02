@@ -50,7 +50,7 @@ namespace CodeAssistant.WebApp.Services
         private string _state = "preparing";
         private decimal _cost;
 
-        public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks, ImplementationOptions? options = null, Action<ImplementationRun>? onFinished = null)
+        public ImplementationRun(IHubContext<AssistantHub> hub, ILogger logger, string planId, string repository, string planFileName, string title, IReadOnlyList<PlanTask> tasks, ImplementationOptions? options = null, Action<ImplementationRun>? onFinished = null, string? sourceBranch = null, string? branch = null)
         {
             options ??= new ImplementationOptions();
             if (options.MaxRunEvents < 2) throw new ArgumentOutOfRangeException(nameof(options.MaxRunEvents), "At least two events are required for failure state and termination.");
@@ -68,6 +68,8 @@ namespace CodeAssistant.WebApp.Services
             Repository = repository;
             PlanFileName = planFileName;
             Title = title;
+            SourceBranch = sourceBranch;
+            Branch = branch;
             StartedAt = DateTimeOffset.UtcNow;
             _tasks = tasks.ToDictionary(task => task.Id, task => task.Status);
             _pump = PumpAsync();
@@ -78,6 +80,8 @@ namespace CodeAssistant.WebApp.Services
         public string Repository { get; }
         public string PlanFileName { get; }
         public string Title { get; }
+        public string? SourceBranch { get; }
+        public string? Branch { get; }
         public DateTimeOffset StartedAt { get; }
         public DateTimeOffset? FinishedAt { get { lock (_gate) return _finishedAt; } }
 

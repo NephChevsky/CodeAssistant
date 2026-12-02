@@ -57,6 +57,9 @@ namespace CodeAssistant.Lib.Implementation
         /// Must be large enough for the reserved failure state and termination message.</summary>
         public int MaxRunEventTextChars { get; set; } = 8_000_000;
 
+        /// <summary>Maximum characters of a branch comparison patch. Defaults to 5,000,000; longer patches are cut at a file boundary.</summary>
+        public int MaxComparePatchChars { get; set; } = 5_000_000;
+
         public string BranchPrefix { get; set; } = "codeassistant/";
 
         public string ReportModel { get; set; } = "claude-opus-5.5";

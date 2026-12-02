@@ -18,6 +18,8 @@ The Plan and Chat views stream the model's reasoning live in a collapsible Think
 
 Planning costs are saved in the `.plan.json` `costs.planning` section, one entry per phase (Discovery, Alignment, Design, Refinement); feedback and revision rounds are added to the cost of their phase. When one session plans several repositories, each plan receives the full session cost, flagged as shared (`shared`, `sharedWith`). Costs are app-owned: they are not written to the `.plan.md`, are ignored by the plan merge check, and are hidden from agents (removed from the `submit_plan` schema and the orchestrator prompt; any costs an agent submits are discarded). The Plans tab shows each plan's total in the list and, in the detail, the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals.
 
+The Compare tab compares two local branches of a `DevFolder` repository GitHub-style, as a three-dot diff from the merge base; only committed changes are shown. The diff is rendered with diff2html, with unified and split views and a Refresh button (no auto-refresh). The selection is kept in the URL (`/compare?repo=&base=&head=`). Diffs over `ImplementationOptions.MaxComparePatchChars` (5,000,000 characters by default) are truncated at a file boundary, with a notice.
+
 ```powershell
 dotnet user-secrets set ConnectionStrings:Copilot "YOUR_TOKEN" --project CodeAssistant.WebApp
 dotnet run --project CodeAssistant.WebApp
@@ -28,6 +30,8 @@ In development, the Vite dev server is started automatically and the browser ope
 ## Implementation runs
 
 In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events. It also shows a live, collapsible Thinking block per agent turn and the tool each agent is currently running. Reasoning and tool-start events are display-only and count against the replay budget described below.
+
+The run header has a **View diff** button that opens the Compare page in a new window, comparing the run branch `codeassistant/{PlanId}` with the source branch. The source branch is the original repository's checked-out branch when the run started or resumed; it is kept in memory only. The button is hidden when that branch was detached or when the run branch no longer exists (for example after the merge cleanup). Uncommitted worktree changes (tasks not yet approved) are not shown.
 
 Each run has an orchestrator that coordinates the work, an implementer for each task, and a reviewer that checks each completed task. The default models are:
 
