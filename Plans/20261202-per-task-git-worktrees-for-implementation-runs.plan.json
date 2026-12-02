@@ -91,7 +91,7 @@
           "title": "Sub-agents work in the task worktree",
           "description": "Change ISubAgentRunner.RunImplementerAsync and RunReviewerAsync to receive the TaskWorktree. In SubAgentRunner:\n- The implementer gets \u0060RepositorySandbox(taskWorktree.Path, \u2026)\u0060 for its read-only and writable tools.\n- After completion, and in the reminder-exhaustion path, \u0060FilesChanged = await _workspace.TaskChangedFilesAsync(task)\u0060.\n- The reviewer gets a sandbox on the task worktree. Its initial diff is \u0060TaskDiffAsync(task, report.FilesChanged)\u0060, truncated as today, and git_diff uses \u0060(paths, ct) =\u003E _workspace.TaskDiffAsync(task, paths, ct)\u0060.\n- Implementer and reviewer AgentInfo carry \u0060WorktreePath = taskWorktree.Path\u0060.\n- The reporter and orchestrator keep using \u0060_workspace.WorktreePath\u0060.\nRemove claims from the constructor and from ImplementationRunner.OrchestrateAsync. Update the class summary comment.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/ISubAgentRunner.cs",
             "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
@@ -210,7 +210,7 @@
           "title": "Workspace task-worktree tests",
           "description": "In ImplementationWorkspaceTests (ImplementationGitFixture), add focused tests:\n- GetOrCreateTaskWorktree creates the expected path and branch from run HEAD and is idempotent.\n- IntegrateTask produces exactly one \u0060T1: One\u0060 commit on the run branch containing the file and the plan JSON, and removes the task worktree and branch.\n- Two task worktrees edit the same line; the first integrates and the second returns a conflict with markers in its worktree; after resolving, the second integrates.\n- DiscardTask removes the worktree and branch.\n- On resume, a Todo task worktree with an uncommitted change is kept, and a Done task\u0027s leftover worktree is removed.\n- MergeAsync removes the remaining task worktrees and the plan directory.\nRemove or adapt the CommitTask_CommitsOnlySelectedFileAndPlan test.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs"
           ],
@@ -640,7 +640,7 @@
         "startedAt": "2026-12-02T15:16:41.4535666+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 3.1039602,
+        "total": 4.1046134,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -648,7 +648,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.4225626,
+            "cost": 0.7203536,
             "sessionId": "a8ac5b5c-6939-4b4f-8f8a-ae7d7292eb95"
           },
           {
@@ -738,6 +738,50 @@
             "reasoningEffort": "high",
             "cost": 0.6326072,
             "sessionId": "db26fdb0-bdde-416d-afed-0f3941b4a63b"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2852907,
+            "sessionId": "c41dc663-26ac-4507-b618-34afb3d77666"
+          },
+          {
+            "agentId": "impl-10",
+            "role": "implementer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.3344694,
+            "sessionId": "a580d916-9c5d-42f4-948e-45438b5fec66"
+          },
+          {
+            "agentId": "review-11",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.038348,
+            "sessionId": "04d19e2d-31b5-41be-ab64-2cfc94cb0e8c"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0447541,
+            "sessionId": "e76b6fa2-60cc-43be-a5c0-efac710e3486"
           }
         ]
       }
