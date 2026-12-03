@@ -49,7 +49,7 @@
           "title": "GitClient optional environment and OutputAsync",
           "description": "In CodeAssistant.Lib/Implementation/GitClient.cs make GitClient take an optional constructor parameter \u0060IReadOnlyDictionary\u003Cstring, string\u003E? environment = null\u0060, stored in a private readonly field, for example as a primary constructor. Turn \u0060RunAsync\u0060, \u0060GetIdentityOptionsAsync\u0060 and \u0060ConflictedFilesAsync\u0060 from static into instance methods. In RunAsync, after creating the ProcessStartInfo and before Process.Start, copy every entry with \u0060info.Environment[key] = value\u0060 when the field is non-null. Keep the \u0060--literal-pathspecs\u0060 argument, EnsureSuccess and the exception messages identical. Add \u0060internal async Task\u003Cstring\u003E OutputAsync(string dir, IEnumerable\u003Cstring\u003E arguments) =\u003E (await RunAsync(dir, arguments)).StandardOutput;\u0060, which throws GitException on a non-zero exit like the old ImplementationWorkspace.GitOutputAsync. Existing \u0060new GitClient()\u0060 call sites must still compile and behave the same.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs"
           ],
@@ -270,7 +270,7 @@
           "title": "Shorten the timeout test and poll the child PID",
           "description": "In CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime:\n- Let ChildCommand take milliseconds: Windows \u0060Start-Sleep -Milliseconds {ms}\u0060; Unix \u0060sleep {ms/1000.0 formatted with InvariantCulture}\u0060.\n- The control run uses ~300 ms with the 15 s timeout and still asserts that the marker is created.\n- The killed run uses a 3000 ms child with the existing 1 s CommandRunner timeout, keeping the TimedOut, null ExitCode, elapsed InRange and PID-capture assertions.\n- Replace \u0060await Task.Delay(TimeSpan.FromSeconds(6))\u0060 with a bounded wait until the child PID is gone. Use \u0060Process.GetProcessById(childPid)\u0060; ArgumentException means it is gone. If it is found and its StartTime is earlier than the killed run\u0027s start, WaitForExitAsync with a 5 s timeout and fail if it is still alive. If its StartTime is later, the PID was reused and counts as gone.\n- Then \u0060Assert.False(File.Exists(marker))\u0060. A dead child cannot create the marker later, so no fixed wait is needed.\nProduction CommandRunner is not changed.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/CommandRunnerTests.cs"
           ],
@@ -317,7 +317,7 @@
           "title": "Planner rule for targeted test runs",
           "description": "In CodeAssistant.Lib/Prompts/Planner.System.md, add a bullet under \u0027Plan rules\u0027 after the acceptance-test bullet: \u0022Test runs in task descriptions and howToRun: intermediate tasks verify with targeted test runs (for example \u0060dotnet test --filter \\\u0022FullyQualifiedName~ClassName\\\u0022\u0060 or the repository\u0027s equivalent); require the full test suite only once, in the final verification task.\u0022 Do not introduce new \u0060{{placeholders}}\u0060. The embedded prompt is updated automatically for unedited extracted copies.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Prompts/Planner.System.md"
           ],
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.4250183,
+        "total": 0.6910866,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.302689,
+            "cost": 0.3302740,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -776,6 +776,72 @@
             "reasoningEffort": "medium",
             "cost": 0.0409433,
             "sessionId": "1a5dc9fc-c5cd-40eb-ba11-f84da333b109"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0623757,
+            "sessionId": "052515bf-6096-4f1e-bad5-13392d081877"
+          },
+          {
+            "agentId": "impl-4",
+            "role": "implementer",
+            "taskIds": [
+              "T5.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0826484,
+            "sessionId": "0a9aa025-ee9f-413d-aff3-25e702b9364e"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T6.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0384737,
+            "sessionId": "a6136fc1-7bb5-43a6-a5e8-d8188496c21b"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0190372,
+            "sessionId": "e42dd59a-dce9-47b2-aa06-febaa8c10496"
+          },
+          {
+            "agentId": "review-7",
+            "role": "reviewer",
+            "taskIds": [
+              "T5.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0154533,
+            "sessionId": "0663476c-0d55-4287-8c4e-02cac0e924db"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T6.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0204950,
+            "sessionId": "88277b4a-0b32-40c8-af3b-7498416b4a00"
           }
         ]
       }

@@ -14,6 +14,7 @@ Plan rules:
 - Every task contributes to at least one acceptance criterion (acceptanceCriterionIds).
 - Acceptance criteria have unique ids (AC-01...) and are observable, preferably Given/When/Then.
 - Every acceptance criterion has at least one acceptance test with a unique id (AT-01.1...), a kind (unit, integration, manual), how to run it, and the expected result.
+- Test runs in task descriptions and howToRun: intermediate tasks verify with targeted test runs (for example `dotnet test --filter "FullyQualifiedName~ClassName"` or the repository's equivalent); require the full test suite only once, in the final verification task.
 - Write one plan per repository that needs changes; set each plan's repositoryRoot to the absolute path of that repository's root (the folder containing .git); its relevant files and task files use paths relative to it. Mention work that depends on another repository's plan in the tasks' descriptions and dependencies; files marked modify or reference must exist.
 - Keep the plan scoped to the request: list exclusions in outOfScope and open points in furtherConsiderations.
 - If {{submit_plan}} returns validation errors, fix them and call it again with the full plan.
