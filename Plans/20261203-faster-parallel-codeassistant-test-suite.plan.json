@@ -270,7 +270,7 @@
           "title": "Shorten the timeout test and poll the child PID",
           "description": "In CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime:\n- Let ChildCommand take milliseconds: Windows \u0060Start-Sleep -Milliseconds {ms}\u0060; Unix \u0060sleep {ms/1000.0 formatted with InvariantCulture}\u0060.\n- The control run uses ~300 ms with the 15 s timeout and still asserts that the marker is created.\n- The killed run uses a 3000 ms child with the existing 1 s CommandRunner timeout, keeping the TimedOut, null ExitCode, elapsed InRange and PID-capture assertions.\n- Replace \u0060await Task.Delay(TimeSpan.FromSeconds(6))\u0060 with a bounded wait until the child PID is gone. Use \u0060Process.GetProcessById(childPid)\u0060; ArgumentException means it is gone. If it is found and its StartTime is earlier than the killed run\u0027s start, WaitForExitAsync with a 5 s timeout and fail if it is still alive. If its StartTime is later, the PID was reused and counts as gone.\n- Then \u0060Assert.False(File.Exists(marker))\u0060. A dead child cannot create the marker later, so no fixed wait is needed.\nProduction CommandRunner is not changed.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/CommandRunnerTests.cs"
           ],
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6910866,
+        "total": 0.7013880,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -829,7 +829,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0154533,
+            "cost": 0.0257547,
             "sessionId": "0663476c-0d55-4287-8c4e-02cac0e924db"
           },
           {
