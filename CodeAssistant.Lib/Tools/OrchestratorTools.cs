@@ -287,10 +287,25 @@ namespace CodeAssistant.Lib.Tools
             await _transition.WaitAsync(cancellationToken);
             try
             {
+                const string notReady = "Rejected: every task must be Done or Skipped and no agent may be running or awaiting review.";
+                bool Unfinished() => Tasks.Any(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)) || _states.Values.Any(s => s.Running || s.PendingReport is not null);
                 lock (_lock)
                 {
-                    if (Tasks.Any(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)) || _states.Values.Any(s => s.Running || s.PendingReport is not null))
-                        return "Rejected: every task must be Done or Skipped and no agent may be running or awaiting review.";
+                    if (Unfinished()) return notReady;
+                }
+
+                IReadOnlyList<string> changes;
+                try { changes = await _workspace.UnprotectedOutstandingChangesAsync(cancellationToken); }
+                catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    return "Rejected: could not inspect the run worktree: " + Truncate(((ex as GitException)?.Output ?? ex.Message).Trim(), _options.MaxCommandOutputChars);
+                }
+                if (changes.Count > 0)
+                    return $"Rejected: the run worktree has uncommitted changes: {Truncate(string.Join(", ", changes), _options.MaxCommandOutputChars)}. Resolve, commit or discard them before completing.";
+
+                lock (_lock)
+                {
+                    if (Unfinished()) return notReady;
                     _completion = new(RunState.Completed, summary);
                     return "Run completed.";
                 }
