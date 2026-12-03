@@ -61,7 +61,7 @@
           "title": "FeaturePlanner commit tests",
           "description": "In CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs:\n- Refactor TempDirectory: expose \u0060IReadOnlyDictionary\u003Cstring,string\u003E GitEnvironment\u0060 (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=\u003Csandbox\u003E/no-global-config, GIT_TERMINAL_PROMPT=0) and a \u0060string Git(string dir, params string[] args)\u0060 helper reused by CreateGitRepository. Change CreatePlanner to accept \u0060PlannerOptions\u0060 (default \u0060new PlannerOptions { GitEnvironment = sandbox.GitEnvironment }\u0060); update every call site.\n- \u0060Plan_CommitsOnlyPlanFilesOnCurrentBranch\u0060: unborn repo (untracked readme.txt) plus a staged file \u0060staged.txt\u0060 (\u0060git add staged.txt\u0060). Run a minimal approved plan. Assert: PlanFile.CommitHash == \u0060git rev-parse --short HEAD\u0060, CommitError null; \u0060git log -1 --format=%s\u0060 == \u0022Add plan: Widget feature\u0022; \u0060git show --name-only --format= HEAD\u0060 lists exactly Plans/\u003Cname\u003E.plan.md and .plan.json; \u0060git status --porcelain\u0060 still shows \u0060A  staged.txt\u0060 and \u0060?? readme.txt\u0060; \u0060git symbolic-ref --short HEAD\u0060 == main.\n- \u0060Plan_DetachedHead_SavesWithoutCommitting\u0060: repo with an initial commit (\u0060git add readme.txt\u0060, commit with -c user.name/-c user.email), \u0060git checkout --detach\u0060; run the planner; files exist, CommitHash null, CommitError contains \u0022detached\u0022, HEAD unchanged.\n- \u0060Plan_CommitFailure_SavesAndReportsError\u0060: create an empty \u0060.git/index.lock\u0060 before planning; PlanAsync completes, files exist and are untracked, CommitHash null, CommitError contains \u0022index.lock\u0022. Delete the lock in the test before disposing.\n- \u0060Plan_OutsideGitRepository_SavesAndReportsError\u0060: PlannerOptions.PlansOutputDirectory = a non-git folder in the sandbox; files written there, CommitError contains \u0022not inside a git repository\u0022.\n- Extend Plan_MultiRepository_SavesSharedFullCostInEachPlan: each result has a CommitHash equal to its own repository\u0027s \u0060git rev-parse --short HEAD\u0060.\nRun \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 and \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
           ],
@@ -430,7 +430,7 @@
         "startedAt": "2026-12-03T13:17:26.1769214+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6069341,
+        "total": 0.8423850,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -438,7 +438,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1160590,
+            "cost": 0.1357394,
             "sessionId": "cdb04dd4-ae2c-4b6f-8cac-9d2bfe4f41dc"
           },
           {
@@ -528,6 +528,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0256729,
             "sessionId": "fa860a52-c904-44f3-8ecb-aa6212140243"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1760032,
+            "sessionId": "85d8eb2b-c21f-4000-851b-8273df172325"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0397673,
+            "sessionId": "ade6de62-a203-4067-a616-9d5e9f2350b0"
           }
         ]
       }
