@@ -54,6 +54,8 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Contains("complete_discovery", discovery);
             Assert.Contains("ask_user", alignment);
             Assert.Contains("complete_alignment", alignment);
+ Assert.Contains("plain", systemMessage, StringComparison.OrdinalIgnoreCase);
+ Assert.Contains("plain", alignment, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(nameof(PlanningPhase.Alignment), completionReminder);
             Assert.Contains("complete_alignment", completionReminder);
             Assert.Contains(nameof(PlanningPhase.Alignment), phaseFeedback);

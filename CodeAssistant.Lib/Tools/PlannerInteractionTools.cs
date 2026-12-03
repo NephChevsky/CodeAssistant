@@ -52,7 +52,7 @@ namespace CodeAssistant.Lib.Tools
         {
             return
             [
-                AIFunctionFactory.Create(AskUserAsync, AskUserName, "Ask the user a clarifying question and wait for the answer.", FeaturePlanJson.AgentOptions),
+                AIFunctionFactory.Create(AskUserAsync, AskUserName, "Ask the user a clarifying question in plain, non-technical language and wait for the answer.", FeaturePlanJson.AgentOptions),
                 AIFunctionFactory.Create(CompleteDiscovery, CompleteDiscoveryName, "Declare the discovery phase complete, once you understand everything relevant to the request. The user reviews your findings before alignment starts.", FeaturePlanJson.AgentOptions),
                 AIFunctionFactory.Create(CompleteAlignment, CompleteAlignmentName, "Declare the alignment phase complete, once every decision that shapes the plan is settled. The user reviews them before design starts.", FeaturePlanJson.AgentOptions),
                 AIFunctionFactory.Create(SubmitPlan, SubmitPlanName, "Submit the complete feature plan for validation and user review.", FeaturePlanJson.AgentOptions),
@@ -82,8 +82,8 @@ namespace CodeAssistant.Lib.Tools
         }
 
         public async Task<string> AskUserAsync(
-            [Description("The question, self-contained and concise.")] string question,
-            [Description("Suggested answers, if any.")] string[]? choices = null,
+            [Description("The question, self-contained and in plain language: what is being decided and why it matters, without code identifiers unless essential.")] string question,
+            [Description("Suggested answers, if any; each short and understandable without technical knowledge.")] string[]? choices = null,
             [Description("Whether the user may type an answer other than the choices.")] bool allowFreeform = true)
         {
             _flushMessages();
