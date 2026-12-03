@@ -27,7 +27,7 @@
           "title": "Capture baseline timings",
           "description": "Stop the running WebApp and close Visual Studio debug sessions that lock build outputs. Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060, then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=baseline.trx\u0022\u0060. Record the total duration, the pass/skip counts (expected 199 passed / 3 skipped) and the 20 slowest tests from the trx file. Keep the trx outside the repository, e.g. in the TestResults folder, which must not be committed. This data is the reference for AC-05.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [],
           "parallelWith": [
@@ -739,6 +739,46 @@
       "completedAt": "2026-12-03T12:45:15.7785479+01:00",
       "sessionId": "5deb4523-7d12-46c7-8b73-c4ad4b5f7a6d"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T11:45:24.6472562+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.4250183,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.302689,
+            "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0813860,
+            "sessionId": "7a711f0d-c590-4041-bbf0-ab4b9679021a"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0409433,
+            "sessionId": "1a5dc9fc-c5cd-40eb-ba11-f84da333b109"
+          }
+        ]
+      }
+    ]
   }
 }
