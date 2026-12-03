@@ -61,7 +61,7 @@
           "title": "State pwsh in run_command descriptions and pass the shell through",
           "description": "In WritableRepositoryTools.cs:\n- Add \u0060private const string RunCommandDescription = \u0022Run a PowerShell 7 (pwsh) command in the worktree. On every OS the command is executed with \u0060pwsh -NoProfile -NonInteractive -Command\u0060, so use PowerShell syntax (for example \u0060;\u0060 to chain commands, \u0060$env:NAME\u0060 for environment variables, Get-Content, Select-String), not bash or cmd syntax.\u0022;\u0060\n- Use it in CreateImplementerTools and CreateReviewerTools.\n- The reporter uses \u0060RunCommandDescription \u002B \u0022 Use it for inspection only; never modify files.\u0022\u0060.\n- Change the \u0060command\u0060 parameter [Description] to \u0022PowerShell 7 (pwsh) command to run in the worktree.\u0022\n- RunCommandAsync passes \u0060_options.CommandShell\u0060 to CommandRunner.RunAsync.\n\nUpdate WritableRepositoryToolsTests:\n- Replace OS ternaries with PowerShell commands: \u0060(Get-Location).Path\u0060, and \u0060git push; Set-Content executed.txt executed\u0060.\n- Add a fact checking that the run_command AIFunction from CreateImplementerTools, CreateReviewerTools and CreateReporterTools (branchDiff: \u0060(_, _) =\u003E Task.FromResult(string.Empty)\u0060) has a Description containing \u0022pwsh\u0022, and that its JsonSchema text contains \u0022pwsh\u0022 for the command parameter.\n- Add a fact where ImplementationOptions { CommandShell = \u0022pwsh-missing-\u003Cguid\u003E\u0022 } makes RunCommandAsync(\u0022Write-Output hi\u0022) return a string starting with \u0022Error: \u0022 and containing \u0022PowerShell 7 (pwsh)\u0022.\n\nVerify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~WritableRepositoryToolsTests\u0022\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
@@ -111,7 +111,7 @@
           "title": "Update README for pwsh",
           "description": "In README.md:\n- Line 62: replace \u0027using PowerShell on Windows and \u0060/bin/sh\u0060 on Unix\u0027 with \u0027using PowerShell 7 (\u0060pwsh -NoProfile -NonInteractive -Command\u0060) on every OS; its tool description tells agents to use PowerShell syntax. If \u0060pwsh\u0060 is not on \u0060PATH\u0060, the command fails with an error asking to install PowerShell 7 (no fallback shell)\u0027. Also note that the shell-command policy parses commands with PowerShell rules.\n- In the Implementation runs prerequisites paragraph (line 48, next to the git requirement), add that runs require PowerShell 7 (\u0060pwsh\u0060) on \u0060PATH\u0060.\n- Line 83: say \u0027with pwsh\u0027 instead of \u0027with PowerShell\u0027.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -378,7 +378,7 @@
         "startedAt": "2026-12-03T14:39:28.1278738+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5298160,
+        "total": 0.7911578,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -386,7 +386,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1048672,
+            "cost": 0.1288726,
             "sessionId": "935b8424-486d-4e0b-9fcd-3af855c76d78"
           },
           {
@@ -454,6 +454,50 @@
             "reasoningEffort": "medium",
             "cost": 0.0236714,
             "sessionId": "01e58307-95c7-422d-94b4-4466f45857c6"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1206980,
+            "sessionId": "804679fb-dc83-4d9c-bc01-28a370f5802d"
+          },
+          {
+            "agentId": "impl-8",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0578245,
+            "sessionId": "cfc7ecff-61c7-4f56-810b-1653436297e7"
+          },
+          {
+            "agentId": "review-9",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0258585,
+            "sessionId": "06de5987-3d86-479e-8b98-e735df11ff43"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0329554,
+            "sessionId": "1790308c-6e5e-476c-83d0-d15f68d56ddb"
           }
         ]
       }
