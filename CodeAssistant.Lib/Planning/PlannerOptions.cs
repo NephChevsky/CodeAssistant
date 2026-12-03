@@ -11,7 +11,7 @@ namespace CodeAssistant.Lib.Planning
         /// <summary>Reasoning effort requested from the model (e.g. "low", "medium", "high"). Provider default when null.</summary>
         public string? ReasoningEffort { get; set; }
 
-        /// <summary>Directory where approved plans are written. Defaults to the <c>Plans</c> folder at the git root of the repository the plan applies to.</summary>
+        /// <summary>Directory where approved plans are written and committed. Defaults to the <c>Plans</c> folder at the git root of the repository the plan applies to.</summary>
         public string? PlansOutputDirectory { get; set; }
 
         /// <summary>Directory names hidden from the planner's tools, at any depth.</summary>
@@ -27,6 +27,10 @@ namespace CodeAssistant.Lib.Planning
         public int MaxCompletionReminders { get; set; } = 2;
 
         public TimeSpan RegexTimeout { get; set; } = TimeSpan.FromSeconds(2);
+
+        /// <summary>Extra environment variables for every git process the library starts.
+        /// Null in production; set by tests; not bound from configuration.</summary>
+        internal IReadOnlyDictionary<string, string>? GitEnvironment { get; set; }
 
         internal string GetPlansOutputDirectory(string planRepositoryRoot)
         {

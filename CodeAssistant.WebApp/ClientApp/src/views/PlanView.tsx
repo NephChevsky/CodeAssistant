@@ -99,9 +99,13 @@ export function PlanView({ connected }: { connected: boolean }) {
       ['PhaseReview', (p: PlanningPhase, markdown: string) =>
         add({ id: nextId++, kind: 'review', title: `${capitalize(p)} complete. Agree to move on?`, approveLabel: 'Continue', markdown })],
       ['PlanReview', (markdown: string, plans: FeaturePlan[]) =>
-        add({ id: nextId++, kind: 'review', title: 'Plan for review', approveLabel: 'Approve and save', markdown, plans })],
+        add({ id: nextId++, kind: 'review', title: 'Plan for review', approveLabel: 'Approve, save and commit', markdown, plans })],
       ['PlanCompleted', (saved: SavedPlan[]) =>
-        finish('success', `Saved ${saved.length} plan${saved.length === 1 ? '' : 's'}:\n${saved.map((s) => `${s.markdownPath} and ${s.jsonPath}`).join('\n')}`)],
+        finish(
+          saved.every((s) => s.commitHash) ? 'success' : 'info',
+          `Saved ${saved.length} plan${saved.length === 1 ? '' : 's'}:\n${saved
+            .map((s) => `${s.markdownPath} and ${s.jsonPath}${s.commitHash ? ` — committed ${s.commitHash}` : ` — ${s.commitError}`}`)
+            .join('\n')}`)],
       ['PlanFailed', (message: string) => finish('error', `Planning failed: ${message}`)],
       ['PlanCancelled', () => finish('info', 'Planning cancelled.')],
     ];

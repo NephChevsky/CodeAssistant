@@ -41,7 +41,7 @@ public sealed class FeaturePlannerTests
         ]);
         var interaction = new ScriptedInteraction(discoveryFeedback: false, planFeedback: false);
 
-        FeaturePlanResult result = await CreatePlanner(llm).PlanAsync(new FeatureRequest
+        FeaturePlanResult result = await CreatePlanner(llm, sandbox).PlanAsync(new FeatureRequest
         {
             Description = "Add a widget",
             RepositoryRoot = root,
@@ -86,7 +86,7 @@ public sealed class FeaturePlannerTests
         ]);
         var interaction = new ScriptedInteraction(discoveryFeedback: false, planFeedback: false);
 
-        FeaturePlanResult result = await CreatePlanner(llm).PlanAsync(new FeatureRequest
+        FeaturePlanResult result = await CreatePlanner(llm, sandbox).PlanAsync(new FeatureRequest
         {
             Description = "Add a widget everywhere",
             RepositoryRoot = sandbox.Path,
@@ -108,6 +108,11 @@ public sealed class FeaturePlannerTests
         }
 
         Assert.Equal(firstCost.Total, secondCost.Total);
+        foreach ((PlanFile plan, string repo) in new[] { (result.Plans[0], first), (result.Plans[1], second) })
+        {
+            Assert.Null(plan.CommitError);
+            Assert.Equal(sandbox.Git(repo, "rev-parse", "--short", "HEAD").Trim(), plan.CommitHash);
+        }
     }
 
     private static async Task RunSingleRepositoryAsync(bool agentCosts)
@@ -133,7 +138,7 @@ public sealed class FeaturePlannerTests
         ]);
         var interaction = new ScriptedInteraction(discoveryFeedback: true, planFeedback: true);
 
-        FeaturePlanResult result = await CreatePlanner(llm).PlanAsync(new FeatureRequest
+        FeaturePlanResult result = await CreatePlanner(llm, sandbox).PlanAsync(new FeatureRequest
         {
             Description = "Add a widget",
             RepositoryRoot = root,
@@ -198,8 +203,110 @@ public sealed class FeaturePlannerTests
         return Assert.IsType<PlanningCost>(plan.Costs?.Planning);
     }
 
-    private static FeaturePlanner CreatePlanner(ILLMService llm) =>
-        new(llm, new PlannerOptions(), new PromptLibrary(Path.Combine(Path.GetTempPath(), "missing-prompts-" + Guid.NewGuid().ToString("N"))));
+    private static async Task<FeaturePlanResult> RunMinimalPlanAsync(TempDirectory sandbox, string root, PlannerOptions? options = null)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        var llm = new ScriptedPlannerService(
+        [
+            new([0.1m], (s, ct) => s.Invoke(PlannerInteractionTools.CompleteDiscoveryName, ct, ("summary", "Findings"))),
+            new([0.2m], (s, ct) => s.Invoke(PlannerInteractionTools.CompleteAlignmentName, ct, ("decisions", new[] { "Keep it simple" }))),
+            new([0.3m], (s, ct) => s.Invoke(PlannerInteractionTools.SubmitPlanName, ct, ("plan", CreatePlan(root)))),
+        ]);
+        return await CreatePlanner(llm, sandbox, options).PlanAsync(new FeatureRequest
+        {
+            Description = "Add a widget",
+            RepositoryRoot = root,
+            Model = Model,
+            ReasoningEffort = Effort,
+        }, new ScriptedInteraction(discoveryFeedback: false, planFeedback: false), timeout.Token);
+    }
+
+    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    [Fact]
+    public async Task Plan_CommitsOnlyPlanFilesOnCurrentBranch()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        File.WriteAllText(Path.Combine(root, "staged.txt"), "staged\n");
+        sandbox.Git(root, "add", "staged.txt");
+
+        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
+
+        Assert.Null(file.CommitError);
+        Assert.Equal(sandbox.Git(root, "rev-parse", "--short", "HEAD").Trim(), file.CommitHash);
+        Assert.Equal("Add plan: Widget feature", sandbox.Git(root, "log", "-1", "--format=%s").Trim());
+        string[] committed = Lines(sandbox.Git(root, "show", "--name-only", "--format=", "HEAD"));
+        Assert.Equal(2, committed.Length);
+        Assert.Contains(committed, p => p == "Plans/" + Path.GetFileName(file.MarkdownPath) && p.EndsWith(".plan.md"));
+        Assert.Contains(committed, p => p == "Plans/" + Path.GetFileName(file.JsonPath) && p.EndsWith(".plan.json"));
+        Assert.Equal(new[] { "?? readme.txt", "A  staged.txt" }, Lines(sandbox.Git(root, "status", "--porcelain")).Order().ToArray());
+        Assert.Equal("main", sandbox.Git(root, "symbolic-ref", "--short", "HEAD").Trim());
+    }
+
+    [Fact]
+    public async Task Plan_DetachedHead_SavesWithoutCommitting()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        sandbox.Git(root, "add", "readme.txt");
+        sandbox.Git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "Initial");
+        sandbox.Git(root, "checkout", "-q", "--detach");
+        string head = sandbox.Git(root, "rev-parse", "HEAD");
+
+        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
+
+        Assert.True(File.Exists(file.MarkdownPath));
+        Assert.True(File.Exists(file.JsonPath));
+        Assert.Null(file.CommitHash);
+        Assert.Contains("detached", file.CommitError);
+        Assert.Equal(head, sandbox.Git(root, "rev-parse", "HEAD"));
+    }
+
+    [Fact]
+    public async Task Plan_CommitFailure_SavesAndReportsError()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        string lockFile = Path.Combine(root, ".git", "index.lock");
+        File.WriteAllText(lockFile, "");
+        try
+        {
+            PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
+
+            Assert.True(File.Exists(file.MarkdownPath));
+            Assert.True(File.Exists(file.JsonPath));
+            Assert.Null(file.CommitHash);
+            Assert.Contains("index.lock", file.CommitError);
+            Assert.Contains("?? Plans/", sandbox.Git(root, "status", "--porcelain"));
+        }
+        finally
+        {
+            File.Delete(lockFile);
+        }
+    }
+
+    [Fact]
+    public async Task Plan_OutsideGitRepository_SavesAndReportsError()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        string output = Path.Combine(sandbox.Path, "NotGit");
+        Directory.CreateDirectory(output);
+        var options = new PlannerOptions { GitEnvironment = sandbox.GitEnvironment, PlansOutputDirectory = output };
+
+        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root, options)).Plans);
+
+        Assert.Equal(output, Path.GetDirectoryName(file.MarkdownPath));
+        Assert.True(File.Exists(file.MarkdownPath));
+        Assert.True(File.Exists(file.JsonPath));
+        Assert.Null(file.CommitHash);
+        Assert.Contains("not inside a git repository", file.CommitError);
+    }
+
+    private static FeaturePlanner CreatePlanner(ILLMService llm, TempDirectory sandbox, PlannerOptions? options = null) =>
+        new(llm, options ?? new PlannerOptions { GitEnvironment = sandbox.GitEnvironment }, new PromptLibrary(Path.Combine(Path.GetTempPath(), "missing-prompts-" + Guid.NewGuid().ToString("N"))));
+
 
     private static FeaturePlan CreatePlan(string repositoryRoot, bool agentCosts = false) => new()
     {
@@ -337,20 +444,31 @@ public sealed class FeaturePlannerTests
 
         public TempDirectory() => Directory.CreateDirectory(Path);
 
+        public IReadOnlyDictionary<string, string> GitEnvironment => new Dictionary<string, string>
+        {
+            ["GIT_CONFIG_NOSYSTEM"] = "1",
+            ["GIT_CONFIG_GLOBAL"] = System.IO.Path.Combine(Path, "no-global-config"),
+            ["GIT_TERMINAL_PROMPT"] = "0",
+        };
+
+        public string Git(string dir, params string[] args)
+        {
+            var info = new ProcessStartInfo("git") { WorkingDirectory = dir, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
+            foreach ((string key, string value) in GitEnvironment) info.Environment[key] = value;
+            foreach (string arg in args) info.ArgumentList.Add(arg);
+            using var process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start git.");
+            var stdout = process.StandardOutput.ReadToEndAsync();
+            var stderr = process.StandardError.ReadToEndAsync();
+            if (!process.WaitForExit(30000)) { process.Kill(entireProcessTree: true); throw new TimeoutException($"git {args[0]} timed out."); }
+            if (process.ExitCode != 0) throw new InvalidOperationException($"git {string.Join(' ', args)} failed: {stdout.GetAwaiter().GetResult()}{stderr.GetAwaiter().GetResult()}");
+            return stdout.GetAwaiter().GetResult();
+        }
+
         public string CreateGitRepository(string name)
         {
             string root = System.IO.Path.Combine(Path, name);
             Directory.CreateDirectory(root);
-            var info = new ProcessStartInfo("git") { WorkingDirectory = root, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true, CreateNoWindow = true };
-            info.Environment["GIT_CONFIG_NOSYSTEM"] = "1";
-            info.Environment["GIT_CONFIG_GLOBAL"] = System.IO.Path.Combine(Path, "no-global-config");
-            info.Environment["GIT_TERMINAL_PROMPT"] = "0";
-            foreach (string arg in new[] { "init", "-q", "-b", "main" }) info.ArgumentList.Add(arg);
-            using var process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start git.");
-            var stdout = process.StandardOutput.ReadToEndAsync();
-            var stderr = process.StandardError.ReadToEndAsync();
-            if (!process.WaitForExit(30000)) { process.Kill(entireProcessTree: true); throw new TimeoutException("git init timed out."); }
-            if (process.ExitCode != 0) throw new InvalidOperationException($"git init failed: {stdout.GetAwaiter().GetResult()}{stderr.GetAwaiter().GetResult()}");
+            Git(root, "init", "-q", "-b", "main");
             File.WriteAllText(System.IO.Path.Combine(root, "readme.txt"), "repository\n");
             return root;
         }

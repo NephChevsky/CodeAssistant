@@ -25,7 +25,9 @@ namespace CodeAssistant.Lib.Models
     /// <summary>User verdict on a phase summary or a submitted plan. <see cref="Feedback"/> is required when not approved.</summary>
     public sealed record PlanReview(bool Approved, string? Feedback = null);
 
-    public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath);
+    /// <summary>A saved plan. <see cref="CommitHash"/> is the short hash of the commit that added the plan files;
+    /// <see cref="CommitError"/> explains why they were not committed. After planning exactly one of them is set.</summary>
+    public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath, string? CommitHash = null, string? CommitError = null);
 
     public sealed record FeaturePlanResult(IReadOnlyList<PlanFile> Plans, string SessionId);
 

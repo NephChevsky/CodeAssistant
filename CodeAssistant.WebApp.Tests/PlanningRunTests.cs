@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
+using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -86,6 +87,36 @@ namespace CodeAssistant.WebApp.Tests
             finally
             {
                 await run.DisposeAsync();
+            }
+        }
+
+        [Fact]
+        public async Task PlanCompleted_ForwardsCommitHashAndError()
+        {
+            RecordingClient client = new();
+            PlanningRun run = PlanningRun.Start(new CommitFeaturePlanner(), new FeatureRequest(), client, NullLogger.Instance);
+            using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
+            try
+            {
+                (string Method, object?[] Args) completed = await WaitForEventAsync(client, "PlanCompleted", timeout.Token);
+                List<SavedPlan> saved = Assert.IsType<List<SavedPlan>>(Assert.Single(completed.Args));
+                Assert.Equal(
+                    [new SavedPlan("a.md", "a.json", "abc1234", null), new SavedPlan("b.md", "b.json", null, "Not committed: x")],
+                    saved);
+            }
+            finally
+            {
+                await run.DisposeAsync();
+            }
+        }
+
+        private sealed class CommitFeaturePlanner : IFeaturePlanner
+        {
+            public Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
+            {
+                FeaturePlan plan = new() { Title = "Plan" };
+                return Task.FromResult(new FeaturePlanResult(
+                    [new PlanFile(plan, "a.md", "a.json", "abc1234"), new PlanFile(plan, "b.md", "b.json", null, "Not committed: x")], "s"));
             }
         }
 
