@@ -1,0 +1,297 @@
+{
+  "title": "Block complete_run on dirty run worktree",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Make OrchestratorTools.CompleteRunAsync refuse to complete while the run worktree has uncommitted, non-ignored changes. Plan files are excluded because the app rewrites them without committing. A new helper runs \u0060git status --porcelain=v1 -z --untracked-files=all\u0060 and excludes the plan paths reliably, even when names contain spaces or accents. The workspace exposes it with ProtectedPaths excluded. CompleteRunAsync calls it inside the existing _transition lock, after the existing task-state check and before setting _completion. On dirty changes it returns \u0060Rejected: the run worktree has uncommitted changes: \u003Clist\u003E. Resolve, commit or discard them before completing.\u0060 with the list truncated. If git fails, it returns a Rejected message containing the git error. The existing ImplementationRunner diff-stat note and the orchestrator prompts are unchanged.",
+  "findings": [
+    "OrchestratorTools.CompleteRunAsync (CodeAssistant.Lib/Tools/OrchestratorTools.cs:282-299) only checks task statuses and Running/PendingReport under _lock inside _transition, then sets _completion; it never inspects the run worktree.",
+    "OrchestratorTools already has a private static Truncate(text, limit) helper and uses _options.MaxCommandOutputChars for integration-conflict output.",
+    "GitClient.OutstandingChangesAsync runs \u0060git status --porcelain=v1 --untracked-files=all\u0060 without -z. It excludes ignored files, but it quotes paths that contain spaces or non-ASCII characters. PlanId comes from the plan file name, so plan paths can contain spaces.",
+    "GitClient.CommitAllAsync already parses \u0060status --porcelain=v1 -z\u0060 with an exclusion set: it normalises \u0027\\\\\u0027 to \u0027/\u0027, compares case-insensitively on Windows, and for R/C entries skips the original-path entry that follows. This pattern can be mirrored.",
+    "ImplementationWorkspace.ProtectedPaths = [Plans/{id}.plan.md, PlanJsonRelativePath]; workspace git calls are serialized by _gate, and calling them while holding OrchestratorTools._transition is an existing pattern (SetStatusAsync, IntegrateTaskAsync).",
+    "The plan JSON is routinely left dirty in the run worktree. SetStatusAsync, SaveCostsAsync and WritePlanAsync (which also refreshes costs) write it without committing, and so does OpenAsync on resume (InProgress\u2192Todo reset). Only IntegrateTaskAsync, CommitPlanAsync and the runner\u0027s \u0027Finalize plan statuses\u0027 commit it. Filtering is therefore required, and is preferable to committing on every complete_run attempt.",
+    "The orchestrator only has ReadOnlyRepositoryTools plus its own tools (no run_command or write tools), so it cannot dirty the run worktree. The reporter\u0027s run_command, the user during final review, and a resume can dirty it before a feedback-round complete_run.",
+    "ImplementationRunner.cs:105-108 appends OutstandingChangesAsync output to the diff stat after completion; ImplementationRunnerTests.Run_ReviewsAndKeepsUncommittedWorkAfterMerge dirties the worktree only on AwaitingFinalReview (after complete_run), so it remains valid.",
+    "OrchestratorToolsTests uses ImplementationGitFixture (temp repo with task.txt/other.txt, plan \u0027feature\u0027, core.excludesFile pointing to a missing file). Ignored-file tests must commit a .gitignore in repo.Root before opening the workspace, as Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput does."
+  ],
+  "phases": [
+    {
+      "name": "Phase 1 - Exclusion-aware outstanding changes",
+      "goal": "Provide a reliable list of uncommitted, non-ignored run-worktree changes that excludes the protected plan files.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Add -z status helper with exclusions to GitClient",
+          "description": "In GitClient add \u0060internal async Task\u003CIReadOnlyList\u003Cstring\u003E\u003E OutstandingChangesAsync(string dir, IReadOnlyCollection\u003Cstring\u003E excluded)\u0060. It runs \u0060status --porcelain=v1 -z --untracked-files=all\u0060, so ignored files are excluded as before. It splits on \u0027\\0\u0027 with SplitPaths and parses each entry (XY = entry[..2], path = entry[3..], skip entries shorter than 4).\n\nFor rename/copy entries (entry[0] or entry[1] is \u0027R\u0027 or \u0027C\u0027), it consumes the next entry as the original path, mirroring CommitAllAsync. Exclusion uses a HashSet of NormalizePath(excluded) with PathComparer. Drop the entry when its path is excluded and, for renames/copies, the original path is also excluded.\n\nReturn readable, unquoted strings: \u0060XY path\u0060, or \u0060XY original -\u003E path\u0060 for renames/copies. Keep the existing OutstandingChangesAsync(string dir) and CommitAllAsync unchanged.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/GitClient.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Expose unprotected outstanding changes on ImplementationWorkspace",
+          "description": "Add \u0060public async Task\u003CIReadOnlyList\u003Cstring\u003E\u003E UnprotectedOutstandingChangesAsync(CancellationToken cancellationToken = default)\u0060 to ImplementationWorkspace. It acquires _gate with the token (same pattern as OutstandingChangesAsync) and returns \u0060_git.OutstandingChangesAsync(WorktreePath, ProtectedPaths)\u0060. Do not modify the existing OutstandingChangesAsync.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 - Enforce in complete_run",
+      "goal": "complete_run rejects completion while the run worktree is dirty, while normal plan status updates don\u0027t block it.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Check run worktree in CompleteRunAsync",
+          "description": "In OrchestratorTools.CompleteRunAsync, inside the existing \u0060_transition\u0060 try block:\n\n1. Keep the existing \u0060lock (_lock)\u0060 state check returning the current rejection message, but do not set \u0060_completion\u0060 there.\n2. Outside \u0060_lock\u0060, await \u0060_workspace.UnprotectedOutstandingChangesAsync(cancellationToken)\u0060. Wrap the call in a catch for GitException, IOException, UnauthorizedAccessException and InvalidOperationException. Return \u0060\u0022Rejected: could not inspect the run worktree: \u0022 \u002B Truncate(((ex as GitException)?.Output ?? ex.Message).Trim(), _options.MaxCommandOutputChars)\u0060. Cancellation propagates.\n3. If the list is non-empty, return \u0060$\u0022Rejected: the run worktree has uncommitted changes: {Truncate(string.Join(\u0022, \u0022, changes), _options.MaxCommandOutputChars)}. Resolve, commit or discard them before completing.\u0022\u0060.\n4. Otherwise, under \u0060lock (_lock)\u0060, re-check the same state condition defensively (the state cannot change while \u0060_transition\u0060 is held, but this keeps the invariant local). Then set \u0060_completion = new(RunState.Completed, summary)\u0060 and return \u0022Run completed.\u0022.\n\nDo not change ImplementationRunner or the orchestrator prompts.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Tools/OrchestratorTools.cs"
+          ],
+          "dependsOn": [
+            "T1.2"
+          ],
+          "parallelWith": [
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Document the complete_run check in README",
+          "description": "In README.md, in the paragraph starting \u0027Once every task is approved or skipped, the orchestrator requests a final review.\u0027 (around line 52), add one sentence. It says the orchestrator\u0027s complete_run is refused while the run worktree has uncommitted, non-ignored changes other than the plan files, and that the rejection lists them so they can be resolved, committed or discarded first. Leave the existing sentence about the final review listing uncommitted changes unchanged.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 - Tests",
+      "goal": "Focused tests prove rejection, the allowed dirty cases, and git-failure handling.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Add OrchestratorTools complete_run worktree tests",
+          "description": "In CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs, add facts that reuse CreateAsync and the approve flow from CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound (runner.Verdict = Approve; SpawnImplementerAsync([\u0022T1\u0022]); SpawnReviewerAsync(\u0022T1\u0022)).\n\n(1) \u0060CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree\u0060:\n- After approval, write \u0060notes for review.txt\u0060 in workspace.WorktreePath.\n- Assert the result starts with \u0060Rejected: the run worktree has uncommitted changes:\u0060, contains \u0060notes for review.txt\u0060 (unquoted) and \u0060Resolve, commit or discard them before completing.\u0060\n- Assert tools.TakeCompletion() is null.\n- Delete the file and assert CompleteRunAsync returns \u0060Run completed.\u0060\n\n(2) \u0060CompleteRunIgnoresIgnoredFilesAndPlanFiles\u0060:\n- Before CreateAsync, write \u0060.gitignore\u0060 containing \u0060bin/\u0060 in repo.Root, then git add and commit it.\n- After approval, create \u0060bin/output.txt\u0060 in the run worktree.\n- Append a newline to both \u0060Path.Combine(workspace.WorktreePath, workspace.PlanJsonRelativePath)\u0060 and the \u0060.plan.md\u0060 (\u0060workspace.ProtectedPaths\u0060).\n- Assert \u0060git status --porcelain\u0060 in the worktree is non-empty for the plan JSON as a precondition.\n- Assert CompleteRunAsync returns \u0060Run completed.\u0060 and TakeCompletion().Outcome == Completed.\n\n(3) \u0060CompleteRunRejectsWhenRunWorktreeCannotBeInspected\u0060:\n- After approval, rename the run worktree\u0027s \u0060.git\u0060 file to \u0060.git.bak\u0060.\n- Assert the result starts with \u0060Rejected: could not inspect the run worktree:\u0060 and TakeCompletion() is null.\n- Restore the file in a finally block so the fixture cleanup works.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given all tasks are Done or Skipped and no agent is running, when the run worktree has an untracked or modified non-ignored file outside the plan files, then complete_run returns \u0060Rejected: the run worktree has uncommitted changes: \u003Clist\u003E. Resolve, commit or discard them before completing.\u0060, listing the file unquoted, and the run is not completed.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree: an untracked \u0060notes for review.txt\u0060 in the run worktree after approval.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree\u0022",
+          "expectedResult": "The result starts with the required Rejected prefix, contains \u0060notes for review.txt\u0060 and the resolve sentence, and TakeCompletion() is null."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given a completable run, when the only dirty paths in the run worktree are git-ignored files and/or the protected plan files (plan JSON and .plan.md), then complete_run returns \u0060Run completed.\u0060",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "CompleteRunIgnoresIgnoredFilesAndPlanFiles: committed .gitignore \u0060bin/\u0060, a bin/output.txt file, and modified plan JSON and .plan.md.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.CompleteRunIgnoresIgnoredFilesAndPlanFiles\u0022",
+          "expectedResult": "\u0060Run completed.\u0060 is returned and TakeCompletion().Outcome is Completed."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given complete_run was rejected for uncommitted changes, when the offending changes are removed, then a subsequent complete_run succeeds.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "Second part of CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree: delete the file and call complete_run again.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree\u0022",
+          "expectedResult": "The second call returns \u0060Run completed.\u0060"
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given the run worktree cannot be inspected by git, when complete_run is called, then it returns a message starting with \u0060Rejected: could not inspect the run worktree:\u0060 and the run is not completed.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "unit",
+          "description": "CompleteRunRejectsWhenRunWorktreeCannotBeInspected: the run worktree\u0027s .git file is temporarily renamed.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.CompleteRunRejectsWhenRunWorktreeCannotBeInspected\u0022",
+          "expectedResult": "The result starts with \u0060Rejected: could not inspect the run worktree:\u0060 and TakeCompletion() is null."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given existing behaviour, when the OrchestratorTools and ImplementationRunner suites run, then unfinished-task rejections keep their existing message. The final-review diff stat still includes the \u0027Uncommitted changes in the worktree (not included in the merge):\u0027 note, and all existing tests pass.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "integration",
+          "description": "Run the existing OrchestratorTools, ImplementationRunner and ImplementationWorkspace tests, including Run_ReviewsAndKeepsUncommittedWorkAfterMerge and CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests|FullyQualifiedName~ImplementationRunnerTests|FullyQualifiedName~ImplementationWorkspaceTests\u0022",
+          "expectedResult": "All tests pass."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Implementation/GitClient.cs",
+      "change": "modify",
+      "purpose": "Add the -z, exclusion-aware OutstandingChangesAsync(dir, excluded) helper."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "modify",
+      "purpose": "Add UnprotectedOutstandingChangesAsync that excludes ProtectedPaths under _gate."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
+      "change": "modify",
+      "purpose": "Enforce the worktree check in CompleteRunAsync with the Truncate helper and MaxCommandOutputChars."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+      "change": "modify",
+      "purpose": "New focused complete_run tests."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document that complete_run is refused while the run worktree is dirty."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+      "change": "reference",
+      "purpose": "The existing diff-stat note for outstanding changes stays unchanged."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+      "change": "reference",
+      "purpose": "ImplementationGitFixture and the .gitignore commit pattern used by the tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+      "change": "reference",
+      "purpose": "Regression coverage for the final-review uncommitted-changes note."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/Implementation.Orchestrator.System.md",
+      "change": "reference",
+      "purpose": "Confirmed no prompt change is needed; the orchestrator has only read-only tools."
+    }
+  ],
+  "decisions": [
+    "Filter plan files rather than commit them first: the app rewrites the plan JSON (statuses, costs, resume reset) without committing, and committing on each complete_run attempt would add noise commits.",
+    "Use a new -z based, exclusion-aware status helper (robust for quoted names and renames) instead of parsing the existing non -z text output.",
+    "No orchestrator prompt change: the rejection reason is returned directly to the orchestrator as the complete_run tool result.",
+    "Rejection text: \u0060Rejected: the run worktree has uncommitted changes: \u003Clist\u003E. Resolve, commit or discard them before completing.\u0060, where \u003Clist\u003E joins the readable \u0060XY path\u0060 entries with \u0022, \u0022 and is truncated with Truncate(list, _options.MaxCommandOutputChars).",
+    "On GitException (or IOException/InvalidOperationException) during the check, return \u0060Rejected: could not inspect the run worktree: \u003Cgit output or message\u003E\u0060 and do not set _completion.",
+    "Check order: existing task/agent state check first (so unfinished runs keep the existing message), then the awaited worktree check, then set _completion under _lock, all inside _transition.",
+    "The existing GitClient.OutstandingChangesAsync, ImplementationWorkspace.OutstandingChangesAsync and the ImplementationRunner diff-stat note stay unchanged."
+  ],
+  "outOfScope": [
+    "RunCommandAsync claim snapshotting and FileClaims (obsolete with per-task worktrees).",
+    "Any change to the task approval flow (SpawnReviewerAsync/IntegrateTaskAsync), including an approval-time \u0027unclaimed changes\u0027 check.",
+    "Changes to the ImplementationRunner diff-stat note or the final merge cleanup logic.",
+    "Orchestrator prompt changes or new orchestrator tools to commit or discard changes.",
+    "Refactoring CommitAllAsync to share the new status parser."
+  ],
+  "furtherConsiderations": [
+    "The orchestrator cannot commit or discard by itself. If the user or the reporter dirties the run worktree before a feedback-round complete_run, the orchestrator only sees the rejection and may need ask_user or stop_run. A prompt hint could be added later if this happens in practice.",
+    "AT-04.1 relies on git failing once the worktree\u0027s .git file is renamed. If the temp directory is inside another git repository, git could resolve that repository instead. Setting GIT_CEILING_DIRECTORIES in the fixture would harden the test if needed.",
+    "Committed but unmerged state (e.g. a leftover MERGE_HEAD in the run worktree) is not detected by status-based checks; it is not expected because the squash merge resets on failure."
+  ],
+  "costs": {
+    "planning": {
+      "total": 2.1593504,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 1.1667878
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.6923616
+        },
+        {
+          "phase": "design",
+          "cost": 0.3002010
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-03T11:51:38.8556832+01:00",
+      "sessionId": "17eaae2d-fec4-4d3d-929c-36dafa2b39fd"
+    },
+    "implementation": []
+  }
+}
