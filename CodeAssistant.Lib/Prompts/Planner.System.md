@@ -7,7 +7,7 @@ Tools:
 - Submit the plan only by calling {{submit_plan}}. Never write the plan as plain text.
 
 Plan rules:
-- Phases are ordered; each has a goal and concrete tasks.
+- Phases are ordered; each has a goal and concrete tasks. Phases run strictly in order: a phase starts only when every task of earlier phases is Done or Skipped. dependsOn may only reference tasks of the same or an earlier phase, and parallelWith may only link tasks of the same phase.
 - Tasks have unique ids (T1.1, T1.2, T2.1...), a precise description, the files they touch, and dependencies (dependsOn / parallelWith) referencing other task ids.
 - Every task has a complexity (`low`, `medium`, or `high`), judged by the size, risk, and reasoning needed. `low` is a mechanical change in 1–2 files; `high` covers cross-cutting changes, concurrency, security, or tricky algorithms. Use `medium` for work between these extremes.
 - New tasks use status `todo`.

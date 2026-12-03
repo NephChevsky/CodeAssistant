@@ -20,7 +20,7 @@
           "title": "Add phase-order guard to spawn_implementer",
           "description": "In OrchestratorTools: build a phase index per task id once in the constructor, alongside _states (Dictionary\u003Cstring,int\u003E, StringComparer.Ordinal, from _workspace.Plan.Phases in order). In SpawnImplementerAsync, inside the existing per-id validation loop (under the _transition semaphore, next to the dependsOn check), add the phase check for each selected task. Collect the tasks of every phase with a lower index whose Status is not Done or Skipped, or that also appear in taskIds of the current call (a reopened task in the same batch is not finished yet). If any exist, add one error such as: $\u0022task \u0027{id}\u0027 cannot start before earlier phases are finished: {string.Join(\u0022, \u0022, blocking.Select(t =\u003E $\u0022\u0027{t.Id}\u0027 ({t.Status})\u0022))}.\u0022 Name the phase with its Name when present, otherwise \u0027phase N\u0027 (1-based). Keep the existing error aggregation, so nothing is spawned and no status changes when any error exists. Don\u0027t change other tools. Verify with: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests\u0022.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/OrchestratorTools.cs"
           ],
@@ -40,7 +40,7 @@
           "title": "Support multi-phase plans in the git test fixture",
           "description": "In ImplementationGitFixture, add \u0060public static ImplementationGitFixture WithPhases(params PlanPhase[] phases)\u0060. Use a static factory rather than a constructor, because many tests call \u0060new ImplementationGitFixture()\u0060 and a second params overload would be ambiguous. Refactor the existing constructors to delegate to a private constructor taking (bool commitPlan, List\u003CPlanPhase\u003E phases). Existing callers keep their single unnamed phase with the default T1/T2 tasks when none are given. Use the phases list in the template cache key and in BuildTemplate (FeaturePlan.Phases = phases), so plans with different phase layouts never share a template. Existing tests must still pass: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests|FullyQualifiedName~ImplementationWorkspaceTests\u0022.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs"
           ],
@@ -60,7 +60,7 @@
           "title": "Tests for phase-order enforcement",
           "description": "In OrchestratorToolsTests, using ImplementationGitFixture.WithPhases with phase \u0027One\u0027 = [T1] and phase \u0027Two\u0027 = [T2] and OrchestratorToolsTestSupport.CreateAsync:\n(a) Spawn_RejectsTaskWhileEarlierPhaseUnfinished: spawn [\u0027T2\u0027] while T1 is Todo. The result starts with \u0027Rejected:\u0027 and contains \u0027T1\u0027, runner.PreviousReviews is empty, and T2 stays Todo. Then set T1 to Failed via workspace.SetStatusAsync; spawning T2 is still rejected.\n(b) [Theory] Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped(Done, Skipped): set T1\u0027s status with workspace.SetStatusAsync, then spawn [\u0027T2\u0027]. The result contains \u0027T2: completed\u0027.\n(c) Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase: set T1 and T2 Done, call tools.BeginFeedbackRound(), and spawn [\u0027T1\u0027] (accepted, pending review). Spawning [\u0027T2\u0027] is then rejected naming T1. Set runner.Verdict = Approve, call SpawnReviewerAsync(\u0027T1\u0027) and assert it is approved. Spawning [\u0027T2\u0027] is then accepted.\n(d) Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask: use phases [T1 with ParallelWith T2] / [T2] (a legacy plan the validator would now reject). Set both Done, call BeginFeedbackRound, and spawn [\u0027T1\u0027,\u0027T2\u0027]. The result is rejected naming T1, and the runner is not called.\nRun: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests\u0022.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs"
           ],
@@ -87,7 +87,7 @@
           "title": "Reject cross-phase links in FeaturePlanValidator",
           "description": "In FeaturePlanValidator.Validate, build a map from task id to phase index (StringComparer.OrdinalIgnoreCase, first occurrence wins; duplicate ids are already reported). For each task, add an error for every dependsOn id whose phase index is greater than the task\u0027s own, e.g. \u0022task T1.2 depends on \u0027T2.1\u0027 from a later phase; a task can only depend on tasks of the same or an earlier phase.\u0022 Add one for every parallelWith id in a different phase, e.g. \u0022task T1.2 is parallelWith \u0027T2.1\u0027 from another phase; parallelWith may only link tasks of the same phase.\u0022 Skip unknown ids and self-references (already reported). Verify with: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Validation/FeaturePlanValidator.cs"
           ],
@@ -106,7 +106,7 @@
           "title": "Validator tests for cross-phase links",
           "description": "Create FeaturePlanValidatorTests.cs (xUnit) with a helper building an otherwise valid two-phase plan: title, summary, named phases, tasks with title, description and an AC id, and one AC with a complete test. Call Validate(plan) with no sandbox. Cases: valid baseline returns no errors; dependsOn on an earlier-phase task and parallelWith within the same phase return no errors; dependsOn on a later-phase task returns an error mentioning both ids and \u0027later phase\u0027; parallelWith across phases returns an error mentioning both ids. Run: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/FeaturePlanValidatorTests.cs"
           ],
@@ -125,7 +125,7 @@
           "title": "Document the phase rule in prompts and the README",
           "description": "Orchestrator system prompt (Implementation.Orchestrator.System.md): state that tasks of a phase can only be spawned once every task of earlier phases is Done or Skipped, also during feedback rounds, and that spawn_implementer rejects them otherwise. Keep the existing \u0027dependency order\u0027 and parallelWith wording. Planner system prompt (Planner.System.md), in the Plan rules: add that phases run strictly in order (a phase starts only when every earlier task is Done or Skipped), dependsOn may only reference tasks of the same or an earlier phase, and parallelWith may only link tasks of the same phase. Keep the {{...}} placeholders. README run rules (around line 50-54): add one sentence on the phase-order rule and its feedback-round behavior. In the planning section, add a note on the validator rule. Verify the prompts still render: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PromptLibraryTests|FullyQualifiedName~PlannerPromptsTests\u0022.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Prompts/Implementation.Orchestrator.System.md",
             "CodeAssistant.Lib/Prompts/Planner.System.md",
@@ -152,7 +152,7 @@
           "title": "Run the full test suite",
           "description": "Build the solution and run the full test suite once: dotnet test CodeAssistant.slnx. Fix any regressions caused by the phase guard, the fixture refactor or the validator rule, such as existing tests or fixtures with cross-phase links.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.3",
@@ -362,6 +362,209 @@
       "completedAt": "2026-12-03T16:02:24.5977209+01:00",
       "sessionId": "78cabe4a-6c49-435a-8ddc-35725df2813d"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T15:06:02.999885+00:00",
+        "finishedAt": "2026-12-03T16:29:22.0345269+01:00",
+        "outcome": "completed",
+        "total": 2.1591221,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2171240,
+            "sessionId": "9249b40c-4595-42b0-94ef-1b4141ba0e58"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0739069,
+            "sessionId": "8a5ad3f7-e30f-4d15-ada9-2f2c53cf68b4"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0738438,
+            "sessionId": "3286e7b2-32ad-429a-9a29-b37e89360696"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0543641,
+            "sessionId": "f39847de-0c95-4323-8565-818681a0b715"
+          },
+          {
+            "agentId": "impl-4",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0841075,
+            "sessionId": "8adfd79f-3321-44ed-901a-a0b3e68250c7"
+          },
+          {
+            "agentId": "review-5",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0422415,
+            "sessionId": "442e5ae5-ddb7-4b29-bb34-cd4b30db30da"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0261755,
+            "sessionId": "92bc6e85-f967-4212-adc2-5404d4fcac28"
+          },
+          {
+            "agentId": "review-7",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0370862,
+            "sessionId": "6108aeed-b8da-471e-9ff9-a046445a050e"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0306396,
+            "sessionId": "c5f49837-8395-4ef2-b7b3-3125dc841f75"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1403848,
+            "sessionId": "a0a5f78e-be7b-4205-aad9-632f2676f5ae"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0363607,
+            "sessionId": "578650a1-caaa-476b-b162-78015b92336f"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1236933,
+            "sessionId": "3fa884e3-dfb7-40cf-a716-09e1663c34cd"
+          },
+          {
+            "agentId": "impl-12",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0728274,
+            "sessionId": "a7fba087-6074-4cb2-99bf-fe0e24e75860"
+          },
+          {
+            "agentId": "review-13",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0320716,
+            "sessionId": "215eaf96-d7bb-475d-80ea-6f2f643979f7"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0219572,
+            "sessionId": "ef50b5ff-02a3-4573-a4bc-f10aa9a4fe42"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0276898,
+            "sessionId": "3b2d2d92-1136-4ec1-b179-0cd207ab2c52"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0225304,
+            "sessionId": "9d76c209-f770-4f99-8f48-597d99fa091b"
+          },
+          {
+            "agentId": "report-17",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.0421178,
+            "sessionId": "72ffcfd5-fb87-4a5e-8dda-5f96d54bf02a"
+          }
+        ]
+      }
+    ]
   }
 }

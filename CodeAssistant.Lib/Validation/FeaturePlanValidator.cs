@@ -38,9 +38,37 @@ namespace CodeAssistant.Lib.Validation
             HashSet<string> criterionIds = CheckIds("acceptance criterion", plan.AcceptanceCriteria.Select(c => c.Id), errors);
             CheckIds("acceptance test", plan.AcceptanceCriteria.SelectMany(c => c.Tests).Select(t => t.Id), errors);
 
+            Dictionary<string, int> phaseOfTask = new(StringComparer.OrdinalIgnoreCase);
+            for (int i = 0; i < plan.Phases.Count; i++)
+            {
+                foreach (PlanTask t in plan.Phases[i].Tasks.Where(t => !string.IsNullOrWhiteSpace(t.Id)))
+                {
+                    phaseOfTask.TryAdd(t.Id, i);
+                }
+            }
+
             foreach (PlanTask task in tasks)
             {
                 string label = string.IsNullOrWhiteSpace(task.Id) ? $"task '{task.Title}'" : $"task {task.Id}";
+                if (phaseOfTask.TryGetValue(task.Id ?? "", out int ownPhase))
+                {
+                    foreach (string id in task.DependsOn.Where(id => !string.Equals(id, task.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (phaseOfTask.TryGetValue(id, out int phase) && phase > ownPhase)
+                        {
+                            errors.Add($"{label} depends on '{id}' from a later phase; a task can only depend on tasks of the same or an earlier phase.");
+                        }
+                    }
+
+                    foreach (string id in task.ParallelWith.Where(id => !string.Equals(id, task.Id, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        if (phaseOfTask.TryGetValue(id, out int phase) && phase != ownPhase)
+                        {
+                            errors.Add($"{label} is parallelWith '{id}' from another phase; parallelWith may only link tasks of the same phase.");
+                        }
+                    }
+                }
+
                 if (string.IsNullOrWhiteSpace(task.Title) || string.IsNullOrWhiteSpace(task.Description))
                 {
                     errors.Add($"{label} needs a title and a description.");
