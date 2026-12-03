@@ -20,7 +20,7 @@ The Plan and Chat views stream the model's reasoning live in a collapsible Think
 
 Planning costs are saved in the `.plan.json` `costs.planning` section, one entry per phase (Discovery, Alignment, Design, Refinement); feedback and revision rounds are added to the cost of their phase. When one session plans several repositories, each plan receives the full session cost, flagged as shared (`shared`, `sharedWith`). Costs are app-owned: they are not written to the `.plan.md`, are ignored by the plan merge check, and are hidden from agents (removed from the `submit_plan` schema and the orchestrator prompt; any costs an agent submits are discarded). The Plans tab shows each plan's total in the list and, in the detail, the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals.
 
-The Compare tab compares two local branches of a `DevFolder` repository GitHub-style, as a three-dot diff from the merge base; only committed changes are shown. The diff is rendered with diff2html, with unified and split views and a Refresh button (no auto-refresh). The selection is kept in the URL (`/compare?repo=&base=&head=`). Diffs over `ImplementationOptions.MaxComparePatchChars` (5,000,000 characters by default) are truncated at a file boundary, with a notice.
+The Compare tab compares two local branches of a `DevFolder` repository GitHub-style, as a three-dot diff from the merge base; only committed changes are shown. The diff is rendered with diff2html, with unified and split views and a Refresh button (no auto-refresh). It is syntax highlighted with highlight.js through diff2html's slim language set, chosen from each file's extension; diffs over 20,000 lines are shown without highlighting, with a notice. The selection is kept in the URL (`/compare?repo=&base=&head=`). Diffs over `ImplementationOptions.MaxComparePatchChars` (5,000,000 characters by default) are truncated at a file boundary, with a notice.
 
 ```powershell
 dotnet user-secrets set ConnectionStrings:Copilot "YOUR_TOKEN" --project CodeAssistant.WebApp
@@ -130,6 +130,8 @@ Get per-test durations with a TRX log:
 ```
 dotnet test CodeAssistant.WebApp.Tests --no-build --logger "trx;LogFileName=t.trx"
 ```
+
+Client tests run with `cd CodeAssistant.WebApp/ClientApp && npm test`.
 
 Stop the running WebApp and any Visual Studio debug sessions before building; locked outputs cause MSB3026 copy retries (~10 s).
 

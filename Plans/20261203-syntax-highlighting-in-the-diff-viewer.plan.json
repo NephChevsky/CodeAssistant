@@ -107,7 +107,7 @@
           "title": "Document highlighting in the README",
           "description": "In README.md, update the Compare tab paragraph (line 23). Say the diff is syntax highlighted with highlight.js through diff2html\u0027s slim language set, from the file extension, and that diffs over 20,000 lines are shown without highlighting, with a notice. Optionally mention that client tests run with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test\u0060 in the Testing section.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -332,7 +332,7 @@
         "startedAt": "2026-12-03T13:43:04.5463183+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6297048,
+        "total": 0.6335709,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -428,7 +428,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0320782,
+            "cost": 0.0359443,
             "sessionId": "e6871f61-0ba3-473d-beb1-f41d770a6672"
           },
           {
