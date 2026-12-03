@@ -1,0 +1,225 @@
+{
+  "title": "Plain-language ask_user questions in the planner",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Make the planner ask questions that non-technical users understand. Rewrite the ask_user guidance in the planner prompts (Planner.System.md, Planner.Alignment.md) and the planner\u0027s ask_user tool and parameter descriptions. The new wording asks for plain language, a short reason why the decision matters, no code identifiers unless essential, one decision per question, and choices that describe their outcome. There are no UI, model or orchestrator changes. A small assertion in PlannerPromptsTests guards the new guidance.",
+  "findings": [
+    "The planner\u0027s ask_user is PlannerInteractionTools.AskUserAsync. Its tool description is \u0027Ask the user a clarifying question and wait for the answer.\u0027 and its question parameter description is \u0027The question, self-contained and concise.\u0027.",
+    "Planner.System.md line 5 and Planner.Alignment.md are the only places that tell the planner how to ask. They mention choices and materiality but nothing about plain language or context.",
+    "The orchestrator has its own ask_user registration in OrchestratorTools with its own description. Implementation.Orchestrator.System.md drives the Skip/Retry/Stop question. Both stay out of scope.",
+    "Prompts are embedded resources extracted to a Prompts/ folder by PromptLibrary. Unedited extracted copies update automatically and user-edited copies are kept.",
+    "PlannerPromptsTests.Render_EmbeddedPlannerTemplates_ResolvesPlaceholdersAndFeedback renders all planner prompts from embedded templates (empty override directory) and asserts their content.",
+    "QuestionCard.tsx renders the question as plain text. It stays unchanged (instructions-only scope)."
+  ],
+  "phases": [
+    {
+      "name": "Plain-language guidance",
+      "goal": "The planner\u0027s instructions and the ask_user tool schema both tell the model to ask non-technical, self-explanatory questions.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Rewrite ask_user guidance in planner prompts",
+          "description": "In Planner.System.md, replace the Tools bullet starting \u0027- Ask the user with {{ask_user}}\u0027 with: \u0027- Ask the user with {{ask_user}} only for decisions that materially change the plan and cannot be found in the code. Write every question for a non-technical reader: plain language, no code identifiers (class, method, file or tool names) unless essential, and one sentence on why the decision matters for the feature. Offer concrete choices when possible; each choice is short, understandable on its own, and describes its outcome rather than its implementation.\u0027\n\nIn Planner.Alignment.md, replace \u0027(one question per call, with suggested choices)\u0027 with \u0027(one decision per call, with suggested choices)\u0027. After the sentence that contains it, insert: \u0027Phrase each question in plain, non-technical language: say what is being decided and why it matters, and let each choice describe what the user gets.\u0027 Keep the rest of the text, the {{ask_user}} and {{complete_alignment}} placeholders, and the single-paragraph style. Use only known placeholders.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Prompts/Planner.System.md",
+            "CodeAssistant.Lib/Prompts/Planner.Alignment.md"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Update planner ask_user tool descriptions",
+          "description": "In PlannerInteractionTools.CreateFunctions, change the AskUserName description to \u0027Ask the user a clarifying question in plain, non-technical language and wait for the answer.\u0027.\n\nIn AskUserAsync, change the [Description] attributes:\n- question: \u0027The question, self-contained and in plain language: what is being decided and why it matters, without code identifiers unless essential.\u0027\n- choices: \u0027Suggested answers, if any; each short and understandable without technical knowledge.\u0027\n\nLeave allowFreeform, the method behaviour and OrchestratorTools unchanged. Build with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verification",
+      "goal": "The new guidance is covered by a test and nothing regresses.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Assert plain-language guidance in planner prompt test",
+          "description": "In PlannerPromptsTests.Render_EmbeddedPlannerTemplates_ResolvesPlaceholdersAndFeedback, add \u0060Assert.Contains(\u0022plain\u0022, systemMessage, StringComparison.OrdinalIgnoreCase);\u0060 and \u0060Assert.Contains(\u0022plain\u0022, alignment, StringComparison.OrdinalIgnoreCase);\u0060 next to the existing alignment assertions. Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PlannerPromptsTests\u0022\u0060.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/PlannerPromptsTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Run full test suite",
+          "description": "Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build\u0060. Pay special attention to PromptLibraryTests, FeaturePlannerTests and OrchestratorToolsTests. Fix any regression caused by the prompt or description changes.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T1.1",
+            "T1.2",
+            "T2.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-03"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given the embedded planner templates, when the System and Alignment prompts are rendered, then both tell the model to write ask_user questions in plain, non-technical language with a reason why the decision matters and self-explanatory choices, and no placeholder remains unresolved.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "PlannerPromptsTests renders all planner prompts from embedded templates and checks that the System and Alignment prompts contain the plain-language guidance and no \u0027{{\u0027.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PlannerPromptsTests\u0022",
+          "expectedResult": "All PlannerPromptsTests pass."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given a planning session, when the planner needs a decision, then its ask_user questions are in plain language, say why they matter, avoid code identifiers, and offer short self-explanatory choices.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "manual",
+          "description": "Delete the extracted Prompts/Planner.System.md and Prompts/Planner.Alignment.md (or use a fresh build output) so the new defaults apply. Then start a planning session in the WebApp for a feature with a real design choice and get to the Alignment phase.",
+          "howToRun": "Run CodeAssistant.WebApp, open the Plan view, submit a feature request, approve Discovery, and read the questions shown in the question cards.",
+          "expectedResult": "Each question is understandable without knowing the code. It states what is decided and why, does not rely on class or file names, and the choice buttons describe outcomes."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given the change, when the full test suite runs, then all tests pass. Orchestrator ask_user behaviour and implementation prompts are unchanged.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "integration",
+          "description": "Run the full xUnit suite after building.",
+          "howToRun": "dotnet build CodeAssistant.WebApp.Tests \u0026\u0026 dotnet test CodeAssistant.WebApp.Tests --no-build",
+          "expectedResult": "All tests pass, including PromptLibraryTests, which compares the Implementation.* templates exactly."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Prompts/Planner.System.md",
+      "change": "modify",
+      "purpose": "Planner system prompt; ask_user guidance bullet."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/Planner.Alignment.md",
+      "change": "modify",
+      "purpose": "Alignment phase prompt where questions are asked."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs",
+      "change": "modify",
+      "purpose": "Planner ask_user tool and parameter descriptions seen by the model."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlannerPromptsTests.cs",
+      "change": "modify",
+      "purpose": "Assert the new plain-language guidance is rendered."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
+      "change": "reference",
+      "purpose": "Orchestrator ask_user, intentionally left unchanged."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/PromptLibrary.cs",
+      "change": "reference",
+      "purpose": "Prompt extraction/override rules (edited user copies are kept)."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/components/QuestionCard.tsx",
+      "change": "reference",
+      "purpose": "How questions are displayed (plain text), unchanged."
+    }
+  ],
+  "decisions": [
+    "Instructions only: change the prompts and the planner ask_user tool descriptions, with no UI, hub model or PlannerQuestion changes.",
+    "Planning only: OrchestratorTools and Implementation.Orchestrator.System.md stay unchanged.",
+    "No new handling for answers that are themselves questions (user: keep as it is).",
+    "No \u0027(recommended)\u0027 marking of choices (user: keep as it is).",
+    "No new placeholders, so README.md needs no update."
+  ],
+  "outOfScope": [
+    "UI changes (context/explanation field, Markdown rendering in QuestionCard).",
+    "Changes to the PlannerQuestion/PendingQuestion models or hub events.",
+    "The orchestrator\u0027s ask_user and Implementation.* prompts.",
+    "Special handling of user answers that are themselves questions.",
+    "Marking a recommended choice."
+  ],
+  "furtherConsiderations": [
+    "Users who edited their extracted Prompts/Planner.System.md or Planner.Alignment.md keep their version, so they need to merge the new guidance by hand or delete the file to get it.",
+    "If questions remain hard to follow, a later iteration could add an optional \u0027context\u0027 field shown as Markdown above the question.",
+    "The same plain-language wording could later be applied to the orchestrator\u0027s Skip/Retry/Stop question."
+  ],
+  "costs": {
+    "planning": {
+      "total": 0.6050812,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.3717542
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.0897490
+        },
+        {
+          "phase": "design",
+          "cost": 0.1435780
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-03T15:18:17.6838501+01:00",
+      "sessionId": "7f1eacb9-3ab3-4436-b9be-bf5bd9c7ff21"
+    },
+    "implementation": []
+  }
+}
