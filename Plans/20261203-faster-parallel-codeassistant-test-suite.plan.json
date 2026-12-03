@@ -240,7 +240,7 @@
           "title": "Split OrchestratorToolsTests",
           "description": "Move Task1, Task2, Report, CreateAsync and the nested FakeRunner and RecordingInteraction types into a new internal file CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs, adjusting visibility only.\nOrchestratorToolsTests keeps Spawn_RejectsUnfinishedDependencyAndMissingParallelLink, ParallelSpawns_ReachBarrierAndBothWritesAreAccepted (using repo.CreateGitClient()), ApproveOverlappingTaskReturnsConflictAndRespawnReceivesIt, ReviewerWithoutPendingReportIsRejected, ApproveCommitsTaskChangesAndDoneStatusOnRunBranch, ThreeRejectsFailAndRetryReceivesFindingsWithResetAttempts and IncompleteReportLeavesInProgressAndDoesNotConsumeReviewAttempt.\nNew OrchestratorToolsCompletionTests.cs gets SkipOnlyFailed_RemovesTaskWorktreeAndPersistsSkipped, CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound, CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree, CompleteRunIgnoresIgnoredFilesAndPlanFiles and CompleteRunRejectsWhenRunWorktreeCannotBeInspected.\nTest bodies and assertions stay unchanged.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
             "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 4.8902150,
+        "total": 4.9100558,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -1060,7 +1060,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0610649,
+            "cost": 0.0809057,
             "sessionId": "ef529fa5-d548-4e67-b16f-f7bfdaf68352"
           }
         ]
