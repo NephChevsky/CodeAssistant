@@ -111,7 +111,7 @@
           "title": "Show commit outcome in PlanView",
           "description": "In CodeAssistant.WebApp/ClientApp/src/types.ts add \u0060commitHash?: string | null; commitError?: string | null;\u0060 to SavedPlan. In src/views/PlanView.tsx change the PlanCompleted handler: each line is \u0060${s.markdownPath} and ${s.jsonPath}\u0060 followed by \u0060 \u2014 committed ${s.commitHash}\u0060 when commitHash is set, or \u0060 \u2014 ${s.commitError}\u0060 otherwise. Use tone \u0027success\u0027 when every plan has a commitHash (or the list is empty) and \u0027info\u0027 when any plan was not committed. Change the review approve label from \u0027Approve and save\u0027 to \u0027Approve, save and commit\u0027. Add CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs (node:test, using harness.mjs like session-cost.test.mjs): start a plan, call the PlanCompleted handler with one committed and one uncommitted SavedPlan, render, and assert the status text contains \u0027committed abc1234\u0027 and the error text. Run \u0060node --test tests/plan-completed.test.mjs tests/session-cost.test.mjs\u0060 from CodeAssistant.WebApp/ClientApp and \u0060npx tsc --noEmit\u0060 there.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
             "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
@@ -430,7 +430,7 @@
         "startedAt": "2026-12-03T13:17:26.1769214+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.3398239,
+        "total": 0.3482048,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -482,7 +482,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0229063,
+            "cost": 0.0312872,
             "sessionId": "3ed38528-b3a8-40f0-8b4a-715330460ddc"
           }
         ]
