@@ -215,7 +215,7 @@
           "title": "Split ImplementationRunnerTests and merge duplicate scenario",
           "description": "Move the shared members of ImplementationRunnerTests into a new internal file CodeAssistant.WebApp.Tests/ImplementationRunnerTestSupport.cs: the constants Finding/Content/ReportBody, CreateRepo, CreateRunner, AssertModel, AssertSessionCost and the nested RecordingInteraction and ScriptedLLMService (\u002B ScriptedSession) types. Make them internal, e.g. an \u0060internal static class ImplementationRunnerTestSupport\u0060 with internal sealed nested types; adjust visibility only, not behaviour.\nImplementationRunnerTests keeps Run_RejectsThenApprovesAndMergesOnlyReviewedTask, Run_ImplementerWorksInTaskWorktreeAndMergeCleansUp and Run_ReviewsAndKeepsUncommittedWorkAfterMerge.\nNew ImplementationRunnerAgentTests.cs gets Run_ReportsNonCompletingImplementerAfterReminders, Run_ForwardsAgentReasoningWithAgentId, Run_GeneratesReportWithSessionRootsBeforeApproval and Run_GeneratesReportWhenSessionLogsAreUnavailable.\nMerge Run_EmitsExactlyOneEventPerStatusTransition into Run_RejectsThenApprovesAndMergesOnlyReviewedTask. Inline RunReviewedTask and always assert \u0060Assert.Equal(new[] { \u0022status:Todo\u0022, \u0022status:InProgress\u0022, \u0022status:Done\u0022 }, statuses)\u0060, the exact form, which implies the deduplicated form. Keep every other assertion and delete the \u0060assertExactEvents\u0060 parameter.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 4.8596916,
+        "total": 4.8902150,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -1027,7 +1027,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0695777,
+            "cost": 0.0860659,
             "sessionId": "170c3efc-0259-48c3-a0a0-09a5206ec0d2"
           },
           {
@@ -1038,7 +1038,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0611206,
+            "cost": 0.0751558,
             "sessionId": "18040c89-9bcb-4611-b19e-7365da537c66"
           },
           {
