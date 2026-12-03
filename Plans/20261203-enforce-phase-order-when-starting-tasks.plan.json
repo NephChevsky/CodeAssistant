@@ -60,7 +60,7 @@
           "title": "Tests for phase-order enforcement",
           "description": "In OrchestratorToolsTests, using ImplementationGitFixture.WithPhases with phase \u0027One\u0027 = [T1] and phase \u0027Two\u0027 = [T2] and OrchestratorToolsTestSupport.CreateAsync:\n(a) Spawn_RejectsTaskWhileEarlierPhaseUnfinished: spawn [\u0027T2\u0027] while T1 is Todo. The result starts with \u0027Rejected:\u0027 and contains \u0027T1\u0027, runner.PreviousReviews is empty, and T2 stays Todo. Then set T1 to Failed via workspace.SetStatusAsync; spawning T2 is still rejected.\n(b) [Theory] Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped(Done, Skipped): set T1\u0027s status with workspace.SetStatusAsync, then spawn [\u0027T2\u0027]. The result contains \u0027T2: completed\u0027.\n(c) Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase: set T1 and T2 Done, call tools.BeginFeedbackRound(), and spawn [\u0027T1\u0027] (accepted, pending review). Spawning [\u0027T2\u0027] is then rejected naming T1. Set runner.Verdict = Approve, call SpawnReviewerAsync(\u0027T1\u0027) and assert it is approved. Spawning [\u0027T2\u0027] is then accepted.\n(d) Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask: use phases [T1 with ParallelWith T2] / [T2] (a legacy plan the validator would now reject). Set both Done, call BeginFeedbackRound, and spawn [\u0027T1\u0027,\u0027T2\u0027]. The result is rejected naming T1, and the runner is not called.\nRun: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests\u0022.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs"
           ],
@@ -106,7 +106,7 @@
           "title": "Validator tests for cross-phase links",
           "description": "Create FeaturePlanValidatorTests.cs (xUnit) with a helper building an otherwise valid two-phase plan: title, summary, named phases, tasks with title, description and an AC id, and one AC with a complete test. Call Validate(plan) with no sandbox. Cases: valid baseline returns no errors; dependsOn on an earlier-phase task and parallelWith within the same phase return no errors; dependsOn on a later-phase task returns an error mentioning both ids and \u0027later phase\u0027; parallelWith across phases returns an error mentioning both ids. Run: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/FeaturePlanValidatorTests.cs"
           ],
@@ -367,7 +367,7 @@
         "startedAt": "2026-12-03T15:06:02.999885+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7648128,
+        "total": 1.0177892,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -375,7 +375,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1657022,
+            "cost": 0.1807860,
             "sessionId": "9249b40c-4595-42b0-94ef-1b4141ba0e58"
           },
           {
@@ -487,6 +487,50 @@
             "reasoningEffort": "medium",
             "cost": 0.0363607,
             "sessionId": "578650a1-caaa-476b-b162-78015b92336f"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1236933,
+            "sessionId": "3fa884e3-dfb7-40cf-a716-09e1663c34cd"
+          },
+          {
+            "agentId": "impl-12",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0728274,
+            "sessionId": "a7fba087-6074-4cb2-99bf-fe0e24e75860"
+          },
+          {
+            "agentId": "review-13",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0194147,
+            "sessionId": "215eaf96-d7bb-475d-80ea-6f2f643979f7"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0219572,
+            "sessionId": "ef50b5ff-02a3-4573-a4bc-f10aa9a4fe42"
           }
         ]
       }
