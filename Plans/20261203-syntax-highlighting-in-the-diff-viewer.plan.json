@@ -58,7 +58,7 @@
           "title": "Keep token colours visible with the dark overrides",
           "description": "Check in the browser (dotnet run --project CodeAssistant.WebApp, Compare tab) that the hljs token colours from diff2html.min.css\u0027s dark scheme show through the .diff-viewer overrides in index.css. The \u0060.d2h-code-line-ctn { color: var(--text) }\u0060 rule must only set the default text colour. If the theme hides tokens (for example because of specificity, or an .hljs background that clashes with var(--panel)), add minimal scoped rules under \u0060.diff-viewer\u0060 in index.css, such as \u0060.diff-viewer .hljs { background: transparent; }\u0060. The added and removed line backgrounds and the word-level ins/del highlights must stay visible. Don\u0027t change unrelated styles.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/index.css"
           ],
