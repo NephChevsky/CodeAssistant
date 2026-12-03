@@ -188,7 +188,7 @@
           "title": "Split ImplementationWorkspaceTests and reduce two theories",
           "description": "Split ImplementationWorkspaceTests.cs into 5 public sealed classes, moving test bodies unchanged.\n- ImplementationWorkspaceTests (existing file): Open_CreatesBranchWorktreeAndCommitsPlan, Open_AgainResumesAndResetsOnlyInProgress, Open_RejectsLinkedPlansDirectory, Open_RejectsLinkedJsonFile, Open_RejectsCheckedOutPlansLinkBeforeCopy, Open_RejectsCheckedOutPlanFileLinkBeforeCopy, Open_RejectsWorktreeParentLinkBeforeCreation, Open_ResumeAppendsRunCostsAndKeepsEarlierRuns, BranchDiff_IncludesAllBranchCommitsAndHonorsPathFilter, plus the private helpers RejectLinkedPlansAsync, RejectCheckedOutLinkAsync and CreateDirectoryLink, and FileLinkFactAttribute.\n- ImplementationWorkspaceMergeGuardTests.cs: Merge_SubstantiveJsonEditBlocksAndPreservesWorkingTreeAndIndex, Merge_UnstagedEditCapturedBeforeRunSucceeds, Merge_IndexOnlySubstantiveEditIsNotOverwritten, Merge_StatusOnlyOriginalJsonEditIsAllowed, Merge_CostOnlyOriginalJsonEditIsAllowed, Merge_StagedMarkdownEditBlocksEvenIfWorkingFileMatches, Merge_StagedMarkdownDeletionBlocksAndPreservesIndex, Merge_StagedMarkdownModeChangeBlocksAndPreservesIndex, Merge_EditedOriginalMarkdownBlocksAndIsPreserved.\n- ImplementationWorkspaceMergeSuccessTests.cs: Merge_CreatesMergeCommitAndRemovesWorktreeAndBranch, Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput, Merge_FreshUntrackedSavedPlanSucceeds, Merge_UncommittedPlanVersionsAreReplacedOnSuccess (all 4 cases), Merge_RemovesRemainingTaskWorktreesAndPlanDirectory.\n- ImplementationWorkspaceMergeConflictTests.cs: Merge_DeletedTrackedJsonIsRestoredOnFailureAndReplacedOnSuccess (both cases), Merge_UnrelatedOverlapStillBlocksWithoutTouchingPlan, Merge_ConflictRestoresPlanFilesAndIndex (all 4 cases), Merge_ConflictAbortsAndKeepsWorktree.\n- ImplementationWorkspaceTaskWorktreeTests.cs: GetOrCreateTaskWorktree_CreatesPathAndBranchFromRunHeadAndIsIdempotent, IntegrateTask_CreatesSingleCommitWithFileAndPlanAndRemovesTaskWorktreeAndBranch, IntegrateTask_ConflictLeavesMarkersInTaskWorktreeAndSucceedsAfterResolution, DiscardTask_RemovesWorktreeAndBranch, Open_ResumeKeepsTodoTaskWorktreeAndRemovesDoneTaskLeftovers.\nReductions:\n(a) Merge_SubstantiveJsonEdit keeps only \u0060[InlineData(false, false)]\u0060 and \u0060[InlineData(true, true)]\u0060, with the comment: both edit kinds and the staged state are caught by the same working-tree check; the staged-only path is covered by Merge_IndexOnlySubstantiveEditIsNotOverwritten.\n(b) Merge_EditedOriginalMarkdown keeps only \u0060[InlineData(true)]\u0060, with a short comment that tracked/untracked plans take the same hash-object path; turning it into a Fact with commitPlan:true is also fine.\nKeep all assertions.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 4.9100558,
+        "total": 5.0789712,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 1.4995002,
+            "cost": 1.5387248,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -1062,6 +1062,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0809057,
             "sessionId": "ef529fa5-d548-4e67-b16f-f7bfdaf68352"
+          },
+          {
+            "agentId": "impl-29",
+            "role": "implementer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0444168,
+            "sessionId": "39e2351a-9ca4-4d78-b60c-31afef46c5af"
+          },
+          {
+            "agentId": "review-30",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0852740,
+            "sessionId": "e9aa2c85-7a9a-46e5-a1c7-561ddaee6280"
           }
         ]
       }
