@@ -40,7 +40,7 @@
           "title": "Commit plan files after saving in FeaturePlanner",
           "description": "In CodeAssistant.Lib/Planning/FeaturePlanner.cs, after writing the markdown and JSON of each plan (loop at lines 103-113), call a new private method \u0060Task\u003C(string? Hash, string? Error)\u003E CommitPlanAsync(FeaturePlan plan, string markdownPath, string jsonPath)\u0060 and store the result in \u0060new PlanFile(plan, markdownPath, jsonPath, hash, error)\u0060. Implementation:\n1) \u0060string? root = GitRepository.FindRoot(Path.GetDirectoryName(markdownPath)!)\u0060; if null return (null, \u0022Not committed: \u0027\u003Cplans directory\u003E\u0027 is not inside a git repository.\u0022).\n2) \u0060GitClient git = new(_options.GitEnvironment)\u0060 (add \u0060using CodeAssistant.Lib.Implementation;\u0060). \u0060string? branch = await git.GetCurrentBranchAsync(root)\u0060; if null return (null, \u0022Not committed: no branch is checked out in \u0027\u003Croot\u003E\u0027 (detached HEAD).\u0022).\n3) Relative paths: \u0060Path.GetRelativePath(root, path).Replace(\u0027\\\\\u0027, \u0027/\u0027)\u0060 for both files.\n4) \u0060string? hash = await git.CommitAsync(root, [mdRel, jsonRel], $\u0022Add plan: {plan.Title}\u0022)\u0060; if null return (null, \u0022Not committed: git found no changes to commit (are the plan files ignored?).\u0022); else return (hash, null).\n5) Wrap steps 2-4 in try/catch for GitException (error = $\u0022Not committed: {ex.Message} {ex.Output.Trim()}\u0022 trimmed), and IOException, UnauthorizedAccessException, System.ComponentModel.Win32Exception, InvalidOperationException (error = \u0022Not committed: \u0022 \u002B ex.Message). Never catch OperationCanceledException. Check \u0060cancellationToken.ThrowIfCancellationRequested()\u0060 before committing.\nAll plan files are still written even if an earlier commit failed. Do not change how paths are chosen. Update the class/method XML docs to mention the commit. Verify with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022\u0060 (existing tests must still pass).",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Planning/FeaturePlanner.cs"
           ],
@@ -430,7 +430,7 @@
         "startedAt": "2026-12-03T13:17:26.1769214+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5927403,
+        "total": 0.6069341,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -515,7 +515,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0272466,
+            "cost": 0.0414404,
             "sessionId": "6c30c0e4-41ae-40f3-9c73-7ff9f4cc400b"
           },
           {
