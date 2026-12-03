@@ -23,7 +23,7 @@
           "title": "Add -z status helper with exclusions to GitClient",
           "description": "In GitClient add \u0060internal async Task\u003CIReadOnlyList\u003Cstring\u003E\u003E OutstandingChangesAsync(string dir, IReadOnlyCollection\u003Cstring\u003E excluded)\u0060. It runs \u0060status --porcelain=v1 -z --untracked-files=all\u0060, so ignored files are excluded as before. It splits on \u0027\\0\u0027 with SplitPaths and parses each entry (XY = entry[..2], path = entry[3..], skip entries shorter than 4).\n\nFor rename/copy entries (entry[0] or entry[1] is \u0027R\u0027 or \u0027C\u0027), it consumes the next entry as the original path, mirroring CommitAllAsync. Exclusion uses a HashSet of NormalizePath(excluded) with PathComparer. Drop the entry when its path is excluded and, for renames/copies, the original path is also excluded.\n\nReturn readable, unquoted strings: \u0060XY path\u0060, or \u0060XY original -\u003E path\u0060 for renames/copies. Keep the existing OutstandingChangesAsync(string dir) and CommitAllAsync unchanged.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs"
           ],
@@ -292,6 +292,46 @@
       "completedAt": "2026-12-03T11:51:38.8556832+01:00",
       "sessionId": "17eaae2d-fec4-4d3d-929c-36dafa2b39fd"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T10:51:47.0675491+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.1926038,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.0862070,
+            "sessionId": "48adb4aa-577c-4b53-80a4-4af52dc49f0a"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0586373,
+            "sessionId": "c30274a9-1634-4b31-b5de-c9d6817fcb08"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0477595,
+            "sessionId": "8a3d9e2a-5174-4a19-bfcf-ef21e03cf1e0"
+          }
+        ]
+      }
+    ]
   }
 }
