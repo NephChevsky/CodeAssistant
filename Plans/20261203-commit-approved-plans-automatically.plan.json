@@ -22,7 +22,7 @@
           "title": "Add commit result to PlanFile and GitEnvironment to PlannerOptions",
           "description": "In CodeAssistant.Lib/Models/PlanningModels.cs change \u0060PlanFile\u0060 to \u0060public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath, string? CommitHash = null, string? CommitError = null);\u0060 with an XML summary: CommitHash is the short hash of the commit that added the plan files; CommitError explains why they were not committed (both null never happens after planning: exactly one is set). In CodeAssistant.Lib/Planning/PlannerOptions.cs add \u0060internal IReadOnlyDictionary\u003Cstring, string\u003E? GitEnvironment { get; set; }\u0060 documented like ImplementationOptions.GitEnvironment (extra environment for git processes; null in production; set by tests; not bound from configuration). Update the PlansOutputDirectory summary to say approved plans are written and committed there. Existing callers (PlanningRunTests fakes \u0060new FeaturePlanResult([], \u0022s\u0022)\u0060) must keep compiling.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Models/PlanningModels.cs",
             "CodeAssistant.Lib/Planning/PlannerOptions.cs"
@@ -111,7 +111,7 @@
           "title": "Show commit outcome in PlanView",
           "description": "In CodeAssistant.WebApp/ClientApp/src/types.ts add \u0060commitHash?: string | null; commitError?: string | null;\u0060 to SavedPlan. In src/views/PlanView.tsx change the PlanCompleted handler: each line is \u0060${s.markdownPath} and ${s.jsonPath}\u0060 followed by \u0060 \u2014 committed ${s.commitHash}\u0060 when commitHash is set, or \u0060 \u2014 ${s.commitError}\u0060 otherwise. Use tone \u0027success\u0027 when every plan has a commitHash (or the list is empty) and \u0027info\u0027 when any plan was not committed. Change the review approve label from \u0027Approve and save\u0027 to \u0027Approve, save and commit\u0027. Add CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs (node:test, using harness.mjs like session-cost.test.mjs): start a plan, call the PlanCompleted handler with one committed and one uncommitted SavedPlan, render, and assert the status text contains \u0027committed abc1234\u0027 and the error text. Run \u0060node --test tests/plan-completed.test.mjs tests/session-cost.test.mjs\u0060 from CodeAssistant.WebApp/ClientApp and \u0060npx tsc --noEmit\u0060 there.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
             "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
@@ -425,6 +425,68 @@
       "completedAt": "2026-12-03T14:17:08.2359348+01:00",
       "sessionId": "8fa6fd88-5976-4386-8d1f-68d2e6839b4a"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T13:17:26.1769214+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.3398239,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.0988042,
+            "sessionId": "cdb04dd4-ae2c-4b6f-8cac-9d2bfe4f41dc"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0734493,
+            "sessionId": "637b5d76-359d-4234-9963-d12c17416e80"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1138524,
+            "sessionId": "959ae784-53b8-4957-a521-87070eb646af"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0308117,
+            "sessionId": "1632e74e-c763-4250-8636-bac726858d8f"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0229063,
+            "sessionId": "3ed38528-b3a8-40f0-8b4a-715330460ddc"
+          }
+        ]
+      }
+    ]
   }
 }
