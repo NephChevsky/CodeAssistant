@@ -152,7 +152,7 @@
           "title": "Run the full test suite",
           "description": "Build the solution and run the full test suite once: dotnet test CodeAssistant.slnx. Fix any regressions caused by the phase guard, the fixture refactor or the validator rule, such as existing tests or fixtures with cross-phase links.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.3",
@@ -367,7 +367,7 @@
         "startedAt": "2026-12-03T15:06:02.999885+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.0304461,
+        "total": 1.0934221,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -375,7 +375,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1807860,
+            "cost": 0.1935418,
             "sessionId": "9249b40c-4595-42b0-94ef-1b4141ba0e58"
           },
           {
@@ -531,6 +531,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0219572,
             "sessionId": "ef50b5ff-02a3-4573-a4bc-f10aa9a4fe42"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0276898,
+            "sessionId": "3b2d2d92-1136-4ec1-b179-0cd207ab2c52"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0225304,
+            "sessionId": "9d76c209-f770-4f99-8f48-597d99fa091b"
           }
         ]
       }
