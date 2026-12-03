@@ -343,7 +343,7 @@
           "title": "Measure and check for flakiness",
           "description": "After all other tasks:\n1. Build once (\u0060dotnet build CodeAssistant.WebApp.Tests\u0060) with the WebApp and VS stopped.\n2. Run \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=after-N.trx\u0022\u0060 3 times in a row (N=1..3).\n3. Each run must report 197 passed / 3 skipped (the skip count depends on symlink privileges, as at baseline) with 0 failures.\n4. Compare the total and per-test durations with the T1.1 baseline: the total must drop by at least 50%.\n5. Check the temp folder for leftover ImplementationTests-* / ImplementationTemplates-* directories after the runs.\n6. If any run fails or times out under parallel load, investigate shared state first, then tune maxParallelThreads (e.g. 4) before weakening any assertion.\nReport the numbers in the PR description.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T3.3",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 5.0789712,
+        "total": 5.2074221,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 1.5387248,
+            "cost": 1.5765500,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -1084,6 +1084,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0852740,
             "sessionId": "e9aa2c85-7a9a-46e5-a1c7-561ddaee6280"
+          },
+          {
+            "agentId": "impl-31",
+            "role": "implementer",
+            "taskIds": [
+              "T7.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0621086,
+            "sessionId": "8c99d777-6892-4e53-8280-8d6cdc51f510"
+          },
+          {
+            "agentId": "review-32",
+            "role": "reviewer",
+            "taskIds": [
+              "T7.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0285171,
+            "sessionId": "a98e1d22-3345-4381-b4a7-55f2721d230c"
           }
         ]
       }
