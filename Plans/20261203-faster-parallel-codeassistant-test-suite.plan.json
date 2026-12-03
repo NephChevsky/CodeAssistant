@@ -161,7 +161,7 @@
           "title": "GitClient environment injection tests",
           "description": "Create CodeAssistant.WebApp.Tests/GitClientTests.cs (no collection attribute) with 2 focused tests using ImplementationGitFixture.\n(1) \u0060InjectedEnvironment_AppliesToCommandsWithoutChangingProcessEnvironment\u0060: build \u0060new GitClient(new Dictionary\u003Cstring,string\u003E(repo.GitEnvironment) { [\u0022GIT_AUTHOR_NAME\u0022] = \u0022Injected Author\u0022 })\u0060, modify task.txt, call \u0060CommitAsync(repo.Root, [\u0022task.txt\u0022], \u0022msg\u0022)\u0060 and assert \u0060repo.Git(repo.Root, \u0022log\u0022, \u0022-1\u0022, \u0022--format=%an\u0022).Trim() == \u0022Injected Author\u0022\u0060. Also assert \u0060Environment.GetEnvironmentVariable(\u0022GIT_AUTHOR_NAME\u0022)\u0060 is unchanged from its value before the test (normally null).\n(2) \u0060OutputAsync_UsesInjectedEnvironmentAndThrowsGitExceptionOnFailure\u0060: assert \u0060await git.OutputAsync(repo.Root, [\u0022var\u0022, \u0022GIT_AUTHOR_IDENT\u0022])\u0060 starts with \u0022Injected Author \u003C\u0022, and \u0060OutputAsync(repo.Root, [\u0022rev-parse\u0022, \u0022--verify\u0022, \u0022no-such-ref\u0022])\u0060 throws GitException.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/GitClientTests.cs"
           ],
