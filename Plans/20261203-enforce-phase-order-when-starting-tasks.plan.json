@@ -125,7 +125,7 @@
           "title": "Document the phase rule in prompts and the README",
           "description": "Orchestrator system prompt (Implementation.Orchestrator.System.md): state that tasks of a phase can only be spawned once every task of earlier phases is Done or Skipped, also during feedback rounds, and that spawn_implementer rejects them otherwise. Keep the existing \u0027dependency order\u0027 and parallelWith wording. Planner system prompt (Planner.System.md), in the Plan rules: add that phases run strictly in order (a phase starts only when every earlier task is Done or Skipped), dependsOn may only reference tasks of the same or an earlier phase, and parallelWith may only link tasks of the same phase. Keep the {{...}} placeholders. README run rules (around line 50-54): add one sentence on the phase-order rule and its feedback-round behavior. In the planning section, add a note on the validator rule. Verify the prompts still render: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PromptLibraryTests|FullyQualifiedName~PlannerPromptsTests\u0022.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Prompts/Implementation.Orchestrator.System.md",
             "CodeAssistant.Lib/Prompts/Planner.System.md",
@@ -367,7 +367,7 @@
         "startedAt": "2026-12-03T15:06:02.999885+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5043513,
+        "total": 0.5087810,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -463,7 +463,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0262099,
+            "cost": 0.0306396,
             "sessionId": "c5f49837-8395-4ef2-b7b3-3125dc841f75"
           }
         ]
