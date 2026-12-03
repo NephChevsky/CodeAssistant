@@ -49,6 +49,87 @@ test('DiffViewer renders unified and split markup with escaped content', async (
   assert.ok(split.includes('&lt;script&gt;'));
 });
 
+const tsPatch = patch + [
+  'diff --git a/src/gamma.ts b/src/gamma.ts',
+  'index 5555555..6666666 100644',
+  '--- a/src/gamma.ts',
+  '+++ b/src/gamma.ts',
+  '@@ -1 +1 @@',
+  '-let old = "x";',
+  '+const value = 1;',
+  '',
+].join('\n');
+
+async function inDom(patchText, mode, fn) {
+  const { JSDOM } = await import('jsdom');
+  const { DiffViewer, highlightDiff } = await loadComponent('src/components/DiffViewer.tsx');
+  const markup = renderToStaticMarkup(React.createElement(DiffViewer, { patch: patchText, mode }));
+  const dom = new JSDOM(`<!doctype html><body>${markup}</body>`);
+  const names = ['window', 'document', 'Node', 'HTMLElement'];
+  const saved = names.map((name) => Object.getOwnPropertyDescriptor(globalThis, name));
+  names.forEach((name) => Object.defineProperty(globalThis, name, {
+    value: name === 'window' ? dom.window : dom.window[name === 'document' ? 'document' : name], configurable: true, writable: true,
+  }));
+  try {
+    return fn(dom.window.document, dom.window.document.querySelector('.diff-viewer'), highlightDiff, markup);
+  } finally {
+    names.forEach((name, i) => (saved[i] ? Object.defineProperty(globalThis, name, saved[i]) : delete globalThis[name]));
+    dom.window.close();
+  }
+}
+
+test('highlightDiff highlights .ts lines in unified mode', async () => {
+  await inDom(tsPatch, 'unified', (doc, el, highlightDiff) => {
+    highlightDiff(el);
+    const keywords = [...el.querySelectorAll('.hljs-keyword')].map((n) => n.textContent);
+    assert.ok(keywords.includes('const'), 'const highlighted');
+    assert.ok(keywords.includes('let'), 'let highlighted');
+  });
+});
+
+test('highlightDiff highlights split mode markup', async () => {
+  await inDom(tsPatch, 'split', (doc, el, highlightDiff) => {
+    highlightDiff(el);
+    assert.ok(el.querySelector('.d2h-file-side-diff'), 'side-by-side markup');
+    const keywords = [...el.querySelectorAll('.d2h-file-side-diff .hljs-keyword')].map((n) => n.textContent);
+    assert.ok(keywords.includes('const'));
+    assert.ok(keywords.includes('let'));
+  });
+});
+
+test('highlightDiff keeps escaping and line markers', async () => {
+  for (const mode of ['unified', 'split']) {
+    await inDom(tsPatch, mode, (doc, el, highlightDiff) => {
+      highlightDiff(el);
+      assert.equal(el.querySelector('script'), null);
+      assert.ok(el.innerHTML.includes('&lt;script&gt;'));
+      assert.ok(el.querySelector('.d2h-ins'));
+      assert.ok(el.querySelector('.d2h-del'));
+    });
+  }
+});
+
+test('highlightDiff is idempotent', async () => {
+  await inDom(tsPatch, 'unified', (doc, el, highlightDiff) => {
+    highlightDiff(el);
+    const first = el.innerHTML;
+    highlightDiff(el);
+    assert.equal(el.innerHTML, first);
+  });
+});
+
+test('DiffViewer shows the notice only above MAX_HIGHLIGHT_LINES', async () => {
+  const { DiffViewer, MAX_HIGHLIGHT_LINES, countLines } = await loadComponent('src/components/DiffViewer.tsx');
+  const render = (p) => renderToStaticMarkup(React.createElement(DiffViewer, { patch: p, mode: 'unified' }));
+  const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i}`).join('\n');
+
+  assert.ok(render(lines(MAX_HIGHLIGHT_LINES + 1)).includes('Syntax highlighting is turned off'));
+  assert.ok(!render(lines(MAX_HIGHLIGHT_LINES)).includes('Syntax highlighting is turned off'));
+  assert.ok(!render(patch).includes('Syntax highlighting is turned off'));
+  assert.equal(countLines(lines(MAX_HIGHLIGHT_LINES)), MAX_HIGHLIGHT_LINES);
+  assert.equal(countLines(lines(MAX_HIGHLIGHT_LINES + 1)), MAX_HIGHLIGHT_LINES + 1);
+});
+
 async function settle(harness, component, props) {
   let tree;
   for (let i = 0; i < 5; i++) {

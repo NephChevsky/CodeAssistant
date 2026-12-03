@@ -20,7 +20,7 @@
           "title": "Add highlight.js, jsdom and a test script",
           "description": "In CodeAssistant.WebApp/ClientApp/package.json:\n- Add \u0022highlight.js\u0022: \u002211.12.0\u0022 to dependencies, matching the version diff2html pins.\n- Add \u0022jsdom\u0022 (current major) to devDependencies.\n- Add the script \u0022test\u0022: \u0022node --test tests/\u0022.\n\nThen run \u0060npm install\u0060 in ClientApp to update package-lock.json. Verify with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/compare.test.mjs\u0060; the existing tests still pass.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/package.json",
             "CodeAssistant.WebApp/ClientApp/package-lock.json"
@@ -37,7 +37,7 @@
           "title": "Highlight the rendered diff in DiffViewer",
           "description": "Update CodeAssistant.WebApp/ClientApp/src/components/DiffViewer.tsx:\n\n1. Export \u0060MAX_HIGHLIGHT_LINES = 20000\u0060 and a pure \u0060countLines(patch: string): number\u0060. It counts newline characters with indexOf in a loop, without splitting the 5M-character string, plus 1 for a trailing partial line.\n2. Export \u0060highlightDiff(target: HTMLElement): void\u0060. It runs \u0060new Diff2HtmlUI(target, undefined, { highlight: true, colorScheme: ColorSchemeType.DARK, drawFileList: true, matching: \u0027lines\u0027 }).highlightCode()\u0060, importing Diff2HtmlUI from \u0027diff2html/lib/ui/js/diff2html-ui-slim\u0027. Make it idempotent so React StrictMode\u0027s double effect doesn\u0027t corrupt the markup: skip when target.dataset.highlighted === \u0027true\u0027, and set that flag after highlighting.\n3. In DiffViewer, keep the existing useMemo html() call. Compute \u0060highlight = countLines(patch) \u003C= MAX_HIGHLIGHT_LINES\u0060 with useMemo on [patch]. Attach a useRef\u003CHTMLDivElement\u003E to the .diff-viewer div. Add \u0060useEffect(() =\u003E { if (highlight \u0026\u0026 ref.current) highlightDiff(ref.current); }, [__html, highlight])\u0060.\n4. React resets the innerHTML when __html changes, for example on a mode switch. Clear the data-highlighted flag in that case: either key the div on mode and patch, or delete the dataset flag before highlighting whenever __html changed, for instance by tracking the last highlighted html in a ref.\n5. When highlight is false, render a \u0060\u003Cdiv className=\u0022notice\u0022\u003E\u0060 before the diff, reading: \u0022Syntax highlighting is turned off for diffs over 20,000 lines.\u0022 Format the number from the constant.\n6. Keep the comment on safety: hljs escapes its output.\n\nVerify with \u0060npx tsc --noEmit\u0060 in ClientApp and \u0060node --test tests/compare.test.mjs\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/components/DiffViewer.tsx"
           ],
@@ -58,7 +58,7 @@
           "title": "Keep token colours visible with the dark overrides",
           "description": "Check in the browser (dotnet run --project CodeAssistant.WebApp, Compare tab) that the hljs token colours from diff2html.min.css\u0027s dark scheme show through the .diff-viewer overrides in index.css. The \u0060.d2h-code-line-ctn { color: var(--text) }\u0060 rule must only set the default text colour. If the theme hides tokens (for example because of specificity, or an .hljs background that clashes with var(--panel)), add minimal scoped rules under \u0060.diff-viewer\u0060 in index.css, such as \u0060.diff-viewer .hljs { background: transparent; }\u0060. The added and removed line backgrounds and the word-level ins/del highlights must stay visible. Don\u0027t change unrelated styles.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/index.css"
           ],
@@ -84,7 +84,7 @@
           "title": "jsdom tests for highlighting and the size guard",
           "description": "In CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs, add tests that import JSDOM from \u0027jsdom\u0027 and load DiffViewer.tsx through loadComponent.\n\nBuild a patch that includes a TypeScript file, for example src/gamma.ts with \u0027\u002Bconst value = 1;\u0027 and \u0027-let old = \u0022x\u0022;\u0027, alongside the existing .txt files and the \u0027\u003Cscript\u003E\u0027 line. In each test:\n- render DiffViewer with renderToStaticMarkup;\n- put the markup into a jsdom document;\n- call the exported highlightDiff on the .diff-viewer element.\n\nIf Diff2HtmlUI uses browser globals, assign jsdom\u0027s window, document and Node to globalThis for the test and restore them afterwards.\n\nAssertions:\n(a) Unified mode: the .ts file lines contain hljs spans (for example \u0027hljs-keyword\u0027 around const or let).\n(b) Split mode, in d2h-file-side-diff markup: the same hljs spans appear.\n(c) Escaping is preserved: the element contains no \u003Cscript\u003E element and still contains the escaped \u0027\u0026lt;script\u0026gt;\u0027 text. The d2h-ins and d2h-del line classes are still present.\n(d) Calling highlightDiff twice gives the same innerHTML (idempotent).\n(e) A patch with MAX_HIGHLIGHT_LINES \u002B 1 lines renders the \u0027Syntax highlighting is turned off\u0027 notice, and a small patch doesn\u0027t. Also check countLines directly at the boundary (exactly MAX_HIGHLIGHT_LINES lines means highlighting is on).\n\nKeep the existing DiffViewer test unchanged. Run \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/compare.test.mjs\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs"
           ],
@@ -107,7 +107,7 @@
           "title": "Document highlighting in the README",
           "description": "In README.md, update the Compare tab paragraph (line 23). Say the diff is syntax highlighted with highlight.js through diff2html\u0027s slim language set, from the file extension, and that diffs over 20,000 lines are shown without highlighting, with a notice. Optionally mention that client tests run with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test\u0060 in the Testing section.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -134,7 +134,7 @@
           "title": "Run the full client suite and build",
           "description": "In CodeAssistant.WebApp/ClientApp:\n1. Run the full client test suite with \u0060npm test\u0060 (node --test tests/). All tests must pass.\n2. Run \u0060npm run build\u0060 (tsc strict \u002B vite build). It must succeed without type errors.\n3. Check the size of the emitted JS bundle and note it in the report.\n4. Do the manual browser check from AT-05.2.\n\nThe .NET tests are unaffected because no server code changes.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.3",
@@ -327,6 +327,209 @@
       "completedAt": "2026-12-03T14:42:46.7006412+01:00",
       "sessionId": "d4172ab9-2890-4c9f-9f42-dd07c06f31fa"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T13:43:04.5463183+00:00",
+        "finishedAt": "2026-12-03T15:12:33.7826888+01:00",
+        "outcome": "completed",
+        "total": 2.8432668,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.3633914,
+            "sessionId": "903ae944-0ead-4308-9fed-6b19e88467e3"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0382871,
+            "sessionId": "44f21c51-a061-48bb-9691-5c8fa92fbd4a"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0613288,
+            "sessionId": "c640312e-10e2-4cc5-9931-6c57d1757c64"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0516985,
+            "sessionId": "4277037c-fa34-4e1b-8b5e-ab62c2041f1b"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0354957,
+            "sessionId": "6c5cd77d-1180-42ec-861c-7b40556d670e"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0929732,
+            "sessionId": "349db40d-4120-4cc1-8ec0-f94f257375ef"
+          },
+          {
+            "agentId": "impl-6",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0856951,
+            "sessionId": "f25ba332-53d7-4448-8012-43ca8eabde9c"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0491913,
+            "sessionId": "751c6dd7-7f9f-4d11-91f2-bc71b2e529b9"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0359443,
+            "sessionId": "e6871f61-0ba3-473d-beb1-f41d770a6672"
+          },
+          {
+            "agentId": "review-9",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0328123,
+            "sessionId": "0cbbdf2d-6e20-4956-951e-53e1799cc99f"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0334920,
+            "sessionId": "833a01fd-c7f6-4339-9a54-305821b253d6"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0333733,
+            "sessionId": "bf964c9c-8614-432c-bc3e-3cef34cd7a14"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0252789,
+            "sessionId": "c21f5085-6b4d-4a1b-87fb-fc51afc59e99"
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0297546,
+            "sessionId": "c9b42aa7-8ca4-4670-bebd-b437d805337f"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0270858,
+            "sessionId": "79c066e9-ce45-426e-ad97-e77e52029720"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.4310966,
+            "sessionId": "c75af4dd-aa39-4ee8-8e72-de29b48a898e"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0328817,
+            "sessionId": "e8f5b127-b85e-4e5f-9e28-5c0f8638ad65"
+          },
+          {
+            "agentId": "report-17",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.3834862,
+            "sessionId": "e5146b80-3c1c-42ba-ad3a-80969299ebec"
+          }
+        ]
+      }
+    ]
   }
 }

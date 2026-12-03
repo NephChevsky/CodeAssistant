@@ -881,6 +881,36 @@ main {
   width: auto;
 }
 
+.diff-viewer .hljs {
+  background: transparent;
+  color: inherit;
+}
+
+.diff-viewer .hljs-keyword,
+.diff-viewer .hljs-doctag,
+.diff-viewer .hljs-template-tag,
+.diff-viewer .hljs-type { color: #ff7b72; }
+.diff-viewer .hljs-title { color: #d2a8ff; }
+.diff-viewer .hljs-attr,
+.diff-viewer .hljs-attribute,
+.diff-viewer .hljs-literal,
+.diff-viewer .hljs-meta,
+.diff-viewer .hljs-number,
+.diff-viewer .hljs-operator,
+.diff-viewer .hljs-variable,
+.diff-viewer .hljs-selector-class,
+.diff-viewer .hljs-selector-id { color: #79c0ff; }
+.diff-viewer .hljs-string,
+.diff-viewer .hljs-regexp { color: #a5d6ff; }
+.diff-viewer .hljs-built_in,
+.diff-viewer .hljs-symbol { color: #ffa657; }
+.diff-viewer .hljs-comment,
+.diff-viewer .hljs-quote,
+.diff-viewer .hljs-code { color: #8b949e; }
+.diff-viewer .hljs-name,
+.diff-viewer .hljs-selector-tag,
+.diff-viewer .hljs-selector-pseudo { color: #7ee787; }
+
 .diff-viewer .d2h-code-line,
 .diff-viewer .d2h-code-side-line {
   display: flex;
