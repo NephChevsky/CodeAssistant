@@ -24,7 +24,7 @@
           "title": "Add ResolveForRead and skipped-folder reporting to RepositorySandbox",
           "description": "In RepositorySandbox:\n1. Add \u0060public string ResolveForRead(string? path)\u0060. It behaves exactly like Resolve (same trimming, absolute-path requirement when Root is null, outside-repository check, escaping-link check on every segment), but skips the IsExcluded check. Refactor Resolve into a private \u0060ResolveCore(string? path, bool allowExcluded)\u0060 so the logic is not duplicated. Resolve stays public with unchanged behaviour and messages, and calls ResolveCore(path, false).\n2. Give EnumerateFiles an optional parameter \u0060Action\u003Cstring\u003E? onExcludedDirectory = null\u0060. It is called with the full path of every excluded directory that is skipped during the walk. Enumeration starting inside an excluded directory works because only children are filtered. Nested excluded children such as node_modules/a/node_modules are still skipped and reported. Implement it with a private listing helper that returns the visible entries and reports excluded directories, so ListDirectory\u0027s public behaviour (sorted, excluded and escaping links hidden) stays the same.\n3. Update the XML doc comments.\n\nAdd tests in a new CodeAssistant.WebApp.Tests/RepositorySandboxTests.cs:\n- ResolveForRead accepts \u0027node_modules/pkg/index.js\u0027 and \u0027.git/config\u0027.\n- ResolveForRead still rejects \u0027../outside\u0027 with \u0027outside the repository\u0027.\n- Resolve still rejects \u0027node_modules/pkg/index.js\u0027 with \u0027excluded directory\u0027.\n- EnumerateFiles from the root skips node_modules and reports it through the callback.\n- EnumerateFiles started at the node_modules full path yields its files.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~RepositorySandboxTests|FullyQualifiedName~WritableRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/RepositorySandbox.cs",
             "CodeAssistant.WebApp.Tests/RepositorySandboxTests.cs"
@@ -43,7 +43,7 @@
           "title": "Brace expansion for glob patterns",
           "description": "In ReadOnlyRepositoryTools, add \u0060internal static IReadOnlyList\u003Cstring\u003E ExpandBraces(string pattern)\u0060.\n- It expands every balanced {a,b,...} group, including nested and multiple groups: \u0027**/*.{cs,razor}\u0027 becomes [\u0027**/*.cs\u0027, \u0027**/*.razor\u0027], and \u0027src/{a,b}/*.{x,y}\u0027 becomes 4 patterns.\n- Empty alternatives are allowed: \u0027*.{cs,}\u0027 gives \u0027*.cs\u0027 and \u0027*.\u0027.\n- A group without a comma, such as \u0027{a}\u0027, and unbalanced braces are kept literally.\n- More than 256 results throws ArgumentException(\u0027Glob pattern expands to more than 256 patterns.\u0027).\n\nChange CreateMatcher to trim the pattern and TrimStart(\u0027/\u0027), then call matcher.AddInclude for each expanded pattern. Both grep_search includePattern and file_search pattern then support braces.\n\nUpdate the parameter descriptions in ReadOnlyRepositoryTools and MultiRootReadOnlyTools (includePattern and pattern) to mention brace alternatives, e.g. \u0022Glob ... e.g. \u0027**/*.cs\u0027 or \u0027**/*.{cs,razor}\u0027\u0022, and the file_search function description in both Create methods.\n\nAdd unit tests for ExpandBraces in a new CodeAssistant.WebApp.Tests/ReadOnlyRepositoryToolsTests.cs. Run \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -368,6 +368,68 @@
       "completedAt": "2026-12-03T17:07:34.6196051+01:00",
       "sessionId": "03c56430-7ccb-4f06-b10f-49c946a6a466"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T16:08:59.5696773+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.5169812,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1018856,
+            "sessionId": "c2c05017-e186-44ca-a8f0-63fe22f82f6d"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0961306,
+            "sessionId": "f4c67ed9-b828-48fd-9378-968f0da0fe52"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2363324,
+            "sessionId": "3ef5e160-58ff-4b77-bc7a-2d44cf5f535d"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0424903,
+            "sessionId": "041aa38e-ec8c-4d23-8c21-a37e38e79b51"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0401423,
+            "sessionId": "4f818480-5058-4592-a1c7-f94183db4fe0"
+          }
+        ]
+      }
+    ]
   }
 }
