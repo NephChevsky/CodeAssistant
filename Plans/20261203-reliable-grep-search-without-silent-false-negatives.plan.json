@@ -43,7 +43,7 @@
           "title": "Brace expansion for glob patterns",
           "description": "In ReadOnlyRepositoryTools, add \u0060internal static IReadOnlyList\u003Cstring\u003E ExpandBraces(string pattern)\u0060.\n- It expands every balanced {a,b,...} group, including nested and multiple groups: \u0027**/*.{cs,razor}\u0027 becomes [\u0027**/*.cs\u0027, \u0027**/*.razor\u0027], and \u0027src/{a,b}/*.{x,y}\u0027 becomes 4 patterns.\n- Empty alternatives are allowed: \u0027*.{cs,}\u0027 gives \u0027*.cs\u0027 and \u0027*.\u0027.\n- A group without a comma, such as \u0027{a}\u0027, and unbalanced braces are kept literally.\n- More than 256 results throws ArgumentException(\u0027Glob pattern expands to more than 256 patterns.\u0027).\n\nChange CreateMatcher to trim the pattern and TrimStart(\u0027/\u0027), then call matcher.AddInclude for each expanded pattern. Both grep_search includePattern and file_search pattern then support braces.\n\nUpdate the parameter descriptions in ReadOnlyRepositoryTools and MultiRootReadOnlyTools (includePattern and pattern) to mention brace alternatives, e.g. \u0022Glob ... e.g. \u0027**/*.cs\u0027 or \u0027**/*.{cs,razor}\u0027\u0022, and the file_search function description in both Create methods.\n\nAdd unit tests for ExpandBraces in a new CodeAssistant.WebApp.Tests/ReadOnlyRepositoryToolsTests.cs. Run \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",

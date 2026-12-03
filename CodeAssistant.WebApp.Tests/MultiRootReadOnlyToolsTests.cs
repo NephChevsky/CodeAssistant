@@ -37,6 +37,24 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void GrepAndFileSearch_SupportBraces()
+        {
+            Write("worktree/src/a.cs", "needle");
+            Write("worktree/src/b.razor", "needle");
+            Write("worktree/src/c.txt", "needle");
+
+            string files = _tools.FileSearch("worktree", "**/*.{cs,razor}", ".");
+            Assert.Contains("a.cs", files);
+            Assert.Contains("b.razor", files);
+            Assert.DoesNotContain("c.txt", files);
+
+            string grep = _tools.GrepSearch("worktree", "needle", false, "**/*.{cs,razor}", ".");
+            Assert.Contains("a.cs", grep);
+            Assert.Contains("b.razor", grep);
+            Assert.DoesNotContain("c.txt", grep);
+        }
+
+        [Fact]
         public void ReadFile_ReadsEachRoot()
         {
             Assert.Contains("1: worktree content", _tools.ReadFile("worktree", "src/a.txt"));

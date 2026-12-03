@@ -39,7 +39,7 @@ namespace CodeAssistant.Lib.Tools
                 AIFunctionFactory.Create(tools.ListDir, ListDirName, "List the files and directories of a directory. Directories end with '/'."),
                 AIFunctionFactory.Create(tools.ReadFile, ReadFileName, "Read a range of lines of a text file. Lines are prefixed with their 1-based number."),
                 AIFunctionFactory.Create(tools.GrepSearch, GrepSearchName, "Search the text files of a directory tree for a case-insensitive text or regular expression. Returns 'path:line: text' matches."),
-                AIFunctionFactory.Create(tools.FileSearch, FileSearchName, "Find the files of a directory tree whose path relative to that directory matches a glob pattern, e.g. '**/*.cs' or 'src/**/Program.cs'."),
+                AIFunctionFactory.Create(tools.FileSearch, FileSearchName, "Find the files of a directory tree whose path relative to that directory matches a glob pattern, e.g. '**/*.cs', '**/*.{cs,razor}' or 'src/**/Program.cs'."),
             ];
         }
 
@@ -143,7 +143,7 @@ namespace CodeAssistant.Lib.Tools
         public string GrepSearch(
             [Description("Text or regular expression to search for (case-insensitive).")] string query,
             [Description("True when query is a regular expression.")] bool isRegex = false,
-            [Description("Optional glob restricting the searched files, relative to the searched directory, e.g. '**/*.cs'.")] string? includePattern = null,
+            [Description("Optional glob restricting the searched files, relative to the searched directory, e.g. '**/*.cs' or '**/*.{cs,razor}'.")] string? includePattern = null,
             [Description(SearchDirectoryDescription)] string directory = ".")
         {
             _onInvoked?.Invoke(GrepSearchName, (includePattern is null ? query : $"{query} in {includePattern}") + $" ({directory})");
@@ -198,7 +198,7 @@ namespace CodeAssistant.Lib.Tools
         }
 
         public string FileSearch(
-            [Description("Glob pattern matched against paths relative to the searched directory, e.g. '**/*.csproj'.")] string pattern,
+            [Description("Glob pattern matched against paths relative to the searched directory, e.g. '**/*.csproj' or '**/*.{cs,razor}'.")] string pattern,
             [Description(SearchDirectoryDescription)] string directory = ".")
         {
             _onInvoked?.Invoke(FileSearchName, $"{pattern} ({directory})");
@@ -259,8 +259,78 @@ namespace CodeAssistant.Lib.Tools
             }
 
             Matcher matcher = new(OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-            matcher.AddInclude(pattern.Trim().TrimStart('/'));
+            foreach (string expanded in ExpandBraces(pattern.Trim().TrimStart('/')))
+            {
+                matcher.AddInclude(expanded);
+            }
+
             return matcher;
+        }
+
+        private const int MaxExpandedPatterns = 256;
+
+        internal static IReadOnlyList<string> ExpandBraces(string pattern)
+        {
+            List<string> results = [];
+            Expand(pattern, results);
+            return results;
+        }
+
+        private static void Expand(string pattern, List<string> results)
+        {
+            for (int open = 0; open < pattern.Length; open++)
+            {
+                if (pattern[open] != '{')
+                {
+                    continue;
+                }
+
+                int depth = 0;
+                int close = -1;
+                List<int> commas = [];
+                for (int i = open; i < pattern.Length && close < 0; i++)
+                {
+                    switch (pattern[i])
+                    {
+                        case '{':
+                            depth++;
+                            break;
+                        case ',' when depth == 1:
+                            commas.Add(i);
+                            break;
+                        case '}':
+                            if (--depth == 0)
+                            {
+                                close = i;
+                            }
+
+                            break;
+                    }
+                }
+
+                if (close < 0 || commas.Count == 0)
+                {
+                    continue;
+                }
+
+                string prefix = pattern[..open];
+                string suffix = pattern[(close + 1)..];
+                int start = open + 1;
+                foreach (int end in commas.Append(close))
+                {
+                    Expand(prefix + pattern[start..end] + suffix, results);
+                    start = end + 1;
+                }
+
+                return;
+            }
+
+            if (results.Count >= MaxExpandedPatterns)
+            {
+                throw new ArgumentException("Glob pattern expands to more than 256 patterns.");
+            }
+
+            results.Add(pattern);
         }
 
         private static bool IsBinary(string fullPath)
