@@ -172,4 +172,67 @@ public sealed class OrchestratorToolsTests
         await tools.SpawnImplementerAsync(["T1"]);
         Assert.Contains("attempt 1/3", await tools.SpawnReviewerAsync("T1"));
     }
-}
+
+    private static ImplementationGitFixture TwoPhases(PlanTask first, PlanTask second) =>
+        ImplementationGitFixture.WithPhases(new PlanPhase { Name = "One", Tasks = [first] }, new PlanPhase { Name = "Two", Tasks = [second] });
+
+    [Fact]
+    public async Task Spawn_RejectsTaskWhileEarlierPhaseUnfinished()
+    {
+        using var repo = TwoPhases(Task1(), Task2());
+        var (workspace, tools, runner) = await CreateAsync(repo);
+        string todo = await tools.SpawnImplementerAsync(["T2"]);
+        Assert.StartsWith("Rejected:", todo);
+        Assert.Contains("T1", todo);
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Failed);
+        string failed = await tools.SpawnImplementerAsync(["T2"]);
+        Assert.StartsWith("Rejected:", failed);
+        Assert.Contains("T1", failed);
+        Assert.Empty(runner.PreviousReviews);
+        Assert.Equal(PlanTaskStatus.Todo, workspace.Plan.Phases[1].Tasks[0].Status);
+    }
+
+    [Theory]
+    [InlineData(PlanTaskStatus.Done)]
+    [InlineData(PlanTaskStatus.Skipped)]
+    public async Task Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped(PlanTaskStatus status)
+    {
+        using var repo = TwoPhases(Task1(), Task2());
+        var (workspace, tools, _) = await CreateAsync(repo);
+        await workspace.SetStatusAsync("T1", status);
+        Assert.Contains("T2: completed", await tools.SpawnImplementerAsync(["T2"]));
+    }
+
+    [Fact]
+    public async Task Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase()
+    {
+        using var repo = TwoPhases(Task1(), Task2());
+        var (workspace, tools, runner) = await CreateAsync(repo);
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.SetStatusAsync("T2", PlanTaskStatus.Done);
+        tools.BeginFeedbackRound();
+        string reopened = await tools.SpawnImplementerAsync(["T1"]);
+        Assert.False(reopened.StartsWith("Rejected:", StringComparison.Ordinal), reopened);
+        string blocked = await tools.SpawnImplementerAsync(["T2"]);
+        Assert.StartsWith("Rejected:", blocked);
+        Assert.Contains("T1", blocked);
+        runner.Verdict = ReviewVerdict.Approve;
+        Assert.Contains("approved", await tools.SpawnReviewerAsync("T1"));
+        Assert.Contains("T2: completed", await tools.SpawnImplementerAsync(["T2"]));
+    }
+
+    [Fact]
+    public async Task Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask()
+    {
+        var first = Task1();
+        first.ParallelWith.Add("T2");
+        using var repo = TwoPhases(first, Task2());
+        var (workspace, tools, runner) = await CreateAsync(repo);
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        await workspace.SetStatusAsync("T2", PlanTaskStatus.Done);
+        tools.BeginFeedbackRound();
+        string result = await tools.SpawnImplementerAsync(["T1", "T2"]);
+        Assert.StartsWith("Rejected:", result);
+        Assert.Contains("T1", result);
+        Assert.Empty(runner.PreviousReviews);
+    }}
