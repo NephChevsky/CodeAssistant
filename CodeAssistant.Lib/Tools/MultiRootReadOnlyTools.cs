@@ -97,7 +97,7 @@ namespace CodeAssistant.Lib.Tools
         public string FileSearch(
             [Description(RootDescription)] string root,
             [Description("Glob pattern matched against paths relative to the searched directory, e.g. '**/*.csproj' or '**/*.{cs,razor}'.")] string pattern,
-            [Description("Directory to search recursively, relative to the root. Defaults to the root.")] string directory = ".")
+            [Description("File or directory to search (directories recursively), relative to the root. Defaults to the root. Excluded folders such as node_modules, bin, obj and .git are skipped unless named here.")] string directory = ".")
         {
             _onInvoked?.Invoke(ReadOnlyRepositoryTools.FileSearchName, $"{pattern} ({root}:{directory})");
             return TryGetRoot(root, out RepositorySandbox sandbox, out string error) ? ReadOnlyRepositoryTools.FileSearchCore(sandbox, LimitsFor(root), pattern, directory) : error;

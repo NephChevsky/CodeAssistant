@@ -176,6 +176,47 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void FileSearch_BraceGlob_ReturnsBothFiles()
+        {
+            string result = CreateGrepRepository().FileSearch("**/*.{cs,razor}");
+            Assert.Contains("src/a.cs", result);
+            Assert.Contains("src/b.razor", result);
+        }
+
+        [Fact]
+        public void FileSearch_FileTarget_ReturnsFileByNameOrRelativePath()
+        {
+            ReadOnlyRepositoryTools tools = CreateGrepRepository();
+            Assert.Equal("src/a.cs" + Environment.NewLine, tools.FileSearch("*.cs", "src/a.cs"));
+            Assert.Equal("src/a.cs" + Environment.NewLine, tools.FileSearch("**/a.cs", "src/a.cs"));
+            Assert.StartsWith("No files found.", tools.FileSearch("*.razor", "src/a.cs"));
+        }
+
+        [Fact]
+        public void FileSearch_RootSkipsExcludedFolders_ExplicitTargetReturnsFile()
+        {
+            ReadOnlyRepositoryTools tools = CreateGrepRepository();
+
+            string root = tools.FileSearch("**/*.js");
+            Assert.StartsWith("No files found." + Environment.NewLine, root);
+            Assert.Contains("Scanned 4 file(s) in .", root);
+            Assert.Contains("Excluded folders not searched: node_modules", root);
+
+            Assert.Contains("node_modules/pkg/index.js", tools.FileSearch("**/*.js", "node_modules"));
+        }
+
+        [Fact]
+        public void ListDirAndReadFile_AccessExcludedPaths()
+        {
+            ReadOnlyRepositoryTools tools = CreateGrepRepository();
+            Write(".git/HEAD", "ref: refs/heads/main");
+
+            Assert.Contains("pkg/", tools.ListDir("node_modules"));
+            Assert.Contains("1: ref: refs/heads/main", tools.ReadFile(".git/HEAD"));
+            Assert.Contains("needle", tools.ReadFile("node_modules/pkg/index.js"));
+        }
+
+        [Fact]
         public void Grep_MissingTarget_ReturnsError()
         {
             Assert.Equal("Error: 'missing' does not exist.", CreateGrepRepository().GrepSearch("x", directory: "missing"));

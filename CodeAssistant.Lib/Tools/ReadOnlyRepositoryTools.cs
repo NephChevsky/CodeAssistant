@@ -19,7 +19,7 @@ namespace CodeAssistant.Lib.Tools
         private const int MaxLineLength = 300;
         private const int BinaryProbeBytes = 8000;
         private const int MaxListedExcludedDirectories = 10;
-        private const string SearchDirectoryDescription = "Directory to search recursively, absolute or relative to the repository root. Defaults to the repository root; required when there is no repository root.";
+        private const string SearchDirectoryDescription = "File or directory to search (directories recursively), absolute or relative to the repository root. Defaults to the repository root; required when there is no repository root. Excluded folders such as node_modules, bin, obj and .git are skipped unless named here.";
         private const string SearchTargetDescription = "File or directory to search (directories recursively), absolute or relative to the repository root. Defaults to the repository root; required when there is no repository root. Excluded folders such as node_modules, bin, obj and .git are skipped unless named here.";
         internal const string GrepQueryDescription = "Case-insensitive regular expression (e.g. Foo|Bar, \\bName\\b). Plain words match as-is; escape special characters with a backslash to match them literally.";
         internal const string GrepIncludePatternDescription = "Optional glob restricting the searched files, relative to the searched directory, e.g. '**/*.cs' or '**/*.{cs,razor}'. Ignored when directory is a file.";
@@ -62,7 +62,7 @@ namespace CodeAssistant.Lib.Tools
                     return string.Join(Environment.NewLine, DriveInfo.GetDrives().Where(d => d.IsReady).Select(d => d.RootDirectory.FullName));
                 }
 
-                string fullPath = sandbox.Resolve(path);
+                string fullPath = sandbox.ResolveForRead(path);
                 if (!Directory.Exists(fullPath))
                 {
                     return $"Error: '{path}' is not a directory.";
@@ -102,7 +102,7 @@ namespace CodeAssistant.Lib.Tools
         {
             return Run(() =>
             {
-                string fullPath = sandbox.Resolve(path);
+                string fullPath = sandbox.ResolveForRead(path);
                 FileInfo file = new(fullPath);
                 if (!file.Exists)
                 {
@@ -279,13 +279,22 @@ namespace CodeAssistant.Lib.Tools
             {
                 Matcher matcher = CreateMatcher(pattern) ?? throw new ArgumentException("Pattern is empty.");
                 SearchTarget target = ResolveSearchTarget(sandbox, directory);
+                int scanned = 0;
                 List<string> matches = [.. target.Files
-                    .Where(p => matcher.Match(ToSearchRelative(target.Root, p)).HasMatches)
+                    .Where(p =>
+                    {
+                        scanned++;
+                        return matcher.Match(ToSearchRelative(target.Root, p)).HasMatches;
+                    })
                     .Select(sandbox.ToRelative)
                     .Take(limits.MaxSearchResults + 1)];
                 if (matches.Count == 0)
                 {
-                    return "No files found.";
+                    StringBuilder empty = new();
+                    empty.AppendLine("No files found.");
+                    empty.AppendLine($"Scanned {scanned} file(s) in {sandbox.ToRelative(target.Path)}.");
+                    AppendExcludedDirectories(empty, sandbox, target.ExcludedDirectories);
+                    return empty.ToString();
                 }
 
                 StringBuilder result = new();

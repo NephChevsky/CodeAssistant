@@ -94,7 +94,7 @@
           "title": "file_search, list_dir and read_file: read resolve, file target, summary",
           "description": "In ReadOnlyRepositoryTools:\n1. FileSearchCore uses the T2.1 ResolveSearchTarget helper, so it gets ResolveForRead and the file target.\n   - When the target is a file, return it if the pattern (brace-expanded) matches its file name or its path relative to its parent directory. Otherwise use the empty result below.\n   - The empty result becomes \u0027No files found.\u0027 followed by \u0027Scanned N file(s) in \u003Ctarget\u003E.\u0027 and, when any were skipped, the same \u0027Excluded folders not searched: ...\u0027 line as grep. Non-empty output is unchanged.\n   - Update the directory description to \u0027File or directory ...\u0027 as in T2.1.\n2. ListDirCore and ReadFileCore use sandbox.ResolveForRead instead of Resolve. list_dir on \u0027node_modules\u0027 then lists its entries, and read_file on \u0027node_modules/pkg/index.js\u0027 or \u0027.git/HEAD\u0027 returns content. Nested excluded children are still hidden in listings.\n3. Mirror the description changes in MultiRootReadOnlyTools (FileSearch directory parameter).\n\nUpdate MultiRootReadOnlyToolsTests.BinFolder_IsVisibleInSessionRootOnly to the new behaviour:\n- ReadFile(\u0027worktree\u0027, \u0027bin/hidden.txt\u0027) now returns \u0027hidden in worktree\u0027.\n- FileSearch(\u0027worktree\u0027, \u0027**/hidden.txt\u0027) starts with \u0027No files found.\u0027 and mentions \u0027bin\u0027.\n- grep_search \u0027hidden in worktree\u0027 from the worktree root finds nothing, while directory \u0027bin\u0027 finds it.\n- Add a multi-root check that \u0027worktree|assistant\u0027 with includePattern \u0027**/*.{txt,md}\u0027 finds the worktree match.\n\nAdd ReadOnlyRepositoryToolsTests cases:\n- file_search \u0027**/*.{cs,razor}\u0027 returns both files.\n- file_search with a file as directory works.\n- file_search \u0027**/*.js\u0027 from the root returns \u0027No files found.\u0027 and lists node_modules, while directory \u0027node_modules\u0027 returns the file.\n- list_dir \u0027node_modules\u0027 and read_file \u0027.git/HEAD\u0027 succeed.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests|FullyQualifiedName~MultiRootReadOnlyToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -373,7 +373,7 @@
         "startedAt": "2026-12-03T16:08:59.5696773+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.3895464,
+        "total": 1.6123761,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -381,7 +381,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1179984,
+            "cost": 0.1368552,
             "sessionId": "c2c05017-e186-44ca-a8f0-63fe22f82f6d"
           },
           {
@@ -449,6 +449,28 @@
             "reasoningEffort": "high",
             "cost": 0.1975214,
             "sessionId": "f0a9476b-94ba-4d47-9306-53234f26ffe7"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1647674,
+            "sessionId": "4fd6c11f-507e-4071-a793-d30412c68252"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0392055,
+            "sessionId": "aee6347e-f13d-4b63-a889-af7314d6934b"
           }
         ]
       }
