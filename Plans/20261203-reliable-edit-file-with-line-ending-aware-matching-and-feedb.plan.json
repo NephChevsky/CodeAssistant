@@ -21,7 +21,7 @@
           "title": "Create TextFileEdit helper",
           "description": "Create \u0060internal static class TextFileEdit\u0060 in namespace CodeAssistant.Lib.Tools, with no file IO:\n\n1. \u0060record FileText(string Text, bool HasBom, string NewLine)\u0060 and \u0060static FileText Decode(byte[] bytes)\u0060. Detect and strip the UTF-8 BOM (EF BB BF) and decode with \u0060new UTF8Encoding(false)\u0060, as today. NewLine is \u0022\\r\\n\u0022 when CRLF pairs outnumber lone \u0027\\n\u0027, otherwise \u0022\\n\u0022. Add \u0060bool HasLineBreaks\u0060, or return null NewLine when there are none, so write_file can tell.\n2. \u0060static byte[] Encode(string text, bool bom)\u0060: the preamble when bom is true, then the UTF-8 bytes.\n3. \u0060static string NormalizeNewLines(string s)\u0060 (\u0022\\r\\n\u0022 -\u003E \u0022\\n\u0022) and \u0060static string ToNewLine(string s, string newLine)\u0060 (normalize, then \u0022\\n\u0022 -\u003E newLine).\n4. \u0060static EditOutcome Apply(string content, string oldText, string newText, bool replaceAll, string newLine)\u0060, returning either an error message (without the \u0027Error: \u0027 prefix, which the caller adds) or (newContent, count, snippet, warning):\n   - Build a normalized view of content by removing each \u0027\\r\u0027 directly before \u0027\\n\u0027, keeping \u0060int[] map\u0060 from normalized index to original index (plus a map entry for the end).\n   - Normalize oldText and newText. If normalized oldText equals normalized newText, return the error \u0027oldText and newText are identical; nothing to change.\u0027\n   - Find non-overlapping ordinal matches in the normalized view.\n   - For each match [s,e), the original range is [map[s], map[e-1]\u002B1). If the original character before map[s] is \u0027\\r\u0027 and normalized[s] is \u0027\\n\u0027, extend the start back by one, so a leading newline replaces the whole CRLF pair.\n   - Replace the original ranges, last to first, with ToNewLine(newText, newLine). Text outside the matches stays byte-for-byte the same.\n   - 0 matches: build a diagnostic. Split normalized oldText and normalized content into lines and compare them with Trim() over a sliding window (skip when every trimmed oldText line is empty). If a window matches, return: \u0022oldText was not found in \u0027\u003Crel\u003E\u0027. Text at line N matches when leading/trailing whitespace is ignored; copy the exact indentation from read_file.\u0022 Otherwise return: \u0022oldText was not found in \u0027\u003Crel\u003E\u0027. Line endings are ignored when matching, so the text really differs; re-read the file with read_file and copy the exact text.\u0022 Accept \u0060relative\u0060 as a parameter for these messages.\n   - More than one match without replaceAll: return \u0022oldText has N matches in \u0027\u003Crel\u003E\u0027 starting at lines a, b, c (first 10 shown). Include more surrounding lines to make it unique, or set replaceAll to true.\u0022\n   - Line numbers are 1-based: count \u0027\\n\u0027 before the normalized index, plus 1.\n   - Indentation warning: if any match\u0027s preceding characters on its line (normalized view, back to the previous \u0027\\n\u0027) contain non-whitespace, and newText starts with \u0027 \u0027 or \u0027\\t\u0027, set the warning to \u0022Warning: oldText starts mid-line at line N but newText starts with indentation; check the indentation of the result below.\u0022\n5. Snippet: compute each replaced region\u0027s start and end line in the new normalized content. Track the normalized delta per replacement; an empty newText gives a single-line region. Expand each region by 3 lines either side, clamped, and merge overlapping regions. Render at most 5 regions as \u0060N: text\u0060 lines, like ReadOnlyRepositoryTools.ReadFileCore, with a \u0060...\u0060 line between regions. Append \u0027... (K more replaced region(s) not shown)\u0027 when regions were left out, and cut at about 8,000 characters with a \u0027... (truncated)\u0027 note.\n\nUse private constants for 3, 5, 10 and 8000. Verify with \u0060dotnet build CodeAssistant.Lib\u0060; behaviour is tested through the tool in T2.1.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/TextFileEdit.cs"
           ],
@@ -361,6 +361,46 @@
       "completedAt": "2026-12-03T17:26:01.948601+01:00",
       "sessionId": "669a5e48-efcc-42bb-b273-68fa3c7c36ea"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T16:26:54.0379869+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.8061452,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.098113,
+            "sessionId": "5565f535-a78e-47f0-a5be-f44e0fa5d2bc"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.4875522,
+            "sessionId": "7403808d-5a71-4c74-ae0e-33964f9c646e"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2204800,
+            "sessionId": "19bbf7a9-e6f4-400d-bdad-f528bfcc2288"
+          }
+        ]
+      }
+    ]
   }
 }
