@@ -14,7 +14,7 @@ namespace CodeAssistant.Lib.Implementation
         public async Task<ImplementationResult> RunAsync(ImplementationRequest request, IImplementationInteraction interaction, CancellationToken cancellationToken)
         {
             interaction.OnStateChanged(RunState.Preparing);
-            GitClient git = new();
+            GitClient git = new(options.GitEnvironment);
             ImplementationWorkspace workspace = await ImplementationWorkspace.OpenAsync(request, options, git, cancellationToken);
             RunCostTracker costs = new(interaction.OnUsage, DateTimeOffset.UtcNow);
             workspace.AttachRunCosts(costs.Snapshot);

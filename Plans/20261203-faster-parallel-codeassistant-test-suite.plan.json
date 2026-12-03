@@ -67,7 +67,7 @@
           "title": "Route ImplementationWorkspace git calls through GitClient",
           "description": "In CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs, delete the static \u0060GitOutputAsync\u0060 (lines ~753-765) and replace every call with \u0060_git.OutputAsync(...)\u0060. In static contexts, use the GitClient parameter instead. Change \u0060ListWorktreePathsAsync(string repositoryRoot)\u0060 to take \u0060GitClient git\u0060 as its first parameter and update its callers: ValidateExistingWorktreeAsync (pass \u0060git\u0060), GetOrCreateTaskWorktreeAsync, DiscardTaskCoreAsync and CleanupTaskWorktreesAsync (pass \u0060_git\u0060). Turn \u0060HasMergeHeadAsync\u0060 into an instance method using \u0060_git\u0060. In \u0060ValidateExistingWorktreeAsync\u0060, use the \u0060git\u0060 parameter for the rev-parse calls. Remove \u0060using System.Diagnostics;\u0060 if it becomes unused. Do not change argument lists, call order or error handling (catch GitException stays as is).",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs"
           ],
@@ -87,7 +87,7 @@
           "title": "Internal ImplementationOptions.GitEnvironment used by runner and comparer",
           "description": "Add \u0060internal IReadOnlyDictionary\u003Cstring, string\u003E? GitEnvironment { get; set; }\u0060 to CodeAssistant.Lib/Implementation/ImplementationOptions.cs. Document it as: extra environment variables for every git process the library starts; null in production; set by tests; not bound from configuration. In ImplementationRunner.RunAsync replace \u0060GitClient git = new();\u0060 with \u0060GitClient git = new(options.GitEnvironment);\u0060. In BranchComparer replace \u0060private readonly GitClient _git = new();\u0060 with \u0060new(options.GitEnvironment)\u0060, capturing the primary constructor parameter. Leave CodeAssistantServiceCollectionExtensions and the public constructors unchanged.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
             "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7083854,
+        "total": 1.1508568,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.3302740,
+            "cost": 0.5044734,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -842,6 +842,50 @@
             "reasoningEffort": "medium",
             "cost": 0.0204950,
             "sessionId": "88277b4a-0b32-40c8-af3b-7498416b4a00"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1215787,
+            "sessionId": "43b1a336-8af4-4105-a81e-d2643b871bbd"
+          },
+          {
+            "agentId": "impl-10",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0580564,
+            "sessionId": "e899567d-2b42-41ce-a251-a162068a37b7"
+          },
+          {
+            "agentId": "review-11",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0630526,
+            "sessionId": "917590fe-328a-4f0e-90f3-bcbbaea55bb7"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0255843,
+            "sessionId": "0883d40d-25c8-4cf1-946d-a073624a2188"
           }
         ]
       }
