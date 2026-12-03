@@ -111,7 +111,7 @@
           "title": "Add OrchestratorTools complete_run worktree tests",
           "description": "In CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs, add facts that reuse CreateAsync and the approve flow from CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound (runner.Verdict = Approve; SpawnImplementerAsync([\u0022T1\u0022]); SpawnReviewerAsync(\u0022T1\u0022)).\n\n(1) \u0060CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree\u0060:\n- After approval, write \u0060notes for review.txt\u0060 in workspace.WorktreePath.\n- Assert the result starts with \u0060Rejected: the run worktree has uncommitted changes:\u0060, contains \u0060notes for review.txt\u0060 (unquoted) and \u0060Resolve, commit or discard them before completing.\u0060\n- Assert tools.TakeCompletion() is null.\n- Delete the file and assert CompleteRunAsync returns \u0060Run completed.\u0060\n\n(2) \u0060CompleteRunIgnoresIgnoredFilesAndPlanFiles\u0060:\n- Before CreateAsync, write \u0060.gitignore\u0060 containing \u0060bin/\u0060 in repo.Root, then git add and commit it.\n- After approval, create \u0060bin/output.txt\u0060 in the run worktree.\n- Append a newline to both \u0060Path.Combine(workspace.WorktreePath, workspace.PlanJsonRelativePath)\u0060 and the \u0060.plan.md\u0060 (\u0060workspace.ProtectedPaths\u0060).\n- Assert \u0060git status --porcelain\u0060 in the worktree is non-empty for the plan JSON as a precondition.\n- Assert CompleteRunAsync returns \u0060Run completed.\u0060 and TakeCompletion().Outcome == Completed.\n\n(3) \u0060CompleteRunRejectsWhenRunWorktreeCannotBeInspected\u0060:\n- After approval, rename the run worktree\u0027s \u0060.git\u0060 file to \u0060.git.bak\u0060.\n- Assert the result starts with \u0060Rejected: could not inspect the run worktree:\u0060 and TakeCompletion() is null.\n- Restore the file in a finally block so the fixture cleanup works.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs"
           ],
@@ -297,7 +297,7 @@
         "startedAt": "2026-12-03T10:51:47.0675491+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5670254,
+        "total": 0.8320287,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -305,7 +305,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1839832,
+            "cost": 0.2716424,
             "sessionId": "48adb4aa-577c-4b53-80a4-4af52dc49f0a"
           },
           {
@@ -395,6 +395,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0224645,
             "sessionId": "c2e7a3ac-28e9-4d26-8c99-a21fbbc42e36"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1265269,
+            "sessionId": "0905b37c-25e4-4a21-8ff1-7b00f7573f26"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0508172,
+            "sessionId": "51c60775-92e8-4df6-93f5-497f2bf96506"
           }
         ]
       }
