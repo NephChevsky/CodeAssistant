@@ -58,7 +58,7 @@
           "title": "Keep token colours visible with the dark overrides",
           "description": "Check in the browser (dotnet run --project CodeAssistant.WebApp, Compare tab) that the hljs token colours from diff2html.min.css\u0027s dark scheme show through the .diff-viewer overrides in index.css. The \u0060.d2h-code-line-ctn { color: var(--text) }\u0060 rule must only set the default text colour. If the theme hides tokens (for example because of specificity, or an .hljs background that clashes with var(--panel)), add minimal scoped rules under \u0060.diff-viewer\u0060 in index.css, such as \u0060.diff-viewer .hljs { background: transparent; }\u0060. The added and removed line backgrounds and the word-level ins/del highlights must stay visible. Don\u0027t change unrelated styles.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/index.css"
           ],
@@ -84,7 +84,7 @@
           "title": "jsdom tests for highlighting and the size guard",
           "description": "In CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs, add tests that import JSDOM from \u0027jsdom\u0027 and load DiffViewer.tsx through loadComponent.\n\nBuild a patch that includes a TypeScript file, for example src/gamma.ts with \u0027\u002Bconst value = 1;\u0027 and \u0027-let old = \u0022x\u0022;\u0027, alongside the existing .txt files and the \u0027\u003Cscript\u003E\u0027 line. In each test:\n- render DiffViewer with renderToStaticMarkup;\n- put the markup into a jsdom document;\n- call the exported highlightDiff on the .diff-viewer element.\n\nIf Diff2HtmlUI uses browser globals, assign jsdom\u0027s window, document and Node to globalThis for the test and restore them afterwards.\n\nAssertions:\n(a) Unified mode: the .ts file lines contain hljs spans (for example \u0027hljs-keyword\u0027 around const or let).\n(b) Split mode, in d2h-file-side-diff markup: the same hljs spans appear.\n(c) Escaping is preserved: the element contains no \u003Cscript\u003E element and still contains the escaped \u0027\u0026lt;script\u0026gt;\u0027 text. The d2h-ins and d2h-del line classes are still present.\n(d) Calling highlightDiff twice gives the same innerHTML (idempotent).\n(e) A patch with MAX_HIGHLIGHT_LINES \u002B 1 lines renders the \u0027Syntax highlighting is turned off\u0027 notice, and a small patch doesn\u0027t. Also check countLines directly at the boundary (exactly MAX_HIGHLIGHT_LINES lines means highlighting is on).\n\nKeep the existing DiffViewer test unchanged. Run \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/compare.test.mjs\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/compare.test.mjs"
           ],
@@ -107,7 +107,7 @@
           "title": "Document highlighting in the README",
           "description": "In README.md, update the Compare tab paragraph (line 23). Say the diff is syntax highlighted with highlight.js through diff2html\u0027s slim language set, from the file extension, and that diffs over 20,000 lines are shown without highlighting, with a notice. Optionally mention that client tests run with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test\u0060 in the Testing section.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "README.md"
           ],
@@ -332,7 +332,7 @@
         "startedAt": "2026-12-03T13:43:04.5463183+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2748235,
+        "total": 0.6297048,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -340,7 +340,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0880134,
+            "cost": 0.1166526,
             "sessionId": "903ae944-0ead-4308-9fed-6b19e88467e3"
           },
           {
@@ -386,6 +386,72 @@
             "reasoningEffort": "medium",
             "cost": 0.0354957,
             "sessionId": "6c5cd77d-1180-42ec-861c-7b40556d670e"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0929732,
+            "sessionId": "349db40d-4120-4cc1-8ec0-f94f257375ef"
+          },
+          {
+            "agentId": "impl-6",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0856951,
+            "sessionId": "f25ba332-53d7-4448-8012-43ca8eabde9c"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0491913,
+            "sessionId": "751c6dd7-7f9f-4d11-91f2-bc71b2e529b9"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0320782,
+            "sessionId": "e6871f61-0ba3-473d-beb1-f41d770a6672"
+          },
+          {
+            "agentId": "review-9",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0328123,
+            "sessionId": "0cbbdf2d-6e20-4956-951e-53e1799cc99f"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0334920,
+            "sessionId": "833a01fd-c7f6-4339-9a54-305821b253d6"
           }
         ]
       }
