@@ -12,7 +12,7 @@ namespace CodeAssistant.Lib.Implementation
     public sealed class BranchComparer(ImplementationOptions options)
     {
         private const string FileBoundary = "\ndiff --git ";
-        private readonly GitClient _git = new();
+        private readonly GitClient _git = new(options.GitEnvironment);
 
         public async Task<BranchList> ListBranchesAsync(string repo, CancellationToken cancellationToken)
         {

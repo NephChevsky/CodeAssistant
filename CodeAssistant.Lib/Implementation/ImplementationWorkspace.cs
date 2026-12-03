@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Planning;
@@ -241,8 +240,8 @@ namespace CodeAssistant.Lib.Implementation
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
                     RejectLinks(path);
                     // A worktree whose directory was deleted stays registered and blocks a new 'worktree add'.
-                    if ((await ListWorktreePathsAsync(RepositoryRoot)).Any(registered => SamePath(registered, path)))
-                        await GitOutputAsync(RepositoryRoot, ["worktree", "prune"]);
+                    if ((await ListWorktreePathsAsync(_git, RepositoryRoot)).Any(registered => SamePath(registered, path)))
+                        await _git.OutputAsync(RepositoryRoot, ["worktree", "prune"]);
                     string runHead = await _git.GetHeadAsync(WorktreePath);
                     await _git.AddWorktreeAsync(RepositoryRoot, path, branch, runHead);
                     RejectLinks(path);
@@ -310,7 +309,7 @@ namespace CodeAssistant.Lib.Implementation
                     return new TaskIntegrationResult(false, null, conflicts, output);
                 }
 
-                string staged = await GitOutputAsync(WorktreePath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
+                string staged = await _git.OutputAsync(WorktreePath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
                 string[] files = staged.Split('\0', StringSplitOptions.RemoveEmptyEntries)
                     .Append(PlanJsonRelativePath).Distinct(StringComparer.Ordinal).ToArray();
                 string? sha = await _git.CommitAsync(WorktreePath, files, message);
@@ -336,7 +335,7 @@ namespace CodeAssistant.Lib.Implementation
 
         private async Task DiscardTaskCoreAsync(string path, string branch)
         {
-            if ((await ListWorktreePathsAsync(RepositoryRoot)).Any(registered => SamePath(registered, path)))
+            if ((await ListWorktreePathsAsync(_git, RepositoryRoot)).Any(registered => SamePath(registered, path)))
             {
                 RejectLinks(path);
                 await _git.RemoveWorktreeAsync(RepositoryRoot, path);
@@ -353,7 +352,7 @@ namespace CodeAssistant.Lib.Implementation
             string repositoryTasks = Path.Combine(_planDirectory, TasksFolder, RepositoryName);
             try
             {
-                foreach (string registered in await ListWorktreePathsAsync(RepositoryRoot))
+                foreach (string registered in await ListWorktreePathsAsync(_git, RepositoryRoot))
                 {
                     string? parent = Path.GetDirectoryName(Path.GetFullPath(registered));
                     if (parent is null || !SamePath(parent, repositoryTasks)) continue;
@@ -422,15 +421,15 @@ namespace CodeAssistant.Lib.Implementation
         {
             // While a merge of the run branch is unfinished, the merged run commit becomes the base once it is committed.
             if (await HasMergeHeadAsync(path))
-                return (await GitOutputAsync(path, ["rev-parse", "--verify", "MERGE_HEAD"])).Trim();
+                return (await _git.OutputAsync(path, ["rev-parse", "--verify", "MERGE_HEAD"])).Trim();
             return await _git.MergeBaseAsync(RepositoryRoot, "refs/heads/" + branch, "refs/heads/" + Branch);
         }
 
-        private static async Task<bool> HasMergeHeadAsync(string dir)
+        private async Task<bool> HasMergeHeadAsync(string dir)
         {
             try
             {
-                await GitOutputAsync(dir, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
+                await _git.OutputAsync(dir, ["rev-parse", "--verify", "--quiet", "MERGE_HEAD"]);
                 return true;
             }
             catch (GitException) { return false; }
@@ -443,10 +442,10 @@ namespace CodeAssistant.Lib.Implementation
             foreach (string path in ProtectedPaths)
             {
                 RejectLinks(Path.Combine(dir, path));
-                if ((await GitOutputAsync(dir, ["ls-tree", "-z", "--name-only", source, "--", path])).Length > 0)
-                    await GitOutputAsync(dir, ["checkout", source, "--", path]);
+                if ((await _git.OutputAsync(dir, ["ls-tree", "-z", "--name-only", source, "--", path])).Length > 0)
+                    await _git.OutputAsync(dir, ["checkout", source, "--", path]);
                 else
-                    await GitOutputAsync(dir, ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", path]);
+                    await _git.OutputAsync(dir, ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", path]);
             }
         }
 
@@ -468,14 +467,14 @@ namespace CodeAssistant.Lib.Implementation
 
                 string originalHead = await _git.GetHeadAsync(RepositoryRoot);
                 string mergeBase = await _git.MergeBaseAsync(RepositoryRoot, Branch, originalHead);
-                string changed = await GitOutputAsync(RepositoryRoot, ["diff", "--name-only", "--no-renames", "-z", mergeBase, "refs/heads/" + Branch, "--"]);
+                string changed = await _git.OutputAsync(RepositoryRoot, ["diff", "--name-only", "--no-renames", "-z", mergeBase, "refs/heads/" + Branch, "--"]);
                 string[] paths = changed.Split('\0', StringSplitOptions.RemoveEmptyEntries);
                 string markdown = ProtectedPaths.First();
                 string markdownPath = Path.Combine(RepositoryRoot, markdown);
                 if (File.Exists(markdownPath))
                 {
-                    string originalBlob = (await GitOutputAsync(RepositoryRoot, ["hash-object", "--path=" + markdown, "--", markdown])).Trim();
-                    string branchBlob = (await GitOutputAsync(RepositoryRoot, ["rev-parse", "--verify", "refs/heads/" + Branch + ":" + markdown])).Trim();
+                    string originalBlob = (await _git.OutputAsync(RepositoryRoot, ["hash-object", "--path=" + markdown, "--", markdown])).Trim();
+                    string branchBlob = (await _git.OutputAsync(RepositoryRoot, ["rev-parse", "--verify", "refs/heads/" + Branch + ":" + markdown])).Trim();
                     if (originalBlob != branchBlob)
                         return new MergeResult(false, $"Cannot merge: the original plan markdown '{markdown}' differs from the committed plan.");
                 }
@@ -486,13 +485,13 @@ namespace CodeAssistant.Lib.Implementation
 
                 // The initial plan commit is immutable even as task statuses change later.
                 string planId = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(PlanJsonRelativePath));
-                string history = await GitOutputAsync(WorktreePath, ["log", "--first-parent", "--reverse", "--format=%H%x00%s", BaseCommit + "..refs/heads/" + Branch]);
+                string history = await _git.OutputAsync(WorktreePath, ["log", "--first-parent", "--reverse", "--format=%H%x00%s", BaseCommit + "..refs/heads/" + Branch]);
                 string? initialCommit = history.Split('\n', StringSplitOptions.RemoveEmptyEntries)
                     .Select(line => line.TrimEnd('\r').Split('\0', 2))
                     .Where(parts => parts.Length == 2 && parts[1] == "Add plan " + planId)
                     .Select(parts => parts[0]).FirstOrDefault();
                 initialCommit ??= BaseCommit; // Compatibility with worktrees created before empty initial commits were recorded.
-                string captured = await GitOutputAsync(WorktreePath, ["show", initialCommit + ":" + PlanJsonRelativePath]);
+                string captured = await _git.OutputAsync(WorktreePath, ["show", initialCommit + ":" + PlanJsonRelativePath]);
                 string expected;
                 try { expected = NormalizePlan(captured); }
                 catch (Exception ex) when (ex is JsonException or NullReferenceException)
@@ -504,19 +503,19 @@ namespace CodeAssistant.Lib.Implementation
                 {
                     if (File.Exists(originalJson) && NormalizePlan(await File.ReadAllTextAsync(originalJson, cancellationToken)) != expected)
                         return new MergeResult(false, $"Cannot merge: the original plan JSON '{PlanJsonRelativePath}' has substantive changes.");
-                    string index = await GitOutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", PlanJsonRelativePath]);
+                    string index = await _git.OutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", PlanJsonRelativePath]);
                     string[] entries = index.Split('\0', StringSplitOptions.RemoveEmptyEntries);
                     if (entries.Length > 1 || (entries.Length == 1 && !entries[0].Split('\t')[0].EndsWith(" 0", StringComparison.Ordinal)))
                         return new MergeResult(false, $"Cannot merge: plan file '{PlanJsonRelativePath}' has unresolved index entries.");
                     if (entries.Length == 1)
                     {
                         string[] metadata = entries[0].Split('\t')[0].Split(' ');
-                        string headEntry = await GitOutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", PlanJsonRelativePath]);
+                        string headEntry = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", PlanJsonRelativePath]);
                         string indexTreeEntry = metadata[0] + " blob " + metadata[1] + "\t";
                         // An index entry identical to HEAD is not a staged user change.
                         if (!headEntry.StartsWith(indexTreeEntry, StringComparison.Ordinal))
                         {
-                            string indexed = await GitOutputAsync(RepositoryRoot, ["cat-file", "blob", metadata[1]]);
+                            string indexed = await _git.OutputAsync(RepositoryRoot, ["cat-file", "blob", metadata[1]]);
                             if (NormalizePlan(indexed) != expected)
                                 return new MergeResult(false, $"Cannot merge: the staged plan JSON '{PlanJsonRelativePath}' has substantive changes.");
                         }
@@ -530,30 +529,30 @@ namespace CodeAssistant.Lib.Implementation
                 string[] otherPaths = paths.Except(ProtectedPaths, StringComparer.Ordinal).ToArray();
                 if (await _git.HasConflictingChangesAsync(RepositoryRoot, otherPaths))
                 {
-                    string status = await GitOutputAsync(RepositoryRoot, new[] { "status", "--porcelain", "--" }.Concat(otherPaths));
+                    string status = await _git.OutputAsync(RepositoryRoot, new[] { "status", "--porcelain", "--" }.Concat(otherPaths));
                     return new MergeResult(false, "Cannot merge: the original repository has overlapping uncommitted changes.\n" + status);
                 }
 
                 var planChanges = new List<PlanFileBackup>();
                 foreach (string path in ProtectedPaths)
                 {
-                    string status = await GitOutputAsync(RepositoryRoot, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", path]);
+                    string status = await _git.OutputAsync(RepositoryRoot, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", path]);
                     if (status.Length == 0) continue;
-                    string index = await GitOutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", path]);
+                    string index = await _git.OutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", path]);
                     string[] entries = index.Split('\0', StringSplitOptions.RemoveEmptyEntries);
                     if (entries.Length > 1 || (entries.Length == 1 && !entries[0].Split('\t')[0].EndsWith(" 0", StringComparison.Ordinal)))
                         return new MergeResult(false, $"Cannot merge: plan file '{path}' has unresolved index entries.");
                     string? indexMetadata = entries.Length == 0 ? null : entries[0].Split('\t')[0];
                     if (path == markdown)
                     {
-                        string headIndex = await GitOutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", path]);
+                        string headIndex = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", path]);
                         if (indexMetadata is null && headIndex.Length > 0)
                             return new MergeResult(false, $"Cannot merge: the plan markdown '{path}' has a staged deletion.");
                         if (indexMetadata is not null)
                         {
                             string[] indexParts = indexMetadata.Split(' ');
                             string treeEntry = indexParts[0] + " blob " + indexParts[1] + "\t";
-                            string branchIndex = await GitOutputAsync(RepositoryRoot, ["ls-tree", "-z", "refs/heads/" + Branch, "--", path]);
+                            string branchIndex = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "refs/heads/" + Branch, "--", path]);
                             if (!headIndex.StartsWith(treeEntry, StringComparison.Ordinal) && !branchIndex.StartsWith(treeEntry, StringComparison.Ordinal))
                                 return new MergeResult(false, $"Cannot merge: the staged plan markdown '{path}' differs from the committed plan.");
                         }
@@ -576,8 +575,8 @@ namespace CodeAssistant.Lib.Implementation
                             planFile.Moved = true;
                         }
                         planFile.Prepared = true;
-                        if (planFile.IndexMetadata is not null || (await GitOutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", planFile.Path])).Length > 0)
-                            await GitOutputAsync(RepositoryRoot, ["restore", "--source=HEAD", "--staged", "--worktree", "--", planFile.Path]);
+                        if (planFile.IndexMetadata is not null || (await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", planFile.Path])).Length > 0)
+                            await _git.OutputAsync(RepositoryRoot, ["restore", "--source=HEAD", "--staged", "--worktree", "--", planFile.Path]);
                     }
                     MergeResult result = await _git.MergeNoFfAsync(RepositoryRoot, Branch, $"Implement plan: {Plan.Title}");
                     if (!result.Succeeded) return result;
@@ -607,11 +606,11 @@ namespace CodeAssistant.Lib.Implementation
                             if (planFile.Prepared || planFile.Moved)
                             {
                                 if (planFile.IndexMetadata is null)
-                                    await GitOutputAsync(RepositoryRoot, ["update-index", "--force-remove", "--", planFile.Path]);
+                                    await _git.OutputAsync(RepositoryRoot, ["update-index", "--force-remove", "--", planFile.Path]);
                                 else
                                 {
                                     string[] metadata = planFile.IndexMetadata.Split(' ');
-                                    await GitOutputAsync(RepositoryRoot, ["update-index", "--add", "--cacheinfo", metadata[0], metadata[1], planFile.Path]);
+                                    await _git.OutputAsync(RepositoryRoot, ["update-index", "--add", "--cacheinfo", metadata[0], metadata[1], planFile.Path]);
                                 }
                                 if (planFile.Moved)
                                     File.Move(backupPath, originalPath, true);
@@ -691,9 +690,9 @@ namespace CodeAssistant.Lib.Implementation
             catch (InvalidOperationException) { return false; }
         }
 
-        private static async Task<IReadOnlyList<string>> ListWorktreePathsAsync(string repositoryRoot)
+        private static async Task<IReadOnlyList<string>> ListWorktreePathsAsync(GitClient git, string repositoryRoot)
         {
-            string worktrees = await GitOutputAsync(repositoryRoot, ["worktree", "list", "--porcelain", "-z"]);
+            string worktrees = await git.OutputAsync(repositoryRoot, ["worktree", "list", "--porcelain", "-z"]);
             return worktrees.Split('\0', StringSplitOptions.RemoveEmptyEntries)
                 .Where(entry => entry.StartsWith("worktree ", StringComparison.Ordinal))
                 .Select(entry => entry["worktree ".Length..]).ToArray();
@@ -703,10 +702,10 @@ namespace CodeAssistant.Lib.Implementation
         {
             try
             {
-                string repoCommon = (await GitOutputAsync(repositoryRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
-                string treeCommon = (await GitOutputAsync(worktreePath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
-                string treeRoot = (await GitOutputAsync(worktreePath, ["rev-parse", "--show-toplevel"])).TrimEnd('\r', '\n');
-                bool registered = (await ListWorktreePathsAsync(repositoryRoot)).Any(path => SamePath(path, worktreePath));
+                string repoCommon = (await git.OutputAsync(repositoryRoot, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
+                string treeCommon = (await git.OutputAsync(worktreePath, ["rev-parse", "--path-format=absolute", "--git-common-dir"])).TrimEnd('\r', '\n');
+                string treeRoot = (await git.OutputAsync(worktreePath, ["rev-parse", "--show-toplevel"])).TrimEnd('\r', '\n');
+                bool registered = (await ListWorktreePathsAsync(git, repositoryRoot)).Any(path => SamePath(path, worktreePath));
                 if (!registered || !SamePath(repoCommon, treeCommon) || !SamePath(treeRoot, worktreePath) || await git.GetCurrentBranchAsync(worktreePath) != branch)
                     throw new InvalidOperationException($"Existing directory '{worktreePath}' is not the expected worktree and branch of the repository.");
             }
@@ -749,19 +748,5 @@ namespace CodeAssistant.Lib.Implementation
         private static bool SamePath(string a, string b) => string.Equals(
             Path.TrimEndingDirectorySeparator(Path.GetFullPath(a)), Path.TrimEndingDirectorySeparator(Path.GetFullPath(b)),
             OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
-
-        private static async Task<string> GitOutputAsync(string dir, IEnumerable<string> arguments)
-        {
-            var info = new ProcessStartInfo("git") { WorkingDirectory = dir, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false, CreateNoWindow = true };
-            info.ArgumentList.Add("--literal-pathspecs");
-            foreach (string argument in arguments) info.ArgumentList.Add(argument);
-            using var process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start git.");
-            Task<string> stdout = process.StandardOutput.ReadToEndAsync();
-            Task<string> stderr = process.StandardError.ReadToEndAsync();
-            await process.WaitForExitAsync();
-            string output = await stdout, error = await stderr;
-            if (process.ExitCode != 0) throw new GitException($"Git exited with code {process.ExitCode}.", output + error);
-            return output;
-        }
     }
 }

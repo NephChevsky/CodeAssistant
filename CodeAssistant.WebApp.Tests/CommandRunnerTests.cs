@@ -106,16 +106,17 @@ namespace CodeAssistant.WebApp.Tests
         [Fact]
         public async Task Timeout_KillsTheChildTreeWithinBoundedTime()
         {
-            string ChildCommand(int seconds) => OperatingSystem.IsWindows()
-                ? $"$p = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep {seconds}; Set-Content child-survived.txt bad'; Write-Output $p.Id; Wait-Process -Id $p.Id"
-                : $"sh -c 'sleep {seconds}; printf survived > child-survived.txt' & echo $!; wait";
+            string ChildCommand(int milliseconds) => OperatingSystem.IsWindows()
+                ? $"$p = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Milliseconds {milliseconds}; Set-Content child-survived.txt bad'; Write-Output $p.Id; Wait-Process -Id $p.Id"
+                : $"sh -c 'sleep {(milliseconds / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}; printf survived > child-survived.txt' & echo $!; wait";
             string marker = Path.Combine(_root, "child-survived.txt");
-            CommandResult control = await CommandRunner.RunAsync(ChildCommand(1), _root, TimeSpan.FromSeconds(15), 1024, CancellationToken.None);
+            CommandResult control = await CommandRunner.RunAsync(ChildCommand(300), _root, TimeSpan.FromSeconds(15), 1024, CancellationToken.None);
             Assert.False(control.TimedOut);
             Assert.Equal(0, control.ExitCode);
             Assert.True(File.Exists(marker), $"Control child did not create its marker: {control.Output}");
             File.Delete(marker);
-            string command = ChildCommand(5);
+            string command = ChildCommand(3000);
+            DateTime runStart = DateTime.Now;
             Stopwatch elapsed = Stopwatch.StartNew();
             CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(1), 1024, CancellationToken.None);
             elapsed.Stop();
@@ -124,8 +125,21 @@ namespace CodeAssistant.WebApp.Tests
             Assert.InRange(elapsed.Elapsed, TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(15));
             Assert.True(int.TryParse(result.Output.Trim(), out int childPid) && childPid > 0, $"Child PID not captured: {result.Output}");
 
-            // Give an un-killed child enough time to create its marker before checking.
-            await Task.Delay(TimeSpan.FromSeconds(6));
+            Process? child = null;
+            try
+            {
+                try { child = Process.GetProcessById(childPid); }
+                catch (ArgumentException) { }
+                // A start time after the run began means the PID was reused, so the original child is gone.
+                if (child is not null && child.StartTime < runStart)
+                {
+                    using CancellationTokenSource wait = new(TimeSpan.FromSeconds(5));
+                    try { await child.WaitForExitAsync(wait.Token); }
+                    catch (OperationCanceledException) { Assert.Fail($"Child process {childPid} is still alive after the timeout."); }
+                }
+            }
+            finally { child?.Dispose(); }
+
             Assert.False(File.Exists(marker));
         }
 

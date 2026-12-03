@@ -11,8 +11,7 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests
 {
-    [Collection("Isolated git environment")]
-    public sealed class AssistantHubCompareTests : IAsyncDisposable
+    public sealed class AssistantHubCompareTests : IAsyncLifetime
     {
         private readonly ImplementationGitFixture _fixture = new();
         private readonly ImplementationRegistry _registry;
@@ -82,7 +81,9 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Null((await _hub.GetRunBranches(id)).SourceBranch);
         }
 
-        public async ValueTask DisposeAsync()
+        public Task InitializeAsync() => Task.CompletedTask;
+
+        public async Task DisposeAsync()
         {
             await _registry.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
             _fixture.Dispose();

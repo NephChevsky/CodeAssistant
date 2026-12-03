@@ -73,5 +73,9 @@ namespace CodeAssistant.Lib.Implementation
 
         /// <summary>Maximum size of a session log file the reporter may read. Defaults to 64 MB.</summary>
         public long MaxSessionLogFileBytes { get; set; } = 64L * 1024 * 1024;
+
+        /// <summary>Extra environment variables for every git process the library starts.
+        /// Null in production; set by tests; not bound from configuration.</summary>
+        internal IReadOnlyDictionary<string, string>? GitEnvironment { get; set; }
     }
 }

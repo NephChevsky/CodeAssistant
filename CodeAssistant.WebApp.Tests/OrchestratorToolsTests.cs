@@ -1,17 +1,13 @@
-using System.Collections.Concurrent;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Tools;
 using Xunit;
+using static CodeAssistant.WebApp.Tests.OrchestratorToolsTestSupport;
 
 namespace CodeAssistant.WebApp.Tests;
 
-[Collection("Isolated git environment")]
 public sealed class OrchestratorToolsTests
 {
-    private static PlanTask Task1() => new() { Id = "T1", Title = "One" };
-    private static PlanTask Task2() => new() { Id = "T2", Title = "Two" };
-
     [Fact]
     public async Task Spawn_RejectsUnfinishedDependencyAndMissingParallelLink()
     {
@@ -45,7 +41,7 @@ public sealed class OrchestratorToolsTests
         runner.Implement = async (task, _) =>
         {
             string root = workspace.TaskWorktreePath(task.Id);
-            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, new GitClient());
+            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, repo.CreateGitClient());
             if (task.Id == "T1")
             {
                 Assert.StartsWith("Wrote ", writable.WriteFile("task.txt", "first\n"));
@@ -164,111 +160,6 @@ public sealed class OrchestratorToolsTests
     }
 
     [Fact]
-    public async Task SkipOnlyFailed_RemovesTaskWorktreeAndPersistsSkipped()
-    {
-        using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, _) = await CreateAsync(repo);
-        Assert.StartsWith("Rejected:", await tools.SkipTaskAsync("T1", "not failed"));
-        for (int i = 0; i < 3; i++)
-        {
-            await tools.SpawnImplementerAsync(["T1"]);
-            await tools.SpawnReviewerAsync("T1");
-        }
-        Assert.Equal("T1 change\n", File.ReadAllText(Path.Combine(workspace.TaskWorktreePath("T1"), "task.txt")));
-        Assert.StartsWith("Skipped", await tools.SkipTaskAsync("T1", "test skip"));
-        Assert.False(Directory.Exists(workspace.TaskWorktreePath("T1")));
-        Assert.Equal("", repo.Git(workspace.WorktreePath, "branch", "--list", workspace.TaskBranch("T1")).Trim());
-        Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
-        Assert.Equal(PlanTaskStatus.Skipped, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
-        Assert.Equal("", repo.Git(workspace.WorktreePath, "status", "--porcelain").Trim());
-        Assert.Contains("skipped", repo.Git(workspace.WorktreePath, "show", "HEAD:" + workspace.PlanJsonRelativePath));
-    }
-
-    [Fact]
-    public async Task CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound()
-    {
-        using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner) = await CreateAsync(repo);
-        Assert.StartsWith("Rejected:", await tools.CompleteRunAsync("unfinished"));
-        runner.Verdict = ReviewVerdict.Approve;
-        await tools.SpawnImplementerAsync(["T1"]);
-        await tools.SpawnReviewerAsync("T1");
-        Assert.StartsWith("Rejected:", await tools.SpawnImplementerAsync(["T1"]));
-        Assert.Equal("Run completed.", await tools.CompleteRunAsync("done"));
-        Assert.Equal(RunState.Completed, tools.TakeCompletion()!.Outcome);
-        tools.BeginFeedbackRound();
-        string reopened = await tools.SpawnImplementerAsync(["T1"]);
-        Assert.False(reopened.StartsWith("Rejected:", StringComparison.Ordinal), reopened);
-        Assert.Equal(PlanTaskStatus.InProgress, workspace.Plan.Phases[0].Tasks[0].Status);
-    }
-
-    [Fact]
-    public async Task CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree()
-    {
-        using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner) = await CreateAsync(repo);
-        runner.Verdict = ReviewVerdict.Approve;
-        await tools.SpawnImplementerAsync(["T1"]);
-        await tools.SpawnReviewerAsync("T1");
-        string file = Path.Combine(workspace.WorktreePath, "notes for review.txt");
-        File.WriteAllText(file, "notes\n");
-
-        string rejected = await tools.CompleteRunAsync("done");
-        Assert.StartsWith("Rejected: the run worktree has uncommitted changes:", rejected);
-        Assert.Contains("notes for review.txt", rejected);
-        Assert.Contains("Resolve, commit or discard them before completing.", rejected);
-        Assert.Null(tools.TakeCompletion());
-
-        File.Delete(file);
-        Assert.Equal("Run completed.", await tools.CompleteRunAsync("done"));
-    }
-
-    [Fact]
-    public async Task CompleteRunIgnoresIgnoredFilesAndPlanFiles()
-    {
-        using var repo = new ImplementationGitFixture(Task1());
-        File.WriteAllText(Path.Combine(repo.Root, ".gitignore"), "bin/\n");
-        repo.Git(repo.Root, "add", ".gitignore");
-        repo.Git(repo.Root, "commit", "-m", "ignore bin");
-        var (workspace, tools, runner) = await CreateAsync(repo);
-        runner.Verdict = ReviewVerdict.Approve;
-        await tools.SpawnImplementerAsync(["T1"]);
-        await tools.SpawnReviewerAsync("T1");
-        Directory.CreateDirectory(Path.Combine(workspace.WorktreePath, "bin"));
-        File.WriteAllText(Path.Combine(workspace.WorktreePath, "bin", "output.txt"), "out\n");
-        string planJson = Path.Combine(workspace.WorktreePath, workspace.PlanJsonRelativePath);
-        File.AppendAllText(planJson, "\n");
-        foreach (string protectedPath in workspace.ProtectedPaths.Where(p => p.EndsWith(".plan.md", StringComparison.Ordinal)))
-            File.AppendAllText(Path.Combine(workspace.WorktreePath, protectedPath), "\n");
-        Assert.NotEqual("", repo.Git(workspace.WorktreePath, "status", "--porcelain", "--", workspace.PlanJsonRelativePath).Trim());
-
-        Assert.Equal("Run completed.", await tools.CompleteRunAsync("done"));
-        Assert.Equal(RunState.Completed, tools.TakeCompletion()!.Outcome);
-    }
-
-    [Fact]
-    public async Task CompleteRunRejectsWhenRunWorktreeCannotBeInspected()
-    {
-        using var repo = new ImplementationGitFixture(Task1());
-        var (workspace, tools, runner) = await CreateAsync(repo);
-        runner.Verdict = ReviewVerdict.Approve;
-        await tools.SpawnImplementerAsync(["T1"]);
-        await tools.SpawnReviewerAsync("T1");
-        string gitFile = Path.Combine(workspace.WorktreePath, ".git");
-        string backup = gitFile + ".bak";
-        File.Move(gitFile, backup);
-        try
-        {
-            Assert.StartsWith("Rejected: could not inspect the run worktree:", await tools.CompleteRunAsync("done"));
-            Assert.Null(tools.TakeCompletion());
-        }
-        finally
-        {
-            File.Move(backup, gitFile);
-        }
-    }
-
-    [Fact]
     public async Task IncompleteReportLeavesInProgressAndDoesNotConsumeReviewAttempt()
     {
         using var repo = new ImplementationGitFixture(Task1());
@@ -280,55 +171,5 @@ public sealed class OrchestratorToolsTests
         runner.Implement = null;
         await tools.SpawnImplementerAsync(["T1"]);
         Assert.Contains("attempt 1/3", await tools.SpawnReviewerAsync("T1"));
-    }
-
-    private static TaskReport Report(string id) => new(id, true, "implemented", [], [], [], null);
-
-    private static async Task<(ImplementationWorkspace, OrchestratorTools, FakeRunner)> CreateAsync(ImplementationGitFixture repo)
-    {
-        var workspace = await repo.OpenAsync();
-        var interaction = new RecordingInteraction();
-        var runner = new FakeRunner(interaction);
-        return (workspace, new OrchestratorTools(workspace, runner, interaction, repo.Options), runner);
-    }
-
-    private sealed class FakeRunner(RecordingInteraction interaction) : ISubAgentRunner
-    {
-        public RecordingInteraction Interaction { get; } = interaction;
-        public ConcurrentQueue<string?> PreviousReviews { get; } = new();
-        public ReviewVerdict Verdict { get; set; } = ReviewVerdict.Reject;
-        public Func<PlanTask, string?, Task<TaskReport>>? Implement { get; set; }
-
-        public async Task<TaskReport> RunImplementerAsync(IReadOnlyList<PlanTask> tasks, TaskWorktree taskWorktree, string? instructions, string? previousReview, AgentModel model, CancellationToken cancellationToken)
-        {
-            PlanTask task = Assert.Single(tasks);
-            PreviousReviews.Enqueue(previousReview);
-            if (Implement is not null) return await Implement(task, previousReview);
-            string path = task.Id == "T1" ? "task.txt" : "other.txt";
-            await File.WriteAllTextAsync(Path.Combine(taskWorktree.Path, path), task.Id + " change\n", cancellationToken);
-            return Report(task.Id) with { FilesChanged = [path] };
-        }
-
-        public Task<ReviewReport?> RunReviewerAsync(PlanTask task, TaskWorktree taskWorktree, TaskReport report, AgentModel model, CancellationToken cancellationToken) =>
-            Task.FromResult<ReviewReport?>(new(task.Id, Verdict, ["fix the test"], "verified"));
-
-        public Task<RunReport> RunReporterAsync(string summary, string diffStat, CancellationToken cancellationToken) => throw new NotSupportedException();
-    }
-
-    private sealed class RecordingInteraction : IImplementationInteraction
-    {
-        public ConcurrentQueue<(string, PlanTaskStatus)> Statuses { get; } = new();
-        public ConcurrentQueue<PlannerQuestion> Questions { get; } = new();
-        public void OnStateChanged(RunState state) { }
-        public void OnAgentStarted(AgentInfo agent) { }
-        public void OnAgentFinished(string agentId, string summary) { }
-        public void OnAgentMessage(string agentId, string markdown) { }
-        public void OnToolInvoked(string agentId, string toolName, string summary) { }
-        public void OnAgentReasoning(string agentId, string text) { }
-        public void OnAgentToolStarted(string agentId, string toolName) { }
-        public void OnUsage(decimal runCost) { }
-        public void OnTaskStatusChanged(string taskId, PlanTaskStatus status) => Statuses.Enqueue((taskId, status));
-        public Task<string> AskUserAsync(PlannerQuestion question, CancellationToken cancellationToken) { Questions.Enqueue(question); return Task.FromResult("answer"); }
-        public Task<PlanReview> ReviewRunAsync(RunReview review, CancellationToken cancellationToken) => Task.FromResult(new PlanReview(true));
     }
 }
