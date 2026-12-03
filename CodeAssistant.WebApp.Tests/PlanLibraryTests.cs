@@ -158,6 +158,44 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal(new[] { "T2.1", "T2.2", "T2.3" }, document.Plan.Phases.SelectMany(phase => phase.Tasks).Select(task => task.Id));
         }
 
+        private static string FinishedPlanJson()
+        {
+            return FeaturePlanJson.Serialize(new FeaturePlan
+            {
+                Title = "Finished",
+                Phases = [new PlanPhase { Name = "P", Tasks = [new PlanTask { Id = "T1.1", Status = PlanTaskStatus.Done }, new PlanTask { Id = "T1.2", Status = PlanTaskStatus.Skipped }] }],
+            });
+        }
+
+        [Fact]
+        public void ListPlans_PlanWithAllTasksDoneOrSkippedIsFinished()
+        {
+            string plans = Path.Combine(_devFolder, "A", "Plans");
+            File.WriteAllText(Path.Combine(plans, "20261130-finished.plan.md"), "# Plan: Finished");
+            File.WriteAllText(Path.Combine(plans, "20261130-finished.plan.json"), FinishedPlanJson());
+
+            IReadOnlyList<PlanSummary> summaries = Assert.Single(_library.ListPlans()).Plans;
+            Assert.True(Assert.Single(summaries, p => p.FileName == "20261130-finished.plan.md").Finished);
+            Assert.False(Assert.Single(summaries, p => p.FileName == "20261125-first.plan.md").Finished);
+            Assert.False(Assert.Single(summaries, p => p.FileName == "20261126-second.plan.md").Finished);
+        }
+
+        [Fact]
+        public void ListPlans_FinishedPlanWithWorktreeIsNotFinished()
+        {
+            string plans = Path.Combine(_devFolder, "A", "Plans");
+            File.WriteAllText(Path.Combine(plans, "20261130-finished.plan.md"), "# Plan: Finished");
+            File.WriteAllText(Path.Combine(plans, "20261130-finished.plan.json"), FinishedPlanJson());
+            string worktreesRoot = Path.Combine(_devFolder, "worktrees");
+            string worktreePlans = Path.Combine(worktreesRoot, "20261130-finished", "A", "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, "20261130-finished.plan.json"), FinishedPlanJson());
+
+            PlanSummary summary = Assert.Single(Assert.Single(new PlanLibrary(_devFolder, worktreesRoot).ListPlans()).Plans, p => p.FileName == "20261130-finished.plan.md");
+            Assert.True(summary.InWorktree);
+            Assert.False(summary.Finished);
+        }
+
         private static FeaturePlan CostedPlan(params ImplementationRunCost[] runs)
         {
             return new FeaturePlan

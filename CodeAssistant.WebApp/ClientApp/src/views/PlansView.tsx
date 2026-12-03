@@ -22,6 +22,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   const navigate = useNavigate();
   // Only the latest GetPlan response is shown, whatever order the responses arrive in.
   const latestRequest = useRef(0);
+  const [showFinished, setShowFinished] = useState(false);
 
   useEffect(() => {
     if (connected && active) {
@@ -73,6 +74,10 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   const shown = document && isSame(selected, { repository: document.repository, fileName: document.fileName }) ? document : null;
   const selectedPlan = selected && repositories.find((repository) => repository.name === selected.repository)?.plans.find((plan) => plan.fileName === selected.fileName);
   const inWorktree = !!selectedPlan?.inWorktree || shown?.worktreePath != null;
+  const finishedCount = repositories.reduce((sum, repository) => sum + repository.plans.filter((plan) => plan.finished).length, 0);
+  const visibleRepositories = repositories
+    .map((repository) => ({ ...repository, plans: repository.plans.filter((plan) => showFinished || !plan.finished) }))
+    .filter((repository) => repository.plans.length > 0);
 
   async function startImplementation() {
     if (!connected || !selectedPlan?.hasTasks || !selected) return;
@@ -92,9 +97,15 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
           <button onClick={refresh} disabled={!connected || loading}>
             Refresh
           </button>
+          {finishedCount > 0 && (
+            <label className="plans-show-finished">
+              <input type="checkbox" checked={showFinished} onChange={(e) => setShowFinished(e.target.checked)} /> Show finished plans ({finishedCount})
+            </label>
+          )}
         </div>
         {!loading && repositories.length === 0 && <p className="hint">No plans found in DevFolder repositories.</p>}
-        {repositories.map((repository) => (
+        {!loading && repositories.length > 0 && visibleRepositories.length === 0 && <p className="hint">All plans are finished.</p>}
+        {visibleRepositories.map((repository) => (
           <section key={repository.path} className="plans-group">
             <h3 title={repository.path}>{repository.name}</h3>
             {repository.plans.map((plan) => {
