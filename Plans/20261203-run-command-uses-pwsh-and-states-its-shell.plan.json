@@ -134,7 +134,7 @@
           "title": "Run the full test suite",
           "description": "With pwsh installed and on PATH, run \u0060dotnet test CodeAssistant.WebApp.Tests\u0060 (full suite). Then search the repo (\u0060grep powershell.exe|/bin/sh\u0060 in *.cs and *.md, excluding Plans/) to confirm no stale references remain. Fix regressions caused by this change only.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.1",
@@ -378,7 +378,7 @@
         "startedAt": "2026-12-03T14:39:28.1278738+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7982717,
+        "total": 0.8595517,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -386,7 +386,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1288726,
+            "cost": 0.1417448,
             "sessionId": "935b8424-486d-4e0b-9fcd-3af855c76d78"
           },
           {
@@ -498,6 +498,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0329554,
             "sessionId": "1790308c-6e5e-476c-83d0-d15f68d56ddb"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0273657,
+            "sessionId": "0423c73e-b973-447a-bbaf-fea7a849070a"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0210421,
+            "sessionId": "64cb513a-d969-4c55-97e7-76afc72aae04"
           }
         ]
       }
