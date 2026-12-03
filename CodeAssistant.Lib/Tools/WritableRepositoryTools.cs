@@ -47,7 +47,7 @@ namespace CodeAssistant.Lib.Tools
             return
             [
                 AIFunctionFactory.Create(tools.WriteFile, WriteFileName, "Create or overwrite a file in the worktree."),
-                AIFunctionFactory.Create(tools.EditFile, EditFileName, "Replace text in a file in the worktree."),
+                AIFunctionFactory.Create(tools.EditFile, EditFileName, "Replace exact text in a file in the worktree. oldText must match the file exactly, including indentation; line-ending differences (CRLF/LF) are ignored and the file's line endings and BOM are preserved. oldText must be unique unless replaceAll is true; include a few surrounding lines to make it unique. On success the edited lines are returned with line numbers; check them."),
                 AIFunctionFactory.Create(tools.DeleteFile, DeleteFileName, "Delete a file in the worktree."),
                 AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, RunCommandDescription),
             ];
@@ -83,15 +83,15 @@ namespace CodeAssistant.Lib.Tools
                 if (error is not null) return error;
                 CreateParentDirectories(fullPath);
                 ResolveWritePath(path);
-                ReplaceFile(path, fullPath, content);
+                ReplaceFile(path, fullPath, TextFileEdit.Encode(content, false));
                 return $"Wrote {relative}.";
             });
         }
 
         public string EditFile(
             [Description("File path relative to the worktree root.")] string path,
-            [Description("Text to replace.")] string oldText,
-            [Description("Replacement text.")] string newText,
+            [Description("Exact existing text to replace, including indentation and whole lines where possible.")] string oldText,
+            [Description("Replacement text, with the indentation it should have in the file.")] string newText,
             [Description("Replace every occurrence instead of requiring a unique match.")] bool replaceAll = false)
         {
             _onInvoked?.Invoke(EditFileName, path);
@@ -100,25 +100,15 @@ namespace CodeAssistant.Lib.Tools
                 if (string.IsNullOrEmpty(oldText)) return "Error: oldText must not be empty.";
                 (string fullPath, string relative, string? error) = PrepareWrite(path);
                 if (error is not null) return error;
-                string content;
-                using (FileStream stream = new(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read))
-                {
-                    VerifyOpenedPath(stream, fullPath);
-                    using StreamReader reader = new(stream);
-                    content = reader.ReadToEnd();
-                }
-                int count = 0;
-                int index = 0;
-                while ((index = content.IndexOf(oldText, index, StringComparison.Ordinal)) >= 0)
-                {
-                    count++;
-                    index += oldText.Length;
-                }
-                if (count == 0 || (!replaceAll && count != 1))
-                    return $"Error: oldText has {count} matches in '{relative}'.";
+                TextFileEdit.FileText file = ReadExisting(fullPath);
+                string newLine = file.HasLineBreaks ? file.NewLine : (newText.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n");
+                TextFileEdit.EditOutcome outcome = TextFileEdit.Apply(file.Text, oldText, newText, replaceAll, newLine, relative);
+                if (!outcome.Succeeded) return "Error: " + outcome.Error;
                 ResolveWritePath(path);
-                ReplaceFile(path, fullPath, content.Replace(oldText, newText, StringComparison.Ordinal));
-                return $"Edited {relative} ({count} replacement(s)).";
+                ReplaceFile(path, fullPath, TextFileEdit.Encode(outcome.NewContent, file.HasBom));
+                string result = $"Edited {relative} ({outcome.Count} replacement(s)).";
+                if (outcome.Warning is not null) result += Environment.NewLine + outcome.Warning;
+                return result + Environment.NewLine + outcome.Snippet;
             });
         }
         public string DeleteFile([Description("File path relative to the worktree root.")] string path)
@@ -185,7 +175,16 @@ namespace CodeAssistant.Lib.Tools
             }
         }
 
-        private void ReplaceFile(string path, string fullPath, string content)
+        private TextFileEdit.FileText ReadExisting(string fullPath)
+        {
+            using FileStream stream = new(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            VerifyOpenedPath(stream, fullPath);
+            using MemoryStream buffer = new();
+            stream.CopyTo(buffer);
+            return TextFileEdit.Decode(buffer.ToArray());
+        }
+
+        private void ReplaceFile(string path, string fullPath, byte[] bytes)
         {
             string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, ".codeassistant-" + Guid.NewGuid().ToString("N"));
             UnixFileMode? mode = !OperatingSystem.IsWindows() && File.Exists(fullPath) ? File.GetUnixFileMode(fullPath) : null;
@@ -207,8 +206,7 @@ namespace CodeAssistant.Lib.Tools
                         }
                         throw;
                     }
-                    using StreamWriter writer = new(stream);
-                    writer.Write(content);
+                    stream.Write(bytes);
                 }
                 AfterTemporaryWrite?.Invoke();
                 if (mode.HasValue && !OperatingSystem.IsWindows()) File.SetUnixFileMode(temporary, mode.Value);

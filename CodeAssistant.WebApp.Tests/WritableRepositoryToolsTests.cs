@@ -317,6 +317,117 @@ namespace CodeAssistant.WebApp.Tests
             Assert.StartsWith("Error: ", result);
             Assert.Contains("PowerShell 7 (pwsh)", result);
         }
+
+        private string WriteBytes(string name, byte[] bytes)
+        {
+            string path = Path.Combine(_root, name);
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }
+
+        private static byte[] Ascii(string s) => System.Text.Encoding.UTF8.GetBytes(s);
+
+        [Fact]
+        public void EditFile_CrlfFile_MultiLineLfEditKeepsCrlf()
+        {
+            string path = WriteBytes("a.txt", Ascii("one\r\ntwo\r\nthree\r\nfour\r\n"));
+            string result = _tools.EditFile("a.txt", "two\nthree", "2\n2b\n3");
+            Assert.StartsWith("Edited ", result);
+            Assert.Equal("one\r\n2\r\n2b\r\n3\r\nfour\r\n", File.ReadAllText(path));
+            string text = File.ReadAllText(path);
+            Assert.DoesNotContain("\n", text.Replace("\r\n", string.Empty));
+        }
+
+        [Fact]
+        public void EditFile_Bom_IsKept()
+        {
+            byte[] original = [0xEF, 0xBB, 0xBF, .. Ascii("alpha\nbeta\n")];
+            string path = WriteBytes("b.txt", original);
+            Assert.StartsWith("Edited ", _tools.EditFile("b.txt", "beta", "gamma"));
+            byte[] bytes = File.ReadAllBytes(path);
+            Assert.Equal(new byte[] { 0xEF, 0xBB, 0xBF }, bytes[..3]);
+            Assert.Equal("alpha\ngamma\n", System.Text.Encoding.UTF8.GetString(bytes, 3, bytes.Length - 3));
+        }
+
+        [Fact]
+        public void EditFile_MixedEndings_KeepsUntouchedLinesByteForByte()
+        {
+            string path = WriteBytes("c.txt", Ascii("a\r\nb\nc\r\nd\r\ne\n"));
+            Assert.StartsWith("Edited ", _tools.EditFile("c.txt", "d", "D"));
+            Assert.Equal(Ascii("a\r\nb\nc\r\nD\r\ne\n"), File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void EditFile_Ambiguous_ListsLinesAndLeavesFileUnchanged()
+        {
+            byte[] original = Ascii("x\nanchor\ny\nz\nanchor\n");
+            string path = WriteBytes("d.txt", original);
+            string result = _tools.EditFile("d.txt", "anchor", "other");
+            Assert.StartsWith("Error: ", result);
+            Assert.Contains("2", result);
+            Assert.Contains("5", result);
+            Assert.Contains("replaceAll", result);
+            Assert.Equal(original, File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void EditFile_NotFound_ExplainsWhitespaceOrAbsence()
+        {
+            byte[] original = Ascii("a\nb\n    target();\nc\n");
+            string path = WriteBytes("e.txt", original);
+            string whitespace = _tools.EditFile("e.txt", "\ttarget();", "x();");
+            Assert.StartsWith("Error: ", whitespace);
+            Assert.Contains("line 3", whitespace);
+            Assert.Contains("whitespace", whitespace);
+            string absent = _tools.EditFile("e.txt", "nothing here", "x");
+            Assert.StartsWith("Error: ", absent);
+            Assert.Contains("read_file", absent);
+            Assert.Equal(original, File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void EditFile_Success_ShowsNumberedLinesWithThreeContextLines()
+        {
+            WriteBytes("f.txt", Ascii(string.Join("\n", Enumerable.Range(1, 10).Select(i => "line" + i)) + "\n"));
+            string result = _tools.EditFile("f.txt", "line5", "changed5");
+            Assert.Contains("5: changed5", result);
+            Assert.Contains("2: line2", result);
+            Assert.Contains("8: line8", result);
+            Assert.DoesNotContain("1: line1", result);
+            Assert.DoesNotContain("9: line9", result);
+        }
+
+        [Fact]
+        public void EditFile_MidLineMatchWithIndentedNewText_Warns()
+        {
+            WriteBytes("g.txt", Ascii("    var x = 1;\n    var y = 1;\n"));
+            string warned = _tools.EditFile("g.txt", "x = 1;", "    x = 2;");
+            Assert.StartsWith("Edited ", warned);
+            Assert.Contains("Warning:", warned);
+            string normal = _tools.EditFile("g.txt", "    var y = 1;", "    var y = 2;");
+            Assert.StartsWith("Edited ", normal);
+            Assert.DoesNotContain("Warning:", normal);
+        }
+
+        [Fact]
+        public void EditFile_IdenticalTexts_AreRejectedWithoutWriting()
+        {
+            byte[] original = Ascii("a\r\nb\r\nc\r\n");
+            string path = WriteBytes("h.txt", original);
+            Assert.StartsWith("Error: ", _tools.EditFile("h.txt", "a\r\nb", "a\nb"));
+            Assert.Equal(original, File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void EditFile_ReplaceAll_ShowsRegions()
+        {
+            string body = "hit\n" + string.Join("\n", Enumerable.Range(1, 20).Select(i => "filler" + i)) + "\nhit\n";
+            WriteBytes("i.txt", Ascii(body));
+            string result = _tools.EditFile("i.txt", "hit", "done", replaceAll: true);
+            Assert.StartsWith("Edited i.txt (2 replacement(s)).", result);
+            Assert.Contains("1: done", result);
+            Assert.Contains("22: done", result);
+        }
     }
     public sealed class DirectoryLinksFactAttribute : FactAttribute
     {

@@ -49,7 +49,7 @@
           "title": "Use helper in EditFile; byte-preserving ReplaceFile; descriptions; tests",
           "description": "In WritableRepositoryTools:\n\n- Change ReplaceFile to take \u0060byte[] bytes\u0060 (or content plus a bom flag encoded with TextFileEdit.Encode) and write the bytes straight to the temporary stream instead of using a StreamWriter. Keep the existing temp-file, verification, move and cleanup logic exactly as it is.\n- Add a private helper \u0060ReadExisting(string fullPath)\u0060. It opens the file the way EditFile does today (FileStream with FileShare.Read, then VerifyOpenedPath), reads all bytes, and returns TextFileEdit.Decode(bytes).\n- Rewrite EditFile:\n  - Keep the empty-oldText check, PrepareWrite and the _onInvoked call.\n  - Decode the file, then call TextFileEdit.Apply(content, oldText, newText, replaceAll, file.NewLine ?? (newText contains \u0022\\r\\n\u0022 ? \u0022\\r\\n\u0022 : \u0022\\n\u0022), relative).\n  - On error, return \u0027Error: \u0027 \u002B message.\n  - On success, call ResolveWritePath, then ReplaceFile with Encode(newContent, file.HasBom). Return \u0022Edited \u003Crel\u003E (N replacement(s)).\u0022, then the warning line if there is one, then the snippet.\n- Update the CreateImplementerTools description of edit_file to something like: \u0022Replace exact text in a file in the worktree. oldText must match the file exactly, including indentation; line-ending differences (CRLF/LF) are ignored and the file\u0027s line endings and BOM are preserved. oldText must be unique unless replaceAll is true; include a few surrounding lines to make it unique. On success the edited lines are returned with line numbers; check them.\u0022\n- Update the parameter descriptions: oldText \u0022Exact existing text to replace, including indentation and whole lines where possible.\u0022, newText \u0022Replacement text, with the indentation it should have in the file.\u0022\n\nAdd focused tests to WritableRepositoryToolsTests (write fixture files with File.WriteAllBytes or File.WriteAllText with explicit content):\n(a) A CRLF file plus a multi-line oldText/newText with \\n succeeds. The bytes contain no lone \u0027\\n\u0027 and the new lines end with CRLF.\n(b) A file with a UTF-8 BOM keeps its BOM after the edit.\n(c) A mixed-ending file keeps untouched lines byte-for-byte.\n(d) Two matches give an error that contains both line numbers, and the file is unchanged.\n(e) Indentation-only mismatch gives an error naming the line and mentioning whitespace; real absence gives the read_file hint. The file is unchanged in both cases.\n(f) The success output contains \u0027N: \u0027 numbered lines, including 3 context lines.\n(g) A mid-line oldText with indented newText produces \u0027Warning:\u0027; a normal whole-line edit does not.\n(h) Identical oldText and newText is rejected and the file is unchanged.\n(i) replaceAll shows the regions.\n\nKeep the existing tests passing; the prefixes are unchanged. Verify with \u0060dotnet build CodeAssistant.WebApp.Tests; dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~WritableRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
@@ -366,7 +366,7 @@
         "startedAt": "2026-12-03T16:26:54.0379869+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.8061452,
+        "total": 1.2473146,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -374,7 +374,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.098113,
+            "cost": 0.1392110,
             "sessionId": "5565f535-a78e-47f0-a5be-f44e0fa5d2bc"
           },
           {
@@ -398,6 +398,50 @@
             "reasoningEffort": "high",
             "cost": 0.2204800,
             "sessionId": "19bbf7a9-e6f4-400d-bdad-f528bfcc2288"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2214135,
+            "sessionId": "cefd7e16-90c6-44cf-acd5-c11eb0580398"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0844483,
+            "sessionId": "35227bf2-2b87-4196-954d-39eb3262ae7d"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0388979,
+            "sessionId": "7cb900c6-82ad-4253-9cf2-59729a6e3748"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0553117,
+            "sessionId": "9f431b29-8666-4623-aebd-6c2f424dd0dc"
           }
         ]
       }
