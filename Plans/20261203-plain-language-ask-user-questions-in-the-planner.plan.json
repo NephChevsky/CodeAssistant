@@ -39,7 +39,7 @@
           "title": "Update planner ask_user tool descriptions",
           "description": "In PlannerInteractionTools.CreateFunctions, change the AskUserName description to \u0027Ask the user a clarifying question in plain, non-technical language and wait for the answer.\u0027.\n\nIn AskUserAsync, change the [Description] attributes:\n- question: \u0027The question, self-contained and in plain language: what is being decided and why it matters, without code identifiers unless essential.\u0027\n- choices: \u0027Suggested answers, if any; each short and understandable without technical knowledge.\u0027\n\nLeave allowFreeform, the method behaviour and OrchestratorTools unchanged. Build with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs"
           ],
@@ -225,7 +225,7 @@
         "startedAt": "2026-12-03T14:18:39.6480245+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2136385,
+        "total": 0.2213090,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -277,7 +277,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0186241,
+            "cost": 0.0262946,
             "sessionId": "f7b31d42-63d9-4ee9-8dfd-c7f5618cb1ab"
           }
         ]
