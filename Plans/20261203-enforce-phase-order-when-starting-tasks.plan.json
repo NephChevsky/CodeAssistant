@@ -40,7 +40,7 @@
           "title": "Support multi-phase plans in the git test fixture",
           "description": "In ImplementationGitFixture, add \u0060public static ImplementationGitFixture WithPhases(params PlanPhase[] phases)\u0060. Use a static factory rather than a constructor, because many tests call \u0060new ImplementationGitFixture()\u0060 and a second params overload would be ambiguous. Refactor the existing constructors to delegate to a private constructor taking (bool commitPlan, List\u003CPlanPhase\u003E phases). Existing callers keep their single unnamed phase with the default T1/T2 tasks when none are given. Use the phases list in the template cache key and in BuildTemplate (FeaturePlan.Phases = phases), so plans with different phase layouts never share a template. Existing tests must still pass: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests|FullyQualifiedName~ImplementationWorkspaceTests\u0022.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs"
           ],
@@ -367,7 +367,7 @@
         "startedAt": "2026-12-03T15:06:02.999885+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5087810,
+        "total": 0.5176843,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -441,7 +441,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0172722,
+            "cost": 0.0261755,
             "sessionId": "92bc6e85-f967-4212-adc2-5404d4fcac28"
           },
           {

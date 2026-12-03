@@ -38,14 +38,20 @@ internal sealed class ImplementationGitFixture : IDisposable
 
     public ImplementationGitFixture(params PlanTask[] tasks) : this(true, tasks) { }
 
-    public ImplementationGitFixture(bool commitPlan, params PlanTask[] tasks)
+    public ImplementationGitFixture(bool commitPlan, params PlanTask[] tasks) : this(commitPlan, DefaultPhases(tasks)) { }
+
+    public static ImplementationGitFixture WithPhases(params PlanPhase[] phases) => new(true, phases.Length > 0 ? [.. phases] : DefaultPhases([]));
+
+    private static List<PlanPhase> DefaultPhases(PlanTask[] tasks) =>
+        [new PlanPhase { Tasks = tasks.Length > 0 ? [.. tasks] : [new() { Id = "T1", Title = "One" }, new() { Id = "T2", Title = "Two" }] }];
+
+    private ImplementationGitFixture(bool commitPlan, List<PlanPhase> phases)
     {
         Root = Path.Combine(_parent, "Repo");
         try
         {
-            List<PlanTask> planTasks = tasks.Length > 0 ? [.. tasks] : [new() { Id = "T1", Title = "One" }, new() { Id = "T2", Title = "Two" }];
-            string key = commitPlan + "|" + FeaturePlanJson.Serialize(new FeaturePlan { Phases = [new PlanPhase { Tasks = planTasks }] });
-            string template = Templates.GetOrAdd(key, _ => new Lazy<string>(() => BuildTemplate(commitPlan, planTasks), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            string key = commitPlan + "|" + FeaturePlanJson.Serialize(new FeaturePlan { Phases = phases });
+            string template = Templates.GetOrAdd(key, _ => new Lazy<string>(() => BuildTemplate(commitPlan, phases), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             CopyDirectory(template, Root);
             Request = new ImplementationRequest { RepositoryRoot = Root, PlanMarkdownPath = Path.Combine(Root, "Plans", "feature.plan.md") };
             Options = new ImplementationOptions { WorktreesRoot = Path.Combine(_parent, "worktrees"), GitEnvironment = GitEnvironment };
@@ -65,7 +71,7 @@ internal sealed class ImplementationGitFixture : IDisposable
 
     public void Dispose() => DeleteDirectory(_parent);
 
-    private static string BuildTemplate(bool commitPlan, List<PlanTask> tasks)
+    private static string BuildTemplate(bool commitPlan, List<PlanPhase> phases)
     {
         string root = Path.Combine(TemplateRoot, Interlocked.Increment(ref _templateCount).ToString(), "Repo");
         Directory.CreateDirectory(root);
@@ -83,7 +89,7 @@ internal sealed class ImplementationGitFixture : IDisposable
         RunGit(root, "add", ".");
         RunGit(root, "commit", "-m", "initial");
         Directory.CreateDirectory(Path.Combine(root, "Plans"));
-        var plan = new FeaturePlan { Title = "Test plan", RepositoryRoot = root, Phases = [new PlanPhase { Tasks = tasks }] };
+        var plan = new FeaturePlan { Title = "Test plan", RepositoryRoot = root, Phases = phases };
         File.WriteAllText(Path.Combine(root, "Plans", "feature.plan.md"), "# Test plan\n");
         File.WriteAllText(Path.Combine(root, "Plans", "feature.plan.json"), FeaturePlanJson.Serialize(plan));
         if (commitPlan)
