@@ -134,7 +134,7 @@
           "title": "Run the full client suite and build",
           "description": "In CodeAssistant.WebApp/ClientApp:\n1. Run the full client test suite with \u0060npm test\u0060 (node --test tests/). All tests must pass.\n2. Run \u0060npm run build\u0060 (tsc strict \u002B vite build). It must succeed without type errors.\n3. Check the size of the emitted JS bundle and note it in the report.\n4. Do the manual browser check from AT-05.2.\n\nThe .NET tests are unaffected because no server code changes.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.3",
@@ -332,7 +332,7 @@
         "startedAt": "2026-12-03T13:43:04.5463183+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6335709,
+        "total": 1.4342400,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -340,7 +340,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1166526,
+            "cost": 0.3378508,
             "sessionId": "903ae944-0ead-4308-9fed-6b19e88467e3"
           },
           {
@@ -452,6 +452,72 @@
             "reasoningEffort": "medium",
             "cost": 0.0334920,
             "sessionId": "833a01fd-c7f6-4339-9a54-305821b253d6"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0333733,
+            "sessionId": "bf964c9c-8614-432c-bc3e-3cef34cd7a14"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0252789,
+            "sessionId": "c21f5085-6b4d-4a1b-87fb-fc51afc59e99"
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0297546,
+            "sessionId": "c9b42aa7-8ca4-4670-bebd-b437d805337f"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0270858,
+            "sessionId": "79c066e9-ce45-426e-ad97-e77e52029720"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.4310966,
+            "sessionId": "c75af4dd-aa39-4ee8-8e72-de29b48a898e"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0328817,
+            "sessionId": "e8f5b127-b85e-4e5f-9e28-5c0f8638ad65"
           }
         ]
       }
