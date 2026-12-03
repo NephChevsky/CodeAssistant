@@ -33,6 +33,7 @@ namespace CodeAssistant.Lib.Tools
         private readonly object _lock = new();
         private readonly SemaphoreSlim _transition = new(1, 1);
         private readonly Dictionary<string, TaskState> _states = new(StringComparer.Ordinal);
+        private readonly Dictionary<string, int> _phaseIndex = new(StringComparer.Ordinal);
         private bool _feedbackRound;
         private RunCompletion? _completion;
 
@@ -45,6 +46,8 @@ namespace CodeAssistant.Lib.Tools
             _onInvoked = onInvoked;
             _runCancellationToken = runCancellationToken;
             foreach (PlanTask task in Tasks) _states.Add(task.Id, new TaskState());
+            for (int i = 0; i < _workspace.Plan.Phases.Count; i++)
+                foreach (PlanTask task in _workspace.Plan.Phases[i].Tasks) _phaseIndex[task.Id] = i;
         }
 
         private IEnumerable<PlanTask> Tasks => _workspace.Plan.Phases.SelectMany(phase => phase.Tasks);
@@ -106,6 +109,16 @@ namespace CodeAssistant.Lib.Tools
                         {
                             PlanTask? required = Tasks.FirstOrDefault(t => t.Id == dependency);
                             if (required is null || required.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped)) errors.Add($"task '{id}' dependency '{dependency}' is not Done or Skipped.");
+                        }
+                        int phaseIndex = _phaseIndex[id];
+                        List<PlanTask> blocking = [];
+                        for (int p = 0; p < phaseIndex; p++)
+                            blocking.AddRange(_workspace.Plan.Phases[p].Tasks.Where(t => t.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped) || taskIds.Contains(t.Id, StringComparer.Ordinal)));
+                        if (blocking.Count > 0)
+                        {
+                            string phaseName = _workspace.Plan.Phases[phaseIndex].Name;
+                            string phaseLabel = string.IsNullOrWhiteSpace(phaseName) ? $"phase {phaseIndex + 1}" : $"phase '{phaseName}'";
+                            errors.Add($"task '{id}' ({phaseLabel}) cannot start before earlier phases are finished: {string.Join(", ", blocking.Select(t => $"'{t.Id}' ({t.Status})"))}.");
                         }
                     }
                     for (int i = 0; i < selected.Count; i++)
