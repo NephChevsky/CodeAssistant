@@ -63,7 +63,7 @@
           "title": "Assert plain-language guidance in planner prompt test",
           "description": "In PlannerPromptsTests.Render_EmbeddedPlannerTemplates_ResolvesPlaceholdersAndFeedback, add \u0060Assert.Contains(\u0022plain\u0022, systemMessage, StringComparison.OrdinalIgnoreCase);\u0060 and \u0060Assert.Contains(\u0022plain\u0022, alignment, StringComparison.OrdinalIgnoreCase);\u0060 next to the existing alignment assertions. Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PlannerPromptsTests\u0022\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/PlannerPromptsTests.cs"
           ],
@@ -225,7 +225,7 @@
         "startedAt": "2026-12-03T14:18:39.6480245+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2213090,
+        "total": 0.2892930,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -233,7 +233,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0621058,
+            "cost": 0.0719620,
             "sessionId": "a5b56c81-7043-4896-bd71-dee8a24d527c"
           },
           {
@@ -279,6 +279,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0262946,
             "sessionId": "f7b31d42-63d9-4ee9-8dfd-c7f5618cb1ab"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0329519,
+            "sessionId": "97a3845b-1f67-4cc7-a1df-fc966f7953ec"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0251759,
+            "sessionId": "72714902-7a4e-42e8-bca3-dcafb55d29a4"
           }
         ]
       }
