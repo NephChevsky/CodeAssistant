@@ -9,8 +9,10 @@ namespace CodeAssistant.Lib.Implementation
 
     internal sealed record MergeResult(bool Succeeded, string Output, IReadOnlyList<string>? ConflictedFiles = null);
 
-    internal sealed class GitClient
+    internal sealed class GitClient(IReadOnlyDictionary<string, string>? environment = null)
     {
+        internal async Task<string> OutputAsync(string dir, IEnumerable<string> arguments) => (await RunAsync(dir, arguments)).StandardOutput;
+
         public async Task<string> GetHeadAsync(string dir) => (await RunAsync(dir, ["rev-parse", "HEAD"])).StandardOutput.Trim();
 
         public async Task<string?> GetCurrentBranchAsync(string dir)
@@ -232,7 +234,7 @@ namespace CodeAssistant.Lib.Implementation
             return (await RunAsync(dir, ["rev-parse", "--short", "HEAD"])).StandardOutput.Trim();
         }
 
-        private static async Task<IReadOnlyList<string>> ConflictedFilesAsync(string dir) =>
+        private async Task<IReadOnlyList<string>> ConflictedFilesAsync(string dir) =>
             SplitPaths((await RunAsync(dir, ["diff", "--name-only", "--diff-filter=U", "-z"])).StandardOutput);
 
         internal async Task<MergeResult> MergeSquashAsync(string dir, string branch)
@@ -253,7 +255,7 @@ namespace CodeAssistant.Lib.Implementation
         internal async Task<bool> ValidateBranchNameAsync(string name) =>
             (await RunAsync(Environment.CurrentDirectory, ["check-ref-format", "--branch", name], false)).ExitCode == 0;
 
-        private static async Task<List<string>> GetIdentityOptionsAsync(string dir)
+        private async Task<List<string>> GetIdentityOptionsAsync(string dir)
         {
             var name = await RunAsync(dir, ["config", "--get", "user.name"], false);
             var email = await RunAsync(dir, ["config", "--get", "user.email"], false);
@@ -275,7 +277,7 @@ namespace CodeAssistant.Lib.Implementation
             if (result.ExitCode != 0) throw new GitException($"Git exited with code {result.ExitCode}.", result.Output);
         }
 
-        private static async Task<GitCommandResult> RunAsync(string dir, IEnumerable<string> arguments, bool throwOnError = true)
+        private async Task<GitCommandResult> RunAsync(string dir, IEnumerable<string> arguments, bool throwOnError = true)
         {
             var info = new ProcessStartInfo("git")
             {
@@ -287,6 +289,8 @@ namespace CodeAssistant.Lib.Implementation
             };
             info.ArgumentList.Add("--literal-pathspecs");
             foreach (var argument in arguments) info.ArgumentList.Add(argument);
+            if (environment is not null)
+                foreach (var (key, value) in environment) info.Environment[key] = value;
             using var process = Process.Start(info) ?? throw new InvalidOperationException("Unable to start git.");
             Task<string> stdout = process.StandardOutput.ReadToEndAsync();
             Task<string> stderr = process.StandardError.ReadToEndAsync();

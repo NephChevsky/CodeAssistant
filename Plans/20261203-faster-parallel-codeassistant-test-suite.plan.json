@@ -49,7 +49,7 @@
           "title": "GitClient optional environment and OutputAsync",
           "description": "In CodeAssistant.Lib/Implementation/GitClient.cs make GitClient take an optional constructor parameter \u0060IReadOnlyDictionary\u003Cstring, string\u003E? environment = null\u0060, stored in a private readonly field, for example as a primary constructor. Turn \u0060RunAsync\u0060, \u0060GetIdentityOptionsAsync\u0060 and \u0060ConflictedFilesAsync\u0060 from static into instance methods. In RunAsync, after creating the ProcessStartInfo and before Process.Start, copy every entry with \u0060info.Environment[key] = value\u0060 when the field is non-null. Keep the \u0060--literal-pathspecs\u0060 argument, EnsureSuccess and the exception messages identical. Add \u0060internal async Task\u003Cstring\u003E OutputAsync(string dir, IEnumerable\u003Cstring\u003E arguments) =\u003E (await RunAsync(dir, arguments)).StandardOutput;\u0060, which throws GitException on a non-zero exit like the old ImplementationWorkspace.GitOutputAsync. Existing \u0060new GitClient()\u0060 call sites must still compile and behave the same.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/GitClient.cs"
           ],
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.7013880,
+        "total": 0.7083854,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -818,7 +818,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0190372,
+            "cost": 0.0260346,
             "sessionId": "e42dd59a-dce9-47b2-aa06-febaa8c10496"
           },
           {
