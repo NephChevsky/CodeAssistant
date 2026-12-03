@@ -20,9 +20,7 @@ namespace CodeAssistant.WebApp.Tests
             Environment.SetEnvironmentVariable(name, secret);
             try
             {
-                string command = OperatingSystem.IsWindows()
-                    ? $"if ($env:ConnectionStrings__Test) {{ 'present' }} else {{ 'missing' }}; Write-Output '{secret}'"
-                    : $"if [ -n \"$ConnectionStrings__Test\" ]; then echo present; else echo missing; fi; echo '{secret}'";
+                string command = $"if ($env:ConnectionStrings__Test) {{ 'present' }} else {{ 'missing' }}; Write-Output '{secret}'";
                 CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None);
                 Assert.Contains("missing", result.Output);
                 Assert.DoesNotContain("present", result.Output);
@@ -41,9 +39,7 @@ namespace CodeAssistant.WebApp.Tests
             try
             {
                 for (int i = 0; i < names.Length; i++) Environment.SetEnvironmentVariable(names[i], secrets[i]);
-                string command = OperatingSystem.IsWindows()
-                    ? string.Join("; ", names.Select(name => $"if ([Environment]::GetEnvironmentVariable('{name}')) {{ 'present' }} else {{ 'missing' }}"))
-                    : string.Join("; ", names.Select(name => $"if printenv '{name}' >/dev/null; then echo present; else echo missing; fi"));
+                string command = string.Join("; ", names.Select(name => $"if ([Environment]::GetEnvironmentVariable('{name}')) {{ 'present' }} else {{ 'missing' }}"));
                 command += "; echo '" + string.Join(" ", secrets) + "'";
                 CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None, [names[2]]);
                 Assert.Equal(0, result.ExitCode);
@@ -64,9 +60,7 @@ namespace CodeAssistant.WebApp.Tests
             Environment.SetEnvironmentVariable(name, secret);
             try
             {
-                string command = OperatingSystem.IsWindows()
-                    ? $"[Console]::Write(('A' * 4090) + '{secret}' + ('B' * 100))"
-                    : $"printf '%04090d{secret}%0100d' 0 0 | tr 0 A";
+                string command = $"[Console]::Write(('A' * 4090) + '{secret}' + ('B' * 100))";
                 CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 80, CancellationToken.None);
                 Assert.DoesNotContain(secret, result.Output);
                 Assert.DoesNotContain("truncation", result.Output);
@@ -88,9 +82,7 @@ namespace CodeAssistant.WebApp.Tests
             Environment.SetEnvironmentVariable(otherName, reversed);
             try
             {
-                string command = OperatingSystem.IsWindows()
-                    ? "[Console]::Out.Write('synthetic-cross-'); [Console]::Out.Close(); Start-Sleep -Milliseconds 200; [Console]::Error.Write('stream-secret')"
-                    : "printf synthetic-cross-; exec 1>&-; sleep 0.2; printf stream-secret >&2";
+                string command = "[Console]::Out.Write('synthetic-cross-'); [Console]::Out.Close(); Start-Sleep -Milliseconds 200; [Console]::Error.Write('stream-secret')";
                 CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None);
                 Assert.DoesNotContain(secret, result.Output);
                 Assert.DoesNotContain(reversed, result.Output);
@@ -106,9 +98,8 @@ namespace CodeAssistant.WebApp.Tests
         [Fact]
         public async Task Timeout_KillsTheChildTreeWithinBoundedTime()
         {
-            string ChildCommand(int milliseconds) => OperatingSystem.IsWindows()
-                ? $"$p = Start-Process powershell.exe -NoNewWindow -PassThru -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Milliseconds {milliseconds}; Set-Content child-survived.txt bad'; Write-Output $p.Id; Wait-Process -Id $p.Id"
-                : $"sh -c 'sleep {(milliseconds / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)}; printf survived > child-survived.txt' & echo $!; wait";
+            string ChildCommand(int milliseconds) =>
+                $"$p = Start-Process pwsh -NoNewWindow -PassThru -ArgumentList '-NoProfile','-NonInteractive','-Command','Start-Sleep -Milliseconds {milliseconds}; Set-Content child-survived.txt bad'; Write-Output $p.Id; Wait-Process -Id $p.Id";
             string marker = Path.Combine(_root, "child-survived.txt");
             CommandResult control = await CommandRunner.RunAsync(ChildCommand(300), _root, TimeSpan.FromSeconds(15), 1024, CancellationToken.None);
             Assert.False(control.TimedOut);
@@ -146,9 +137,7 @@ namespace CodeAssistant.WebApp.Tests
         [Fact]
         public async Task OutputBeyondCap_IsTruncatedWithOmissionMarker()
         {
-            string command = OperatingSystem.IsWindows()
-                ? "[Console]::Write(('A' * 200) + ('B' * 200))"
-                : "printf '%0200d%0200d' 0 0 | tr 0 A";
+            string command = "[Console]::Write(('A' * 200) + ('B' * 200))";
             CommandResult result = await CommandRunner.RunAsync(command, _root, TimeSpan.FromSeconds(10), 80, CancellationToken.None);
             Assert.False(result.TimedOut);
             Assert.Equal(0, result.ExitCode);
@@ -157,7 +146,26 @@ namespace CodeAssistant.WebApp.Tests
             Assert.True(marker.Success, result.Output);
             Assert.Equal(400 - (80 - marker.Length), int.Parse(marker.Groups[1].Value));
             Assert.StartsWith("AAAA", result.Output);
-            Assert.EndsWith(OperatingSystem.IsWindows() ? "BBBB" : "AAAA", result.Output);
+            Assert.EndsWith("BBBB", result.Output);
+        }
+
+        [Fact]
+        public async Task UsesPowerShell7()
+        {
+            CommandResult result = await CommandRunner.RunAsync("$PSVersionTable.PSEdition; $PSVersionTable.PSVersion.Major", _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None);
+            Assert.Equal(0, result.ExitCode);
+            Assert.Contains("Core", result.Output);
+            string major = result.Output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries).Last().Trim();
+            Assert.True(int.Parse(major) >= 7, result.Output);
+        }
+
+        [Fact]
+        public async Task MissingShell_ThrowsClearError()
+        {
+            var ex = await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() => CommandRunner.RunAsync(
+                "Write-Output hi", _root, TimeSpan.FromSeconds(10), 1024, CancellationToken.None, shell: "pwsh-missing-" + Guid.NewGuid().ToString("N")));
+            Assert.Contains("PowerShell 7 (pwsh)", ex.Message);
+            Assert.Contains("PATH", ex.Message);
         }
     }
 }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Text;
 
@@ -7,7 +8,10 @@ namespace CodeAssistant.Lib.Tools
 
     internal static class CommandRunner
     {
-        public static async Task<CommandResult> RunAsync(string command, string workingDirectory, TimeSpan timeout, int maxOutputChars, CancellationToken cancellationToken, IEnumerable<string>? additionalSensitiveNames = null)
+        internal const string DefaultShell = "pwsh";
+        internal const string MissingShellMessage = "PowerShell 7 (pwsh) is required to run commands but could not be started. Install PowerShell 7 and make sure 'pwsh' is on PATH.";
+
+        public static async Task<CommandResult> RunAsync(string command, string workingDirectory, TimeSpan timeout, int maxOutputChars, CancellationToken cancellationToken, IEnumerable<string>? additionalSensitiveNames = null, string shell = DefaultShell)
         {
             ArgumentNullException.ThrowIfNull(command);
             ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
@@ -20,7 +24,7 @@ namespace CodeAssistant.Lib.Tools
 
             ProcessStartInfo startInfo = new()
             {
-                FileName = OperatingSystem.IsWindows() ? "powershell.exe" : "/bin/sh",
+                FileName = shell,
                 WorkingDirectory = workingDirectory,
                 UseShellExecute = false,
                 RedirectStandardInput = true,
@@ -29,16 +33,9 @@ namespace CodeAssistant.Lib.Tools
                 CreateNoWindow = true
             };
             string[] sensitiveValues = RemoveSensitiveEnvironment(startInfo, additionalSensitiveNames);
-            if (OperatingSystem.IsWindows())
-            {
-                startInfo.ArgumentList.Add("-NoProfile");
-                startInfo.ArgumentList.Add("-NonInteractive");
-                startInfo.ArgumentList.Add("-Command");
-            }
-            else
-            {
-                startInfo.ArgumentList.Add("-c");
-            }
+            startInfo.ArgumentList.Add("-NoProfile");
+            startInfo.ArgumentList.Add("-NonInteractive");
+            startInfo.ArgumentList.Add("-Command");
             startInfo.ArgumentList.Add(command);
 
             using CancellationTokenSource timeoutSource = new();
@@ -46,7 +43,14 @@ namespace CodeAssistant.Lib.Tools
             using CancellationTokenSource linkedSource = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeoutSource.Token);
             Stopwatch stopwatch = Stopwatch.StartNew();
             using Process process = new() { StartInfo = startInfo };
-            process.Start();
+            try
+            {
+                process.Start();
+            }
+            catch (Win32Exception ex)
+            {
+                throw new Win32Exception(ex.NativeErrorCode, MissingShellMessage + " (" + ex.Message + ")");
+            }
             process.StandardInput.Close();
 
             OutputBuffer output = new(maxOutputChars);

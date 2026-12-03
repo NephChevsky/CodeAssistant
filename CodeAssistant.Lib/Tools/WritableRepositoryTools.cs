@@ -147,7 +147,7 @@ namespace CodeAssistant.Lib.Tools
                 TimeSpan timeout = timeoutSeconds.HasValue ? TimeSpan.FromSeconds(timeoutSeconds.Value) : _options.DefaultCommandTimeout;
                 if (timeout > _options.MaxCommandTimeout) timeout = _options.MaxCommandTimeout;
                 if (timeout <= TimeSpan.Zero) return "Error: command timeout must be positive.";
-                CommandResult result = await CommandRunner.RunAsync(command, _sandbox.Root!, timeout, _options.MaxCommandOutputChars, cancellationToken);
+                CommandResult result = await CommandRunner.RunAsync(command, _sandbox.Root!, timeout, _options.MaxCommandOutputChars, cancellationToken, shell: _options.CommandShell);
                 string status = result.TimedOut ? $"timed out after {result.Duration}" : $"exit code {result.ExitCode} ({result.Duration})";
                 return CommandRunner.Redact(status + Environment.NewLine + result.Output, sensitiveValues);
             }
