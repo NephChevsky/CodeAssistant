@@ -43,7 +43,7 @@
           "title": "Apply PowerShell tokenization rules in CommandPolicy on every OS",
           "description": "In CommandPolicy.cs, remove the OS dependence so PowerShell rules always apply:\n- Typographic-quote rejection (\\u2018-\\u201E) runs on every OS.\n- \u0027\u0027 doubling inside single quotes always applies.\n- Inside double quotes, the escape char followed by any char is always consumed: drop the Unix-only condition \u0060command[i \u002B 1] is \u0027\u0022\u0027 or \u0027\\\\\u0027 or \u0027$\u0027 or \u0027\u0060\u0027 or \u0027\\n\u0027\u0060.\n- \u0060IsEscape(c)\u0060 returns \u0060c == \u0027\u0060\u0027\u0060.\n- \u0060IsBoundary\u0060 no longer treats the backtick as a boundary: remove the \u0060(!OperatingSystem.IsWindows() \u0026\u0026 c == \u0027\u0060\u0027)\u0060 clause.\n\nThe denylist, .git checks and git option handling stay unchanged.\n\nUpdate CommandPolicyTests:\n- \u0060ShellSpecificEscapingAndSubstitution_AreDenied\u0060 uses PowerShell forms unconditionally: InlineData \u0022g\u0060it push\u0022 and \u0022echo \\\u0022$(git push)\\\u0022\u0022.\n- Add a Theory asserting typographic-quote commands (for example \u0022git \\u2018push\\u2019\u0022) are denied on every OS.\n\nExisting denied and allowed InlineData must still pass. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~CommandPolicyTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/CommandPolicy.cs",
             "CodeAssistant.WebApp.Tests/CommandPolicyTests.cs"
@@ -378,7 +378,7 @@
         "startedAt": "2026-12-03T14:39:28.1278738+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5136943,
+        "total": 0.5298160,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -430,7 +430,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0435801,
+            "cost": 0.0597018,
             "sessionId": "f7f644b1-3914-418e-a3db-d548f76bb221"
           },
           {
