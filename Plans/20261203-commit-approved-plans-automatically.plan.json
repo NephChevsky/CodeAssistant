@@ -1,0 +1,430 @@
+{
+  "title": "Commit approved plans automatically",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "When the user approves a plan, FeaturePlanner writes the .plan.md/.plan.json as today and then commits exactly those two files, with the message \u0060Add plan: \u003Ctitle\u003E\u0060, on the branch checked out in the git repository that contains the plans folder. The commit is skipped with a warning when HEAD is detached or the folder is not in a git repository. A failed commit never fails planning: the files stay on disk and the git error is reported. PlanFile gets CommitHash/CommitError, which flow through PlanningRun\u0027s PlanCompleted event to the Plan view. It reuses the internal GitClient (with an internal PlannerOptions.GitEnvironment for test isolation). README is updated.",
+  "findings": [
+    "FeaturePlanner.PlanAsync (CodeAssistant.Lib/Planning/FeaturePlanner.cs, lines 103-113) writes each approved plan with File.WriteAllTextAsync after the Refinement loop breaks on review.Approved, then returns FeaturePlanResult(files, sessionId). Nothing is committed.",
+    "PlannerOptions.GetPlansOutputDirectory returns \u003CGitRepository.FindRoot(plan.RepositoryRoot)\u003E/Plans unless PlansOutputDirectory is set; that folder may be outside any git repository.",
+    "GitClient (internal, CodeAssistant.Lib/Implementation/GitClient.cs) already provides GetCurrentBranchAsync (null on detached HEAD; works on an unborn branch) and CommitAsync(dir, paths, message), which commits only the given paths with \u0060git commit -- paths\u0060, supplies a fallback identity, returns the short hash or null when nothing is staged, and throws GitException(Message, Output) on failure. It accepts an optional environment dictionary used by tests.",
+    "ImplementationOptions has \u0060internal IReadOnlyDictionary\u003Cstring,string\u003E? GitEnvironment\u0060 for tests; PlannerOptions has none. Tests already access Lib internals.",
+    "Implementation runs already support plans committed in the original repository: ImplementationGitFixture commits the plan by default, and MergeAsync looks for its own \u0060Add plan {planId}\u0060 marker only in BaseCommit..Branch. The message \u0060Add plan: \u003Ctitle\u003E\u0060 avoids any clash.",
+    "Only the WebApp uses the planner (the TUI has no planner). PlanningRun sends PlanCompleted with SavedPlan(MarkdownPath, JsonPath); PlanView.tsx renders \u0027Saved N plans: \u003Cmd\u003E and \u003Cjson\u003E\u0027.",
+    "FeaturePlannerTests.TempDirectory.CreateGitRepository runs \u0060git init -b main\u0060 (unborn HEAD, untracked readme.txt) with GIT_CONFIG_NOSYSTEM/GIT_CONFIG_GLOBAL isolation; CreatePlanner uses \u0060new PlannerOptions()\u0060.",
+    "Client tests use node:test with tests/harness.mjs (loadComponent/createHarness); session-cost.test.mjs calls the PlanCompleted handler with []."
+  ],
+  "phases": [
+    {
+      "name": "Library: commit approved plans",
+      "goal": "FeaturePlanner commits the saved plan files and reports the outcome per plan.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Add commit result to PlanFile and GitEnvironment to PlannerOptions",
+          "description": "In CodeAssistant.Lib/Models/PlanningModels.cs change \u0060PlanFile\u0060 to \u0060public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath, string? CommitHash = null, string? CommitError = null);\u0060 with an XML summary: CommitHash is the short hash of the commit that added the plan files; CommitError explains why they were not committed (both null never happens after planning: exactly one is set). In CodeAssistant.Lib/Planning/PlannerOptions.cs add \u0060internal IReadOnlyDictionary\u003Cstring, string\u003E? GitEnvironment { get; set; }\u0060 documented like ImplementationOptions.GitEnvironment (extra environment for git processes; null in production; set by tests; not bound from configuration). Update the PlansOutputDirectory summary to say approved plans are written and committed there. Existing callers (PlanningRunTests fakes \u0060new FeaturePlanResult([], \u0022s\u0022)\u0060) must keep compiling.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Models/PlanningModels.cs",
+            "CodeAssistant.Lib/Planning/PlannerOptions.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-03",
+            "AC-04"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Commit plan files after saving in FeaturePlanner",
+          "description": "In CodeAssistant.Lib/Planning/FeaturePlanner.cs, after writing the markdown and JSON of each plan (loop at lines 103-113), call a new private method \u0060Task\u003C(string? Hash, string? Error)\u003E CommitPlanAsync(FeaturePlan plan, string markdownPath, string jsonPath)\u0060 and store the result in \u0060new PlanFile(plan, markdownPath, jsonPath, hash, error)\u0060. Implementation:\n1) \u0060string? root = GitRepository.FindRoot(Path.GetDirectoryName(markdownPath)!)\u0060; if null return (null, \u0022Not committed: \u0027\u003Cplans directory\u003E\u0027 is not inside a git repository.\u0022).\n2) \u0060GitClient git = new(_options.GitEnvironment)\u0060 (add \u0060using CodeAssistant.Lib.Implementation;\u0060). \u0060string? branch = await git.GetCurrentBranchAsync(root)\u0060; if null return (null, \u0022Not committed: no branch is checked out in \u0027\u003Croot\u003E\u0027 (detached HEAD).\u0022).\n3) Relative paths: \u0060Path.GetRelativePath(root, path).Replace(\u0027\\\\\u0027, \u0027/\u0027)\u0060 for both files.\n4) \u0060string? hash = await git.CommitAsync(root, [mdRel, jsonRel], $\u0022Add plan: {plan.Title}\u0022)\u0060; if null return (null, \u0022Not committed: git found no changes to commit (are the plan files ignored?).\u0022); else return (hash, null).\n5) Wrap steps 2-4 in try/catch for GitException (error = $\u0022Not committed: {ex.Message} {ex.Output.Trim()}\u0022 trimmed), and IOException, UnauthorizedAccessException, System.ComponentModel.Win32Exception, InvalidOperationException (error = \u0022Not committed: \u0022 \u002B ex.Message). Never catch OperationCanceledException. Check \u0060cancellationToken.ThrowIfCancellationRequested()\u0060 before committing.\nAll plan files are still written even if an earlier commit failed. Do not change how paths are chosen. Update the class/method XML docs to mention the commit. Verify with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022\u0060 (existing tests must still pass).",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Planning/FeaturePlanner.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T1.3",
+          "title": "FeaturePlanner commit tests",
+          "description": "In CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs:\n- Refactor TempDirectory: expose \u0060IReadOnlyDictionary\u003Cstring,string\u003E GitEnvironment\u0060 (GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=\u003Csandbox\u003E/no-global-config, GIT_TERMINAL_PROMPT=0) and a \u0060string Git(string dir, params string[] args)\u0060 helper reused by CreateGitRepository. Change CreatePlanner to accept \u0060PlannerOptions\u0060 (default \u0060new PlannerOptions { GitEnvironment = sandbox.GitEnvironment }\u0060); update every call site.\n- \u0060Plan_CommitsOnlyPlanFilesOnCurrentBranch\u0060: unborn repo (untracked readme.txt) plus a staged file \u0060staged.txt\u0060 (\u0060git add staged.txt\u0060). Run a minimal approved plan. Assert: PlanFile.CommitHash == \u0060git rev-parse --short HEAD\u0060, CommitError null; \u0060git log -1 --format=%s\u0060 == \u0022Add plan: Widget feature\u0022; \u0060git show --name-only --format= HEAD\u0060 lists exactly Plans/\u003Cname\u003E.plan.md and .plan.json; \u0060git status --porcelain\u0060 still shows \u0060A  staged.txt\u0060 and \u0060?? readme.txt\u0060; \u0060git symbolic-ref --short HEAD\u0060 == main.\n- \u0060Plan_DetachedHead_SavesWithoutCommitting\u0060: repo with an initial commit (\u0060git add readme.txt\u0060, commit with -c user.name/-c user.email), \u0060git checkout --detach\u0060; run the planner; files exist, CommitHash null, CommitError contains \u0022detached\u0022, HEAD unchanged.\n- \u0060Plan_CommitFailure_SavesAndReportsError\u0060: create an empty \u0060.git/index.lock\u0060 before planning; PlanAsync completes, files exist and are untracked, CommitHash null, CommitError contains \u0022index.lock\u0022. Delete the lock in the test before disposing.\n- \u0060Plan_OutsideGitRepository_SavesAndReportsError\u0060: PlannerOptions.PlansOutputDirectory = a non-git folder in the sandbox; files written there, CommitError contains \u0022not inside a git repository\u0022.\n- Extend Plan_MultiRepository_SavesSharedFullCostInEachPlan: each result has a CommitHash equal to its own repository\u0027s \u0060git rev-parse --short HEAD\u0060.\nRun \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 and \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022\u0060.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
+          ],
+          "dependsOn": [
+            "T1.2"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "WebApp: surface the commit outcome",
+      "goal": "The Plan view shows each plan\u0027s commit hash or the warning.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Forward commit hash/error in PlanCompleted",
+          "description": "In CodeAssistant.WebApp/Models/HubModels.cs change to \u0060public sealed record SavedPlan(string MarkdownPath, string JsonPath, string? CommitHash = null, string? CommitError = null);\u0060. In CodeAssistant.WebApp/Services/PlanningRun.cs map \u0060new SavedPlan(p.MarkdownPath, p.JsonPath, p.CommitHash, p.CommitError)\u0060 and log \u0060_logger.LogWarning(\u0022Plan {Path} was saved but not committed: {Error}\u0022, ...)\u0060 for each plan with a CommitError. Add a test to CodeAssistant.WebApp.Tests/PlanningRunTests.cs: a fake planner returning two PlanFiles (one with hash \u0022abc1234\u0022, one with CommitError \u0022Not committed: x\u0022); assert that the PlanCompleted args contain SavedPlan records with those values. Run \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PlanningRunTests\u0022\u0060 after building.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/Models/HubModels.cs",
+            "CodeAssistant.WebApp/Services/PlanningRun.cs",
+            "CodeAssistant.WebApp.Tests/PlanningRunTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T1.2",
+            "T1.3",
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-06"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Show commit outcome in PlanView",
+          "description": "In CodeAssistant.WebApp/ClientApp/src/types.ts add \u0060commitHash?: string | null; commitError?: string | null;\u0060 to SavedPlan. In src/views/PlanView.tsx change the PlanCompleted handler: each line is \u0060${s.markdownPath} and ${s.jsonPath}\u0060 followed by \u0060 \u2014 committed ${s.commitHash}\u0060 when commitHash is set, or \u0060 \u2014 ${s.commitError}\u0060 otherwise. Use tone \u0027success\u0027 when every plan has a commitHash (or the list is empty) and \u0027info\u0027 when any plan was not committed. Change the review approve label from \u0027Approve and save\u0027 to \u0027Approve, save and commit\u0027. Add CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs (node:test, using harness.mjs like session-cost.test.mjs): start a plan, call the PlanCompleted handler with one committed and one uncommitted SavedPlan, render, and assert the status text contains \u0027committed abc1234\u0027 and the error text. Run \u0060node --test tests/plan-completed.test.mjs tests/session-cost.test.mjs\u0060 from CodeAssistant.WebApp/ClientApp and \u0060npx tsc --noEmit\u0060 there.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/types.ts",
+            "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
+            "CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1",
+            "T1.2",
+            "T1.3",
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-06"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Docs and verification",
+      "goal": "Document the behaviour and run the full suites once.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Update README",
+          "description": "In README.md, Web app section (paragraph about the Plans tab, line 15), add: when a plan is approved, its .plan.md and .plan.json are committed (only those two files) as \u0060Add plan: \u003Ctitle\u003E\u0060 on the branch checked out in the repository holding the plans folder; other staged or working-tree changes are untouched; nothing is pushed. The commit is skipped with a warning when HEAD is detached or the plans folder is not in a git repository; if git fails (hook, signing, index.lock) the files stay saved and the Plan view shows the error. Multi-repository sessions commit once per repository. Mention that implementation runs work with committed plans as before.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [
+            "T1.2",
+            "T2.2"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T3.2",
+          "title": "Full test run",
+          "description": "Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060, then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build\u0060 (full suite once) and \u0060node --test tests/\u0060 from CodeAssistant.WebApp/ClientApp. All must pass, including existing ImplementationWorkspace merge tests.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T1.3",
+            "T2.1",
+            "T2.2",
+            "T3.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05",
+            "AC-06"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a target repository with a branch checked out (including an unborn branch), when the user approves the plan, then the .plan.md and .plan.json are committed on that branch as \u0060Add plan: \u003Ctitle\u003E\u0060 and the PlanFile carries the short commit hash.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "FeaturePlannerTests.Plan_CommitsOnlyPlanFilesOnCurrentBranch",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_CommitsOnlyPlanFilesOnCurrentBranch\u0022",
+          "expectedResult": "HEAD on main has subject \u0027Add plan: Widget feature\u0027, CommitHash equals the HEAD short hash, and CommitError is null."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given other staged and untracked changes in the repository, when the plan is committed, then only the two plan files are in the commit and the other changes keep their status.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "Same test asserts the commit file list and the remaining git status.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_CommitsOnlyPlanFilesOnCurrentBranch\u0022",
+          "expectedResult": "\u0060git show --name-only HEAD\u0060 lists only the two plan files; staged.txt is still staged and readme.txt still untracked."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given a repository on a detached HEAD, when the plan is approved, then the files are saved, no commit is made, planning completes, and CommitError explains the detached HEAD.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "FeaturePlannerTests.Plan_DetachedHead_SavesWithoutCommitting",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_DetachedHead\u0022",
+          "expectedResult": "Plan files exist, HEAD is unchanged, CommitHash is null, and CommitError contains \u0027detached\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given that git cannot commit (index.lock present) or the plans folder is not in a git repository, when the plan is approved, then PlanAsync still succeeds, the files are saved, and CommitError carries the reason.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "unit",
+          "description": "FeaturePlannerTests.Plan_CommitFailure_SavesAndReportsError",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_CommitFailure\u0022",
+          "expectedResult": "No exception, files exist, and CommitError contains \u0027index.lock\u0027."
+        },
+        {
+          "id": "AT-04.2",
+          "kind": "unit",
+          "description": "FeaturePlannerTests.Plan_OutsideGitRepository_SavesAndReportsError",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_OutsideGitRepository\u0022",
+          "expectedResult": "Files are written to the configured folder and CommitError contains \u0027not inside a git repository\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given a multi-repository planning session, when the plans are approved, then each repository gets its own plan commit.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "unit",
+          "description": "Extended Plan_MultiRepository_SavesSharedFullCostInEachPlan checks each plan\u0027s CommitHash against its repository\u0027s HEAD.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~FeaturePlannerTests.Plan_MultiRepository\u0022",
+          "expectedResult": "Both PlanFiles have a CommitHash equal to \u0060git rev-parse --short HEAD\u0060 in their own repository."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given planning completes in the WebApp, when PlanCompleted is received, then the Plan view lists each plan with \u0027committed \u003Chash\u003E\u0027 or the commit warning.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "unit",
+          "description": "PlanningRunTests: PlanCompleted forwards CommitHash and CommitError in SavedPlan.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PlanningRunTests\u0022",
+          "expectedResult": "The PlanCompleted args contain SavedPlan(\u0027abc1234\u0027, null) and SavedPlan(null, \u0027Not committed: x\u0027)."
+        },
+        {
+          "id": "AT-06.2",
+          "kind": "unit",
+          "description": "plan-completed.test.mjs renders PlanView after PlanCompleted.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; node --test tests/plan-completed.test.mjs",
+          "expectedResult": "The status text contains \u0027committed abc1234\u0027 and the error text of the uncommitted plan."
+        },
+        {
+          "id": "AT-06.3",
+          "kind": "manual",
+          "description": "Run the WebApp, plan a small feature in a repository on a branch, and click \u0027Approve, save and commit\u0027.",
+          "howToRun": "dotnet run --project CodeAssistant.WebApp; then in the repository run \u0060git log -1 --stat\u0060",
+          "expectedResult": "The view shows \u0027committed \u003Chash\u003E\u0027; the last commit is \u0027Add plan: \u003Ctitle\u003E\u0027 and contains only the two plan files."
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "Given the README, when a user reads the Web app section, then it explains the automatic plan commit, its scope, and the skip/failure behaviour.",
+      "tests": [
+        {
+          "id": "AT-07.1",
+          "kind": "manual",
+          "description": "Review the README Web app section.",
+          "howToRun": "Open README.md, section \u0027Web app\u0027.",
+          "expectedResult": "It describes the commit message, that only the plan files are committed, no push, the detached-HEAD/non-git skip and the failure warning."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
+      "change": "modify",
+      "purpose": "Commit plan files after saving them on approval."
+    },
+    {
+      "path": "CodeAssistant.Lib/Planning/PlannerOptions.cs",
+      "change": "modify",
+      "purpose": "Internal GitEnvironment for tests; doc update."
+    },
+    {
+      "path": "CodeAssistant.Lib/Models/PlanningModels.cs",
+      "change": "modify",
+      "purpose": "PlanFile CommitHash/CommitError."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/GitClient.cs",
+      "change": "reference",
+      "purpose": "GetCurrentBranchAsync / CommitAsync reused."
+    },
+    {
+      "path": "CodeAssistant.Lib/Planning/GitRepository.cs",
+      "change": "reference",
+      "purpose": "FindRoot locates the repository of the plans folder."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
+      "change": "reference",
+      "purpose": "Pattern for the internal GitEnvironment property."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "reference",
+      "purpose": "Confirms implementation runs and merges support committed plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Models/HubModels.cs",
+      "change": "modify",
+      "purpose": "SavedPlan commit fields."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanningRun.cs",
+      "change": "modify",
+      "purpose": "Forward commit outcome in PlanCompleted; log warnings."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/types.ts",
+      "change": "modify",
+      "purpose": "SavedPlan type."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
+      "change": "modify",
+      "purpose": "Show the commit hash or warning; approve label."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs",
+      "change": "create",
+      "purpose": "Client test for the completion message."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/session-cost.test.mjs",
+      "change": "reference",
+      "purpose": "Pattern for PlanView harness tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs",
+      "change": "modify",
+      "purpose": "Commit behaviour tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlanningRunTests.cs",
+      "change": "modify",
+      "purpose": "PlanCompleted payload test."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document the automatic commit."
+    }
+  ],
+  "decisions": [
+    "If the commit fails, planning still succeeds: the plan files stay on disk and the git error is reported as a warning (PlanFile.CommitError).",
+    "Commit only when a branch is checked out (an unborn branch counts). On detached HEAD, skip the commit with a warning.",
+    "Committing is always on, with no setting.",
+    "Only the two plan files are committed; other staged, modified or untracked changes are left untouched (GitClient.CommitAsync path-limited commit).",
+    "Commit message: \u0060Add plan: \u003Cplan title\u003E\u0060.",
+    "The commit goes into the repository returned by GitRepository.FindRoot(\u003Cdirectory of the .plan.md\u003E). When there is none, the commit is skipped with a warning.",
+    "Multi-repository sessions make one commit per repository/plan.",
+    "Handled failures are GitException, IOException, UnauthorizedAccessException, Win32Exception (git missing) and InvalidOperationException; OperationCanceledException propagates.",
+    "PlannerOptions gets \u0060internal IReadOnlyDictionary\u003Cstring,string\u003E? GitEnvironment\u0060 (null in production, not bound from configuration) so tests isolate git config."
+  ],
+  "outOfScope": [
+    "Pushing the commit to a remote.",
+    "A setting to disable committing.",
+    "Committing on a dedicated branch or creating branches.",
+    "TUI changes (the TUI does not use the planner).",
+    "Changing implementation-run commit/merge behaviour."
+  ],
+  "furtherConsiderations": [
+    "A user\u0027s global git config (commit.gpgsign, hooks) applies to plan commits in production; a signing prompt or rejecting hook shows up as a commit warning.",
+    "If an implementation run merges into the same repository at the same moment, git\u0027s index.lock may make the plan commit fail; it is reported as a warning and the user can commit manually.",
+    "Could later add a \u0027Commit\u0027 retry button in the Plans tab for plans left uncommitted."
+  ],
+  "costs": {
+    "planning": {
+      "total": 1.4104670,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.8007390
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.1280368
+        },
+        {
+          "phase": "design",
+          "cost": 0.4816912
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-03T14:17:08.2359348+01:00",
+      "sessionId": "8fa6fd88-5976-4386-8d1f-68d2e6839b4a"
+    },
+    "implementation": []
+  }
+}
