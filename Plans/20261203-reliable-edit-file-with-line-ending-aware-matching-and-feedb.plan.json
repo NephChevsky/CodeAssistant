@@ -99,7 +99,7 @@
           "title": "Document edit_file and write_file behaviour in README",
           "description": "In README.md, near the implementation-run paragraph that mentions the built-in write_file, edit_file and delete_file tools (around line 66), add a short paragraph covering:\n- edit_file matching is exact except that CRLF and LF are treated alike.\n- The file\u0027s main line ending and UTF-8 BOM are kept, and write_file keeps them when overwriting an existing file.\n- Ambiguous errors list the match line numbers.\n- Not-found errors say when only whitespace or indentation differs.\n- A successful edit returns the edited lines with 3 lines of context and line numbers, plus an indentation warning for mid-line matches with indented replacement text.\n- oldText identical to newText is rejected.\nDocumentation only; no validation needed.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -366,7 +366,7 @@
         "startedAt": "2026-12-03T16:26:54.0379869+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.3786005,
+        "total": 1.4889241,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -374,7 +374,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1564848,
+            "cost": 0.1725518,
             "sessionId": "5565f535-a78e-47f0-a5be-f44e0fa5d2bc"
           },
           {
@@ -464,6 +464,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0272172,
             "sessionId": "9cc3bcb1-e123-4ce9-a60a-9cfbf054d9b4"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0475544,
+            "sessionId": "b5af5e93-448f-4f1d-870e-165dc2580a7d"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0467022,
+            "sessionId": "9e9c9d30-d80d-4c12-a80c-b0382625af97"
           }
         ]
       }
