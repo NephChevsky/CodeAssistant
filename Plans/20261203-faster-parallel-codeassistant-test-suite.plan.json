@@ -67,7 +67,7 @@
           "title": "Route ImplementationWorkspace git calls through GitClient",
           "description": "In CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs, delete the static \u0060GitOutputAsync\u0060 (lines ~753-765) and replace every call with \u0060_git.OutputAsync(...)\u0060. In static contexts, use the GitClient parameter instead. Change \u0060ListWorktreePathsAsync(string repositoryRoot)\u0060 to take \u0060GitClient git\u0060 as its first parameter and update its callers: ValidateExistingWorktreeAsync (pass \u0060git\u0060), GetOrCreateTaskWorktreeAsync, DiscardTaskCoreAsync and CleanupTaskWorktreesAsync (pass \u0060_git\u0060). Turn \u0060HasMergeHeadAsync\u0060 into an instance method using \u0060_git\u0060. In \u0060ValidateExistingWorktreeAsync\u0060, use the \u0060git\u0060 parameter for the rev-parse calls. Remove \u0060using System.Diagnostics;\u0060 if it becomes unused. Do not change argument lists, call order or error handling (catch GitException stays as is).",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs"
           ],
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.1508568,
+        "total": 1.1621371,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -873,7 +873,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0630526,
+            "cost": 0.0743329,
             "sessionId": "917590fe-328a-4f0e-90f3-bcbbaea55bb7"
           },
           {
