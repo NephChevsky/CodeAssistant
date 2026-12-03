@@ -194,6 +194,13 @@ namespace CodeAssistant.Lib.Implementation
             finally { _gate.Release(); }
         }
 
+        public async Task<IReadOnlyList<string>> UnprotectedOutstandingChangesAsync(CancellationToken cancellationToken = default)
+        {
+            await _gate.WaitAsync(cancellationToken);
+            try { return await _git.OutstandingChangesAsync(WorktreePath, ProtectedPaths); }
+            finally { _gate.Release(); }
+        }
+
         public async Task<string> BranchDiffAsync(IReadOnlyCollection<string>? paths, CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);

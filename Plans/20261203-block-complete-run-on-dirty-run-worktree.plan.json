@@ -40,7 +40,7 @@
           "title": "Expose unprotected outstanding changes on ImplementationWorkspace",
           "description": "Add \u0060public async Task\u003CIReadOnlyList\u003Cstring\u003E\u003E UnprotectedOutstandingChangesAsync(CancellationToken cancellationToken = default)\u0060 to ImplementationWorkspace. It acquires _gate with the token (same pattern as OutstandingChangesAsync) and returns \u0060_git.OutstandingChangesAsync(WorktreePath, ProtectedPaths)\u0060. Do not modify the existing OutstandingChangesAsync.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs"
           ],
@@ -297,7 +297,7 @@
         "startedAt": "2026-12-03T10:51:47.0675491+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.1926038,
+        "total": 0.2761994,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -305,7 +305,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0862070,
+            "cost": 0.0964580,
             "sessionId": "48adb4aa-577c-4b53-80a4-4af52dc49f0a"
           },
           {
@@ -329,6 +329,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0477595,
             "sessionId": "8a3d9e2a-5174-4a19-bfcf-ef21e03cf1e0"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0370026,
+            "sessionId": "95caf6e8-7aa8-4ad6-995f-378023d898de"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0363420,
+            "sessionId": "d0721570-90ef-4a0d-8978-478d1723e94f"
           }
         ]
       }
