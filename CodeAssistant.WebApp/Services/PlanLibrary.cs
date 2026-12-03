@@ -120,7 +120,8 @@ namespace CodeAssistant.WebApp.Services
             FeaturePlan? plan = LoadPlan(markdownPath, repositoryName, out _, out string? worktreePath);
             string title = !string.IsNullOrWhiteSpace(plan?.Title) ? plan.Title : ReadMarkdownTitle(markdownPath) ?? fileName[..^MarkdownExtension.Length];
             List<PlanTask> tasks = plan?.Phases.SelectMany(p => p.Tasks).ToList() ?? [];
-            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null, worktreePath is not null, PlanCosts.Total(plan?.Costs));
+            bool finished = worktreePath is null && tasks.Count > 0 && tasks.All(t => t.Status is PlanTaskStatus.Done or PlanTaskStatus.Skipped);
+            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null, worktreePath is not null, PlanCosts.Total(plan?.Costs), finished);
         }
 
         private FeaturePlan? LoadPlan(string markdownPath, string repositoryName, out string? error, out string? worktreePath)

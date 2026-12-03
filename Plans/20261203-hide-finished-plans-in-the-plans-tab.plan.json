@@ -19,7 +19,7 @@
           "title": "Add Finished to PlanSummary and compute it in PlanLibrary",
           "description": "In \u0060CodeAssistant.WebApp/Models/HubModels.cs\u0060, add a trailing optional parameter \u0060bool Finished = false\u0060 to the \u0060PlanSummary\u0060 record, and extend its XML summary: Finished is true when the plan has at least one task, every task is Done or Skipped, and it is not in a worktree. In \u0060PlanLibrary.Summarize\u0060 (\u0060CodeAssistant.WebApp/Services/PlanLibrary.cs\u0060), compute \u0060bool finished = worktreePath is null \u0026\u0026 tasks.Count \u003E 0 \u0026\u0026 tasks.All(t =\u003E t.Status is PlanTaskStatus.Done or PlanTaskStatus.Skipped);\u0060 and pass it as the new argument. In \u0060CodeAssistant.WebApp.Tests/PlanLibraryTests.cs\u0060, add focused xUnit tests: (a) a plan whose tasks are all Done or Skipped (mix both) is Finished; (b) the fixture plan \u006020261125-first\u0060 (one task still open) is not Finished, and the markdown-only plan \u006020261126-second\u0060 is not Finished; (c) a plan whose original JSON is all Done but which has a valid worktree plan (built like the existing worktree tests, under \u0060worktrees/\u003CplanId\u003E/A/Plans\u0060) is not Finished. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanLibraryTests\u0022\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Models/HubModels.cs",
             "CodeAssistant.WebApp/Services/PlanLibrary.cs",
@@ -295,6 +295,46 @@
       "completedAt": "2026-12-03T16:39:32.5887417+01:00",
       "sessionId": "61dcb9f2-291a-4648-b84b-763b4b323dfe"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T15:39:48.8821407+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.2299915,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.0745208,
+            "sessionId": "7d376e21-b7ae-4fd2-9201-59fc31d66bab"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1222957,
+            "sessionId": "968c38ee-d265-4d83-b9b7-6ee8521b7963"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0331750,
+            "sessionId": "cb85c266-3afe-4606-af6c-286ad50dd2d6"
+          }
+        ]
+      }
+    ]
   }
 }
