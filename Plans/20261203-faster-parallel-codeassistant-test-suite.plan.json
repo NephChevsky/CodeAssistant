@@ -161,7 +161,7 @@
           "title": "GitClient environment injection tests",
           "description": "Create CodeAssistant.WebApp.Tests/GitClientTests.cs (no collection attribute) with 2 focused tests using ImplementationGitFixture.\n(1) \u0060InjectedEnvironment_AppliesToCommandsWithoutChangingProcessEnvironment\u0060: build \u0060new GitClient(new Dictionary\u003Cstring,string\u003E(repo.GitEnvironment) { [\u0022GIT_AUTHOR_NAME\u0022] = \u0022Injected Author\u0022 })\u0060, modify task.txt, call \u0060CommitAsync(repo.Root, [\u0022task.txt\u0022], \u0022msg\u0022)\u0060 and assert \u0060repo.Git(repo.Root, \u0022log\u0022, \u0022-1\u0022, \u0022--format=%an\u0022).Trim() == \u0022Injected Author\u0022\u0060. Also assert \u0060Environment.GetEnvironmentVariable(\u0022GIT_AUTHOR_NAME\u0022)\u0060 is unchanged from its value before the test (normally null).\n(2) \u0060OutputAsync_UsesInjectedEnvironmentAndThrowsGitExceptionOnFailure\u0060: assert \u0060await git.OutputAsync(repo.Root, [\u0022var\u0022, \u0022GIT_AUTHOR_IDENT\u0022])\u0060 starts with \u0022Injected Author \u003C\u0022, and \u0060OutputAsync(repo.Root, [\u0022rev-parse\u0022, \u0022--verify\u0022, \u0022no-such-ref\u0022])\u0060 throws GitException.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/GitClientTests.cs"
           ],
@@ -188,7 +188,7 @@
           "title": "Split ImplementationWorkspaceTests and reduce two theories",
           "description": "Split ImplementationWorkspaceTests.cs into 5 public sealed classes, moving test bodies unchanged.\n- ImplementationWorkspaceTests (existing file): Open_CreatesBranchWorktreeAndCommitsPlan, Open_AgainResumesAndResetsOnlyInProgress, Open_RejectsLinkedPlansDirectory, Open_RejectsLinkedJsonFile, Open_RejectsCheckedOutPlansLinkBeforeCopy, Open_RejectsCheckedOutPlanFileLinkBeforeCopy, Open_RejectsWorktreeParentLinkBeforeCreation, Open_ResumeAppendsRunCostsAndKeepsEarlierRuns, BranchDiff_IncludesAllBranchCommitsAndHonorsPathFilter, plus the private helpers RejectLinkedPlansAsync, RejectCheckedOutLinkAsync and CreateDirectoryLink, and FileLinkFactAttribute.\n- ImplementationWorkspaceMergeGuardTests.cs: Merge_SubstantiveJsonEditBlocksAndPreservesWorkingTreeAndIndex, Merge_UnstagedEditCapturedBeforeRunSucceeds, Merge_IndexOnlySubstantiveEditIsNotOverwritten, Merge_StatusOnlyOriginalJsonEditIsAllowed, Merge_CostOnlyOriginalJsonEditIsAllowed, Merge_StagedMarkdownEditBlocksEvenIfWorkingFileMatches, Merge_StagedMarkdownDeletionBlocksAndPreservesIndex, Merge_StagedMarkdownModeChangeBlocksAndPreservesIndex, Merge_EditedOriginalMarkdownBlocksAndIsPreserved.\n- ImplementationWorkspaceMergeSuccessTests.cs: Merge_CreatesMergeCommitAndRemovesWorktreeAndBranch, Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput, Merge_FreshUntrackedSavedPlanSucceeds, Merge_UncommittedPlanVersionsAreReplacedOnSuccess (all 4 cases), Merge_RemovesRemainingTaskWorktreesAndPlanDirectory.\n- ImplementationWorkspaceMergeConflictTests.cs: Merge_DeletedTrackedJsonIsRestoredOnFailureAndReplacedOnSuccess (both cases), Merge_UnrelatedOverlapStillBlocksWithoutTouchingPlan, Merge_ConflictRestoresPlanFilesAndIndex (all 4 cases), Merge_ConflictAbortsAndKeepsWorktree.\n- ImplementationWorkspaceTaskWorktreeTests.cs: GetOrCreateTaskWorktree_CreatesPathAndBranchFromRunHeadAndIsIdempotent, IntegrateTask_CreatesSingleCommitWithFileAndPlanAndRemovesTaskWorktreeAndBranch, IntegrateTask_ConflictLeavesMarkersInTaskWorktreeAndSucceedsAfterResolution, DiscardTask_RemovesWorktreeAndBranch, Open_ResumeKeepsTodoTaskWorktreeAndRemovesDoneTaskLeftovers.\nReductions:\n(a) Merge_SubstantiveJsonEdit keeps only \u0060[InlineData(false, false)]\u0060 and \u0060[InlineData(true, true)]\u0060, with the comment: both edit kinds and the staged state are caught by the same working-tree check; the staged-only path is covered by Merge_IndexOnlySubstantiveEditIsNotOverwritten.\n(b) Merge_EditedOriginalMarkdown keeps only \u0060[InlineData(true)]\u0060, with a short comment that tracked/untracked plans take the same hash-object path; turning it into a Fact with commitPlan:true is also fine.\nKeep all assertions.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
@@ -215,7 +215,7 @@
           "title": "Split ImplementationRunnerTests and merge duplicate scenario",
           "description": "Move the shared members of ImplementationRunnerTests into a new internal file CodeAssistant.WebApp.Tests/ImplementationRunnerTestSupport.cs: the constants Finding/Content/ReportBody, CreateRepo, CreateRunner, AssertModel, AssertSessionCost and the nested RecordingInteraction and ScriptedLLMService (\u002B ScriptedSession) types. Make them internal, e.g. an \u0060internal static class ImplementationRunnerTestSupport\u0060 with internal sealed nested types; adjust visibility only, not behaviour.\nImplementationRunnerTests keeps Run_RejectsThenApprovesAndMergesOnlyReviewedTask, Run_ImplementerWorksInTaskWorktreeAndMergeCleansUp and Run_ReviewsAndKeepsUncommittedWorkAfterMerge.\nNew ImplementationRunnerAgentTests.cs gets Run_ReportsNonCompletingImplementerAfterReminders, Run_ForwardsAgentReasoningWithAgentId, Run_GeneratesReportWithSessionRootsBeforeApproval and Run_GeneratesReportWhenSessionLogsAreUnavailable.\nMerge Run_EmitsExactlyOneEventPerStatusTransition into Run_RejectsThenApprovesAndMergesOnlyReviewedTask. Inline RunReviewedTask and always assert \u0060Assert.Equal(new[] { \u0022status:Todo\u0022, \u0022status:InProgress\u0022, \u0022status:Done\u0022 }, statuses)\u0060, the exact form, which implies the deduplicated form. Keep every other assertion and delete the \u0060assertExactEvents\u0060 parameter.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs",
@@ -240,7 +240,7 @@
           "title": "Split OrchestratorToolsTests",
           "description": "Move Task1, Task2, Report, CreateAsync and the nested FakeRunner and RecordingInteraction types into a new internal file CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs, adjusting visibility only.\nOrchestratorToolsTests keeps Spawn_RejectsUnfinishedDependencyAndMissingParallelLink, ParallelSpawns_ReachBarrierAndBothWritesAreAccepted (using repo.CreateGitClient()), ApproveOverlappingTaskReturnsConflictAndRespawnReceivesIt, ReviewerWithoutPendingReportIsRejected, ApproveCommitsTaskChangesAndDoneStatusOnRunBranch, ThreeRejectsFailAndRetryReceivesFindingsWithResetAttempts and IncompleteReportLeavesInProgressAndDoesNotConsumeReviewAttempt.\nNew OrchestratorToolsCompletionTests.cs gets SkipOnlyFailed_RemovesTaskWorktreeAndPersistsSkipped, CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound, CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree, CompleteRunIgnoresIgnoredFilesAndPlanFiles and CompleteRunRejectsWhenRunWorktreeCannotBeInspected.\nTest bodies and assertions stay unchanged.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
             "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
@@ -296,7 +296,7 @@
           "title": "README Testing section",
           "description": "Add a \u0060## Testing\u0060 section to README.md before \u0060## Releases\u0060. Cover:\n- Tests live in CodeAssistant.WebApp.Tests (xUnit), need \u0060git\u0060 on PATH, create isolated temporary repositories and run test classes in parallel (xunit.runner.json).\n- Build once with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060, then run \u0060dotnet test CodeAssistant.WebApp.Tests --no-build\u0060 to avoid repeated builds.\n- Run a fast subset with \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~BranchComparerTests\u0022\u0060 (class or method name).\n- Get per-test durations with \u0060--logger \u0022trx;LogFileName=t.trx\u0022\u0060.\n- Stop the running WebApp and Visual Studio debug sessions before building; locked outputs cause MSB3026 copy retries (~10 s).\n- During implementation, run targeted filters for intermediate steps and the full suite once at the end.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 3.9840983,
+        "total": 4.8596916,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 1.4282688,
+            "cost": 1.4995002,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -952,6 +952,116 @@
             "reasoningEffort": "medium",
             "cost": 0.0545439,
             "sessionId": "e64e6daf-ae2b-4ca6-8c5e-3d317dc1aeb3"
+          },
+          {
+            "agentId": "impl-19",
+            "role": "implementer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0985999,
+            "sessionId": "bac175ff-f2ef-4e08-89ef-a9833ecccd72"
+          },
+          {
+            "agentId": "impl-20",
+            "role": "implementer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1927487,
+            "sessionId": "28799c98-b54b-4f1c-80c1-edc39c9b68e7"
+          },
+          {
+            "agentId": "impl-21",
+            "role": "implementer",
+            "taskIds": [
+              "T4.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1008414,
+            "sessionId": "084ca2ff-f6c3-4922-b6af-57907882f007"
+          },
+          {
+            "agentId": "impl-22",
+            "role": "implementer",
+            "taskIds": [
+              "T4.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1458055,
+            "sessionId": "d772cdab-9ef1-4da0-9d3f-7c1abe77dc5a"
+          },
+          {
+            "agentId": "impl-23",
+            "role": "implementer",
+            "taskIds": [
+              "T6.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0272513,
+            "sessionId": "a556eb1a-739d-4b8d-bfce-cd1f1ea5ec8f"
+          },
+          {
+            "agentId": "review-24",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0211028,
+            "sessionId": "21d59670-a06d-44c5-8e7b-51e2321cb0af"
+          },
+          {
+            "agentId": "review-25",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0695777,
+            "sessionId": "170c3efc-0259-48c3-a0a0-09a5206ec0d2"
+          },
+          {
+            "agentId": "review-26",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0611206,
+            "sessionId": "18040c89-9bcb-4611-b19e-7365da537c66"
+          },
+          {
+            "agentId": "review-27",
+            "role": "reviewer",
+            "taskIds": [
+              "T6.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0262491,
+            "sessionId": "00154c53-e3f0-4a4f-9881-af1cfc7878ca"
+          },
+          {
+            "agentId": "review-28",
+            "role": "reviewer",
+            "taskIds": [
+              "T4.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0610649,
+            "sessionId": "ef529fa5-d548-4e67-b16f-f7bfdaf68352"
           }
         ]
       }

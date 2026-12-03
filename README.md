@@ -106,6 +106,33 @@ Implementation prompt files follow the `Implementation.*.md` naming pattern: orc
 
 An empty or whitespace-only, unreadable, or unknown-placeholder file falls back to the built-in prompt and logs a warning naming the file. If the `Prompts/` folder cannot be created or written (for example, under Program Files), the app still starts with built-in prompts and logs a warning.
 
+## Testing
+
+Tests live in `CodeAssistant.WebApp.Tests` (xUnit). They need `git` on `PATH`, create isolated temporary repositories and run test classes in parallel (`xunit.runner.json` sets `parallelizeTestCollections=true` and is copied to the output directory).
+
+Build once, then run without rebuilding:
+
+```
+dotnet build CodeAssistant.WebApp.Tests
+dotnet test CodeAssistant.WebApp.Tests --no-build
+```
+
+Run a fast subset by class or method name:
+
+```
+dotnet test CodeAssistant.WebApp.Tests --no-build --filter "FullyQualifiedName~BranchComparerTests"
+```
+
+Get per-test durations with a TRX log:
+
+```
+dotnet test CodeAssistant.WebApp.Tests --no-build --logger "trx;LogFileName=t.trx"
+```
+
+Stop the running WebApp and any Visual Studio debug sessions before building; locked outputs cause MSB3026 copy retries (~10 s).
+
+During implementation, run targeted filters for intermediate steps and the full suite once at the end.
+
 ## Releases
 
 Push a tag such as `v1.0.0` to trigger the publish workflow, which attaches the exe to a GitHub release.
