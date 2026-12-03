@@ -20,7 +20,7 @@
           "title": "Rewrite ask_user guidance in planner prompts",
           "description": "In Planner.System.md, replace the Tools bullet starting \u0027- Ask the user with {{ask_user}}\u0027 with: \u0027- Ask the user with {{ask_user}} only for decisions that materially change the plan and cannot be found in the code. Write every question for a non-technical reader: plain language, no code identifiers (class, method, file or tool names) unless essential, and one sentence on why the decision matters for the feature. Offer concrete choices when possible; each choice is short, understandable on its own, and describes its outcome rather than its implementation.\u0027\n\nIn Planner.Alignment.md, replace \u0027(one question per call, with suggested choices)\u0027 with \u0027(one decision per call, with suggested choices)\u0027. After the sentence that contains it, insert: \u0027Phrase each question in plain, non-technical language: say what is being decided and why it matters, and let each choice describe what the user gets.\u0027 Keep the rest of the text, the {{ask_user}} and {{complete_alignment}} placeholders, and the single-paragraph style. Use only known placeholders.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Prompts/Planner.System.md",
             "CodeAssistant.Lib/Prompts/Planner.Alignment.md"
@@ -39,7 +39,7 @@
           "title": "Update planner ask_user tool descriptions",
           "description": "In PlannerInteractionTools.CreateFunctions, change the AskUserName description to \u0027Ask the user a clarifying question in plain, non-technical language and wait for the answer.\u0027.\n\nIn AskUserAsync, change the [Description] attributes:\n- question: \u0027The question, self-contained and in plain language: what is being decided and why it matters, without code identifiers unless essential.\u0027\n- choices: \u0027Suggested answers, if any; each short and understandable without technical knowledge.\u0027\n\nLeave allowFreeform, the method behaviour and OrchestratorTools unchanged. Build with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs"
           ],
@@ -220,6 +220,68 @@
       "completedAt": "2026-12-03T15:18:17.6838501+01:00",
       "sessionId": "7f1eacb9-3ab3-4436-b9be-bf5bd9c7ff21"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T14:18:39.6480245+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.2136385,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.0621058,
+            "sessionId": "a5b56c81-7043-4896-bd71-dee8a24d527c"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0493662,
+            "sessionId": "3ec662d1-8fb5-4146-8f6f-191e68c377de"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0382392,
+            "sessionId": "f2ebf74a-e2ed-49bd-bb6e-eb422db79e31"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0453032,
+            "sessionId": "b8ff30fc-2c5a-4b87-be07-f53c0f1981b1"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0186241,
+            "sessionId": "f7b31d42-63d9-4ee9-8dfd-c7f5618cb1ab"
+          }
+        ]
+      }
+    ]
   }
 }
