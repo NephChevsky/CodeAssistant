@@ -1,0 +1,367 @@
+{
+  "title": "Enforce phase order when starting tasks",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Add a phase-order guard to the orchestrator\u0027s spawn_implementer tool. A task is refused while any task of an earlier phase is not Done or Skipped, including during feedback rounds and in mixed batches. The plan validator now rejects dependsOn links pointing to a later phase and parallelWith links across phases, so new plans can always finish. The orchestrator and planner prompts and the README describe the rule. Focused tests cover the guard and the validator.",
+  "findings": [
+    "Tasks are only started by the orchestrator through OrchestratorTools.SpawnImplementerAsync (spawn_implementer). The web UI only starts whole runs; users never start individual tasks.",
+    "SpawnImplementerAsync already gathers rejection reasons (unknown or duplicate task, running, awaiting review, Done outside a feedback round, Skipped, unfinished dependsOn, missing parallelWith) under the _transition semaphore. It returns \u0027Rejected:\\n- ...\u0027 without spawning anything. There is no phase check today.",
+    "FeaturePlan.Phases is ordered; tasks have Status Todo/InProgress/Done/Failed/Skipped. A Done task reopened in a feedback round becomes InProgress when it is spawned.",
+    "FeaturePlanValidator checks that dependsOn/parallelWith ids exist (OrdinalIgnoreCase) but not their phases. It runs only from PlannerInteractionTools.SubmitPlan, so it affects new plans and revisions only.",
+    "ImplementationGitFixture builds single-phase plans only (a cached template keyed by the serialized plan). Many tests call new ImplementationGitFixture() with no arguments, so a second params constructor would be ambiguous; a static factory is needed.",
+    "The orchestrator system prompt says \u0027Use spawn_implementer in dependency order\u0027. README lines 50-56 describe the run rules. Planner.System.md lists the plan rules."
+  ],
+  "phases": [
+    {
+      "name": "Runtime enforcement",
+      "goal": "spawn_implementer refuses a task until every task of earlier phases is Done or Skipped.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Add phase-order guard to spawn_implementer",
+          "description": "In OrchestratorTools: build a phase index per task id once in the constructor, alongside _states (Dictionary\u003Cstring,int\u003E, StringComparer.Ordinal, from _workspace.Plan.Phases in order). In SpawnImplementerAsync, inside the existing per-id validation loop (under the _transition semaphore, next to the dependsOn check), add the phase check for each selected task. Collect the tasks of every phase with a lower index whose Status is not Done or Skipped, or that also appear in taskIds of the current call (a reopened task in the same batch is not finished yet). If any exist, add one error such as: $\u0022task \u0027{id}\u0027 cannot start before earlier phases are finished: {string.Join(\u0022, \u0022, blocking.Select(t =\u003E $\u0022\u0027{t.Id}\u0027 ({t.Status})\u0022))}.\u0022 Name the phase with its Name when present, otherwise \u0027phase N\u0027 (1-based). Keep the existing error aggregation, so nothing is spawned and no status changes when any error exists. Don\u0027t change other tools. Verify with: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests\u0022.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Tools/OrchestratorTools.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Support multi-phase plans in the git test fixture",
+          "description": "In ImplementationGitFixture, add \u0060public static ImplementationGitFixture WithPhases(params PlanPhase[] phases)\u0060. Use a static factory rather than a constructor, because many tests call \u0060new ImplementationGitFixture()\u0060 and a second params overload would be ambiguous. Refactor the existing constructors to delegate to a private constructor taking (bool commitPlan, List\u003CPlanPhase\u003E phases). Existing callers keep their single unnamed phase with the default T1/T2 tasks when none are given. Use the phases list in the template cache key and in BuildTemplate (FeaturePlan.Phases = phases), so plans with different phase layouts never share a template. Existing tests must still pass: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests|FullyQualifiedName~ImplementationWorkspaceTests\u0022.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04"
+          ]
+        },
+        {
+          "id": "T1.3",
+          "title": "Tests for phase-order enforcement",
+          "description": "In OrchestratorToolsTests, using ImplementationGitFixture.WithPhases with phase \u0027One\u0027 = [T1] and phase \u0027Two\u0027 = [T2] and OrchestratorToolsTestSupport.CreateAsync:\n(a) Spawn_RejectsTaskWhileEarlierPhaseUnfinished: spawn [\u0027T2\u0027] while T1 is Todo. The result starts with \u0027Rejected:\u0027 and contains \u0027T1\u0027, runner.PreviousReviews is empty, and T2 stays Todo. Then set T1 to Failed via workspace.SetStatusAsync; spawning T2 is still rejected.\n(b) [Theory] Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped(Done, Skipped): set T1\u0027s status with workspace.SetStatusAsync, then spawn [\u0027T2\u0027]. The result contains \u0027T2: completed\u0027.\n(c) Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase: set T1 and T2 Done, call tools.BeginFeedbackRound(), and spawn [\u0027T1\u0027] (accepted, pending review). Spawning [\u0027T2\u0027] is then rejected naming T1. Set runner.Verdict = Approve, call SpawnReviewerAsync(\u0027T1\u0027) and assert it is approved. Spawning [\u0027T2\u0027] is then accepted.\n(d) Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask: use phases [T1 with ParallelWith T2] / [T2] (a legacy plan the validator would now reject). Set both Done, call BeginFeedbackRound, and spawn [\u0027T1\u0027,\u0027T2\u0027]. The result is rejected naming T1, and the runner is not called.\nRun: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests\u0022.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1",
+            "T1.2"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plan validation and guidance",
+      "goal": "New plans can always finish under the phase rule, and the agents and the docs describe the rule.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Reject cross-phase links in FeaturePlanValidator",
+          "description": "In FeaturePlanValidator.Validate, build a map from task id to phase index (StringComparer.OrdinalIgnoreCase, first occurrence wins; duplicate ids are already reported). For each task, add an error for every dependsOn id whose phase index is greater than the task\u0027s own, e.g. \u0022task T1.2 depends on \u0027T2.1\u0027 from a later phase; a task can only depend on tasks of the same or an earlier phase.\u0022 Add one for every parallelWith id in a different phase, e.g. \u0022task T1.2 is parallelWith \u0027T2.1\u0027 from another phase; parallelWith may only link tasks of the same phase.\u0022 Skip unknown ids and self-references (already reported). Verify with: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Validation/FeaturePlanValidator.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1",
+            "T1.2",
+            "T2.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Validator tests for cross-phase links",
+          "description": "Create FeaturePlanValidatorTests.cs (xUnit) with a helper building an otherwise valid two-phase plan: title, summary, named phases, tasks with title, description and an AC id, and one AC with a complete test. Call Validate(plan) with no sandbox. Cases: valid baseline returns no errors; dependsOn on an earlier-phase task and parallelWith within the same phase return no errors; dependsOn on a later-phase task returns an error mentioning both ids and \u0027later phase\u0027; parallelWith across phases returns an error mentioning both ids. Run: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/FeaturePlanValidatorTests.cs"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T1.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-05"
+          ]
+        },
+        {
+          "id": "T2.3",
+          "title": "Document the phase rule in prompts and the README",
+          "description": "Orchestrator system prompt (Implementation.Orchestrator.System.md): state that tasks of a phase can only be spawned once every task of earlier phases is Done or Skipped, also during feedback rounds, and that spawn_implementer rejects them otherwise. Keep the existing \u0027dependency order\u0027 and parallelWith wording. Planner system prompt (Planner.System.md), in the Plan rules: add that phases run strictly in order (a phase starts only when every earlier task is Done or Skipped), dependsOn may only reference tasks of the same or an earlier phase, and parallelWith may only link tasks of the same phase. Keep the {{...}} placeholders. README run rules (around line 50-54): add one sentence on the phase-order rule and its feedback-round behavior. In the planning section, add a note on the validator rule. Verify the prompts still render: dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PromptLibraryTests|FullyQualifiedName~PlannerPromptsTests\u0022.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Prompts/Implementation.Orchestrator.System.md",
+            "CodeAssistant.Lib/Prompts/Planner.System.md",
+            "README.md"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1",
+            "T1.2",
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-06"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verification",
+      "goal": "The whole test suite passes with the new rule.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Run the full test suite",
+          "description": "Build the solution and run the full test suite once: dotnet test CodeAssistant.slnx. Fix any regressions caused by the phase guard, the fixture refactor or the validator rule, such as existing tests or fixtures with cross-phase links.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T1.3",
+            "T2.2",
+            "T2.3"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04",
+            "AC-05",
+            "AC-06"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a plan where a task of an earlier phase is Todo, InProgress, Failed or awaiting review, when the orchestrator calls spawn_implementer for a task of a later phase, then the call returns \u0027Rejected:\u0027 naming the unfinished earlier task(s), no implementer starts, and no status changes.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "integration",
+          "description": "Spawn_RejectsTaskWhileEarlierPhaseUnfinished: T2 (phase 2) is spawned while T1 (phase 1) is Todo, then Failed.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.Spawn_RejectsTaskWhileEarlierPhaseUnfinished\u0022",
+          "expectedResult": "Both calls return a result starting with \u0027Rejected:\u0027 and containing \u0027T1\u0027; the fake runner records no implementer call; T2 stays Todo."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given every task of earlier phases is Done or Skipped, when the orchestrator spawns a task of a later phase, then it is accepted and the implementer runs.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "integration",
+          "description": "Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped theory with T1 Done, then Skipped.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.Spawn_AllowsTaskOnceEarlierPhaseDoneOrSkipped\u0022",
+          "expectedResult": "For both statuses the result contains \u0027T2: completed\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given a feedback round where an earlier-phase task was reopened and not yet approved, when the orchestrator spawns a later-phase task, then it is rejected; once the reopened task is approved again, the later-phase task is accepted.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "integration",
+          "description": "Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.Spawn_FeedbackRoundReopenedEarlierTaskBlocksLaterPhase\u0022",
+          "expectedResult": "T2 spawn is rejected naming T1 while T1 awaits review; after T1 is approved, T2 spawn returns \u0027T2: completed\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given a single spawn_implementer call selecting an earlier-phase task and a later-phase task (for example an older plan with a cross-phase parallelWith link), when the call is made, then it is rejected because the earlier task is not finished, and no implementer starts.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "integration",
+          "description": "Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~OrchestratorToolsTests.Spawn_RejectsMixedPhaseBatchWithReopenedEarlierTask\u0022",
+          "expectedResult": "The result starts with \u0027Rejected:\u0027 and names T1; the fake runner records no implementer call."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given a plan submitted by the planner, when a task dependsOn a task of a later phase or is parallelWith a task of another phase, then validation returns an error naming both tasks; links to the same or earlier phases stay valid.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "unit",
+          "description": "FeaturePlanValidatorTests covering the valid baseline, earlier-phase dependsOn, same-phase parallelWith, later-phase dependsOn and cross-phase parallelWith.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlanValidatorTests\u0022",
+          "expectedResult": "Valid cases return no errors; the two invalid cases each return an error mentioning both task ids."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given the orchestrator and planner prompts and the README, when they are read, then they describe that phases run in order (earlier tasks Done or Skipped first, also during feedback) and the cross-phase link restrictions, and all prompts still render without unresolved placeholders.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "unit",
+          "description": "Prompt rendering tests still pass after the prompt edits.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PromptLibraryTests|FullyQualifiedName~PlannerPromptsTests\u0022",
+          "expectedResult": "All tests pass; no rendered prompt contains \u0027{{\u0027."
+        },
+        {
+          "id": "AT-06.2",
+          "kind": "manual",
+          "description": "Read Implementation.Orchestrator.System.md, Planner.System.md and README.md.",
+          "howToRun": "Open the three files and look for the phase-order rule.",
+          "expectedResult": "Each file states the phase-order rule; the planner prompt and README also state the dependsOn/parallelWith phase restrictions."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
+      "change": "modify",
+      "purpose": "spawn_implementer validation: add the phase-order guard."
+    },
+    {
+      "path": "CodeAssistant.Lib/Validation/FeaturePlanValidator.cs",
+      "change": "modify",
+      "purpose": "Reject later-phase dependsOn and cross-phase parallelWith."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/Implementation.Orchestrator.System.md",
+      "change": "modify",
+      "purpose": "Tell the orchestrator about the phase rule."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/Planner.System.md",
+      "change": "modify",
+      "purpose": "Tell the planner about phase ordering and link restrictions."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document the run and plan rules."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+      "change": "modify",
+      "purpose": "Add a WithPhases factory for multi-phase plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+      "change": "modify",
+      "purpose": "Phase-order enforcement tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/FeaturePlanValidatorTests.cs",
+      "change": "create",
+      "purpose": "Validator tests for cross-phase links."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs",
+      "change": "reference",
+      "purpose": "CreateAsync, FakeRunner and Task1/Task2 helpers used by the new tests."
+    },
+    {
+      "path": "CodeAssistant.Lib/Models/FeaturePlan.cs",
+      "change": "reference",
+      "purpose": "PlanPhase/PlanTask model."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/PlannerInteractionTools.cs",
+      "change": "reference",
+      "purpose": "submit_plan calls FeaturePlanValidator."
+    }
+  ],
+  "decisions": [
+    "An earlier phase is finished once every one of its tasks is Done or Skipped (same rule as dependsOn).",
+    "The rule also applies in feedback rounds: an earlier-phase task reopened (InProgress, Failed, or awaiting review) blocks spawning later-phase tasks until it is Done or Skipped again. Tasks that aren\u0027t reopened stay Done.",
+    "Inside one spawn_implementer batch, an earlier-phase task that is also selected counts as unfinished. This stops a reopened Done task from being spawned together with a later-phase task.",
+    "Enforcement is server-side in SpawnImplementerAsync, which returns a \u0027Rejected:\u0027 message naming the blocking tasks and their phase; no implementer starts.",
+    "FeaturePlanValidator rejects dependsOn links pointing to a task in a later phase, and parallelWith links between tasks of different phases. Saved plans aren\u0027t re-validated when a run starts or resumes.",
+    "No UI change: the web app doesn\u0027t let users start individual tasks."
+  ],
+  "outOfScope": [
+    "UI changes: users don\u0027t start individual tasks, and phases aren\u0027t shown as gates in the web app.",
+    "Re-validating already-saved plans when a run starts or resumes.",
+    "Changing the dependsOn, parallelWith, retry or skip semantics beyond the phase rule.",
+    "TUI changes."
+  ],
+  "furtherConsiderations": [
+    "Older saved plans with a cross-phase parallelWith or a dependsOn pointing to a later phase can get stuck at run time. A later improvement could check plans when a run starts and warn the user.",
+    "The web app could show locked phases visually in the run\u0027s task list."
+  ],
+  "costs": {
+    "planning": {
+      "total": 1.0544696,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.5706838
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.1211700
+        },
+        {
+          "phase": "design",
+          "cost": 0.3626158
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-03T16:02:24.5977209+01:00",
+      "sessionId": "78cabe4a-6c49-435a-8ddc-35725df2813d"
+    },
+    "implementation": []
+  }
+}
