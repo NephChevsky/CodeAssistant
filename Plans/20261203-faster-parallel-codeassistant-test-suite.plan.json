@@ -115,7 +115,7 @@
           "title": "Rewrite ImplementationGitFixture with per-process env and cached templates",
           "description": "Move \u0060ImplementationGitFixture\u0060 out of ImplementationWorkspaceTests.cs into a new file CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs and remove it from the old file. Keep its public surface: both constructors \u0060(params PlanTask[])\u0060 and \u0060(bool commitPlan, params PlanTask[])\u0060, Root (\u0060\u003Cparent\u003E/Repo\u0060), Options, Request, OpenAsync, ReadPlan, Git and Dispose.\n\nPer-process environment: add a static per-run root \u0060Path.Combine(Path.GetTempPath(), \u0022ImplementationTemplates-\u0022 \u002B Guid)\u0060, a shared \u0060empty\u0060 folder under it, and a static \u0060IReadOnlyDictionary\u003Cstring,string\u003E Environment\u0060 with GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=\u003Croot\u003E/no-global-config (a file that never exists), GIT_TERMINAL_PROMPT=0 and LC_ALL=C. Expose it as \u0060public IReadOnlyDictionary\u003Cstring,string\u003E GitEnvironment\u0060. Make the \u0060Git()\u0060 helper apply all four entries to \u0060info.Environment\u0060. Set \u0060Options.GitEnvironment = GitEnvironment\u0060. Make OpenAsync use \u0060new GitClient(GitEnvironment)\u0060 and add \u0060public GitClient CreateGitClient() =\u003E new(GitEnvironment);\u0060. Remove \u0060SetEnvironment\u0060, \u0060_environment\u0060 and the environment restore in Dispose.\n\nTemplates: add a \u0060static ConcurrentDictionary\u003Cstring, Lazy\u003Cstring\u003E\u003E\u0060. The key is \u0060commitPlan \u002B \u0022|\u0022 \u002B FeaturePlanJson.Serialize(\u003Ctasks-only plan\u003E)\u0060, built from the same default tasks (T1 \u0027One\u0027, T2 \u0027Two\u0027) when none are given. Use LazyThreadSafetyMode.ExecutionAndPublication. Each value builds a template repo once at \u0060\u003Croot\u003E/\u003Cn\u003E/Repo\u0060 with exactly today\u0027s steps: init -b main --template=\u003Cempty\u003E; the same 8 local config values, with hooksPath/excludesFile/attributesFile pointing into the shared \u0060empty\u0060 folder; task.txt/other.txt \u0027initial\\n\u0027; add/commit \u0027initial\u0027; Plans/feature.plan.md \u0027# Test plan\\n\u0027 and feature.plan.json with Title \u0027Test plan\u0027, RepositoryRoot = template repo path and the given tasks; when commitPlan, add Plans \u002B commit \u0027save plan\u0027. The value is the template repo path.\n\nIn the constructor, copy the template directory tree recursively (directories and files, including .git) into \u0060\u003Cparent\u003E/Repo\u0060. Then set Request (RepositoryRoot = Root, PlanMarkdownPath = Root/Plans/feature.plan.md) and Options (WorktreesRoot = \u003Cparent\u003E/worktrees, GitEnvironment). On failure keep the existing catch \u2192 Dispose \u2192 rethrow.\n\nRegister one \u0060AppDomain.CurrentDomain.ProcessExit\u0060 handler, best effort and swallowing IO/UnauthorizedAccess errors, that clears file attributes and deletes the template root. Dispose still clears ReadOnly attributes before deleting \u0060\u003Cparent\u003E\u0060, because copied git objects are read-only. Move \u0060FileLinkFactAttribute\u0060 only if needed; it may stay in ImplementationWorkspaceTests.cs.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs"
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.1621371,
+        "total": 3.4538301,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.5044734,
+            "cost": 1.0561928,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -886,6 +886,50 @@
             "reasoningEffort": "medium",
             "cost": 0.0255843,
             "sessionId": "0883d40d-25c8-4cf1-946d-a073624a2188"
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.6706372,
+            "sessionId": "f44fd8df-db6d-41ca-93c1-c8767c514ace"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.5159314,
+            "sessionId": "de02e65a-70a8-4f3d-bb56-e9dad7bb4e8a"
+          },
+          {
+            "agentId": "impl-15",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.3461036,
+            "sessionId": "e9f43a61-bfbd-46a6-a9df-ec7f80bb94c3"
+          },
+          {
+            "agentId": "review-16",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2073014,
+            "sessionId": "4169f5a8-e0ef-41b3-a2a2-681a528f3590"
           }
         ]
       }
