@@ -1,0 +1,744 @@
+{
+  "title": "Faster parallel CodeAssistant test suite",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Make CodeAssistant.WebApp.Tests at least 50% faster without losing coverage. GitClient gets an optional per-process environment, set through an internal ImplementationOptions.GitEnvironment property, and ImplementationWorkspace\u0027s own git runner goes through it. ImplementationGitFixture then passes the GIT_* variables and LC_ALL=C to each git process instead of mutating process-wide environment variables, so the DisableParallelization collection can be removed. The fixture copies cached, prebuilt template repositories, so it starts no git process per test. The big git test classes are split so xUnit v2, which parallelizes per class, can run them in parallel. Two theories lose redundant cases and two identical runner scenarios become one. The CommandRunner timeout test stops waiting a fixed 6 s. xunit.runner.json, a README Testing section and a planner rule for targeted test runs complete the work. Production behaviour does not change when no git environment is injected.",
+  "findings": [
+    "ImplementationGitFixture (ImplementationWorkspaceTests.cs:725-812) mutates process-wide GIT_CONFIG_NOSYSTEM, GIT_CONFIG_GLOBAL, GIT_TERMINAL_PROMPT and LC_ALL. Per test it runs about 13-15 git processes: init, 8 config, add, commit, and add \u002B commit for the plan. Its Git() helper passes the 3 GIT_* variables per process but not LC_ALL.",
+    "The [CollectionDefinition(\u0022Isolated git environment\u0022, DisableParallelization = true)] collection (ImplementationWorkspaceTests.cs:722) holds ImplementationWorkspaceTests (~45 cases), ImplementationRunnerTests (8), OrchestratorToolsTests (12), BranchComparerTests (9) and AssistantHubCompareTests (4).",
+    "xUnit 2.9.3 runs collections (by default, one per class) in parallel but the tests inside a class one after another. Without splitting, ImplementationWorkspaceTests would stay a long serial lane.",
+    "GitClient sends every call through a private static RunAsync with no environment hook. GetIdentityOptionsAsync and ConflictedFilesAsync are static too.",
+    "ImplementationWorkspace has a second git runner, static GitOutputAsync (line 753). It is used by ListWorktreePathsAsync, ValidateExistingWorktreeAsync, HasMergeHeadAsync, MergeAsync, IntegrateTaskAsync and ResetProtectedPathsAsync. Its semantics (--literal-pathspecs; GitException(\u0027Git exited with code N.\u0027, stdout\u002Bstderr); returns stdout) match GitClient.RunAsync \u002B EnsureSuccess.",
+    "ImplementationRunner.RunAsync and BranchComparer create \u0060new GitClient()\u0060 themselves. Both are DI singletons with public constructors that take ImplementationOptions. Lib grants InternalsVisibleTo to CodeAssistant.WebApp.Tests.",
+    "Tests assert English git output (e.g. \u0027CONFLICT\u0027), so LC_ALL=C must be passed to every git process the tests trigger.",
+    "No implementation code reads FeaturePlan.RepositoryRoot; ImplementationWorkspace uses ImplementationRequest.RepositoryRoot.",
+    "CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime takes ~9 s: a 1 s control child, a 1 s timeout on a 5 s child, then a fixed Task.Delay(6 s). The child PID is already captured from the output.",
+    "Run_RejectsThenApprovesAndMergesOnlyReviewedTask and Run_EmitsExactlyOneEventPerStatusTransition run the same ~5 s scenario. The exact-events assertion is strictly stronger than the deduplicated one.",
+    "Merge_SubstantiveJsonEdit: when staged, the working file carries the same substantive edit, so all 4 cases are caught by the working-tree NormalizePlan check (ImplementationWorkspace.cs:505). The staged-only path is covered by Merge_IndexOnlySubstantiveEditIsNotOverwritten. Merge_EditedOriginalMarkdown takes the same hash-object path whatever commitPlan is.",
+    "Merge_UncommittedPlanVersionsAreReplacedOnSuccess and Merge_ConflictRestoresPlanFilesAndIndex (commitPlan x stagePlan) cover 4 distinct backup/restore states each: untracked, staged-new, tracked-unstaged and tracked-staged, restored via update-index --force-remove or --cacheinfo. Merge_StatusOnlyOriginalJsonEditIsAllowed(staged) and Merge_DeletedTrackedJson(conflict) also hit distinct paths.",
+    "There is no xunit.runner.json, no README Testing section, and no planner guidance on targeted test runs (CodeAssistant.Lib/Prompts/Planner.System.md)."
+  ],
+  "phases": [
+    {
+      "name": "Phase 1 - Baseline",
+      "goal": "Record the current per-test durations before any change.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Capture baseline timings",
+          "description": "Stop the running WebApp and close Visual Studio debug sessions that lock build outputs. Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060, then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=baseline.trx\u0022\u0060. Record the total duration, the pass/skip counts (expected 199 passed / 3 skipped) and the 20 slowest tests from the trx file. Keep the trx outside the repository, e.g. in the TestResults folder, which must not be committed. This data is the reference for AC-05.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [],
+          "parallelWith": [
+            "T5.1",
+            "T6.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-05"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 - Injectable git environment (production)",
+      "goal": "Every production git process can receive an optional environment; behaviour is unchanged when none is given.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "GitClient optional environment and OutputAsync",
+          "description": "In CodeAssistant.Lib/Implementation/GitClient.cs make GitClient take an optional constructor parameter \u0060IReadOnlyDictionary\u003Cstring, string\u003E? environment = null\u0060, stored in a private readonly field, for example as a primary constructor. Turn \u0060RunAsync\u0060, \u0060GetIdentityOptionsAsync\u0060 and \u0060ConflictedFilesAsync\u0060 from static into instance methods. In RunAsync, after creating the ProcessStartInfo and before Process.Start, copy every entry with \u0060info.Environment[key] = value\u0060 when the field is non-null. Keep the \u0060--literal-pathspecs\u0060 argument, EnsureSuccess and the exception messages identical. Add \u0060internal async Task\u003Cstring\u003E OutputAsync(string dir, IEnumerable\u003Cstring\u003E arguments) =\u003E (await RunAsync(dir, arguments)).StandardOutput;\u0060, which throws GitException on a non-zero exit like the old ImplementationWorkspace.GitOutputAsync. Existing \u0060new GitClient()\u0060 call sites must still compile and behave the same.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/GitClient.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Route ImplementationWorkspace git calls through GitClient",
+          "description": "In CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs, delete the static \u0060GitOutputAsync\u0060 (lines ~753-765) and replace every call with \u0060_git.OutputAsync(...)\u0060. In static contexts, use the GitClient parameter instead. Change \u0060ListWorktreePathsAsync(string repositoryRoot)\u0060 to take \u0060GitClient git\u0060 as its first parameter and update its callers: ValidateExistingWorktreeAsync (pass \u0060git\u0060), GetOrCreateTaskWorktreeAsync, DiscardTaskCoreAsync and CleanupTaskWorktreesAsync (pass \u0060_git\u0060). Turn \u0060HasMergeHeadAsync\u0060 into an instance method using \u0060_git\u0060. In \u0060ValidateExistingWorktreeAsync\u0060, use the \u0060git\u0060 parameter for the rev-parse calls. Remove \u0060using System.Diagnostics;\u0060 if it becomes unused. Do not change argument lists, call order or error handling (catch GitException stays as is).",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T2.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T2.3",
+          "title": "Internal ImplementationOptions.GitEnvironment used by runner and comparer",
+          "description": "Add \u0060internal IReadOnlyDictionary\u003Cstring, string\u003E? GitEnvironment { get; set; }\u0060 to CodeAssistant.Lib/Implementation/ImplementationOptions.cs. Document it as: extra environment variables for every git process the library starts; null in production; set by tests; not bound from configuration. In ImplementationRunner.RunAsync replace \u0060GitClient git = new();\u0060 with \u0060GitClient git = new(options.GitEnvironment);\u0060. In BranchComparer replace \u0060private readonly GitClient _git = new();\u0060 with \u0060new(options.GitEnvironment)\u0060, capturing the primary constructor parameter. Leave CodeAssistantServiceCollectionExtensions and the public constructors unchanged.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
+            "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+            "CodeAssistant.Lib/Implementation/BranchComparer.cs"
+          ],
+          "dependsOn": [
+            "T2.1"
+          ],
+          "parallelWith": [
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 - Isolated, cheap, parallel-safe fixture",
+      "goal": "The fixture stops mutating the process environment, starts no git process per test, and the serial collection is removed.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Rewrite ImplementationGitFixture with per-process env and cached templates",
+          "description": "Move \u0060ImplementationGitFixture\u0060 out of ImplementationWorkspaceTests.cs into a new file CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs and remove it from the old file. Keep its public surface: both constructors \u0060(params PlanTask[])\u0060 and \u0060(bool commitPlan, params PlanTask[])\u0060, Root (\u0060\u003Cparent\u003E/Repo\u0060), Options, Request, OpenAsync, ReadPlan, Git and Dispose.\n\nPer-process environment: add a static per-run root \u0060Path.Combine(Path.GetTempPath(), \u0022ImplementationTemplates-\u0022 \u002B Guid)\u0060, a shared \u0060empty\u0060 folder under it, and a static \u0060IReadOnlyDictionary\u003Cstring,string\u003E Environment\u0060 with GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=\u003Croot\u003E/no-global-config (a file that never exists), GIT_TERMINAL_PROMPT=0 and LC_ALL=C. Expose it as \u0060public IReadOnlyDictionary\u003Cstring,string\u003E GitEnvironment\u0060. Make the \u0060Git()\u0060 helper apply all four entries to \u0060info.Environment\u0060. Set \u0060Options.GitEnvironment = GitEnvironment\u0060. Make OpenAsync use \u0060new GitClient(GitEnvironment)\u0060 and add \u0060public GitClient CreateGitClient() =\u003E new(GitEnvironment);\u0060. Remove \u0060SetEnvironment\u0060, \u0060_environment\u0060 and the environment restore in Dispose.\n\nTemplates: add a \u0060static ConcurrentDictionary\u003Cstring, Lazy\u003Cstring\u003E\u003E\u0060. The key is \u0060commitPlan \u002B \u0022|\u0022 \u002B FeaturePlanJson.Serialize(\u003Ctasks-only plan\u003E)\u0060, built from the same default tasks (T1 \u0027One\u0027, T2 \u0027Two\u0027) when none are given. Use LazyThreadSafetyMode.ExecutionAndPublication. Each value builds a template repo once at \u0060\u003Croot\u003E/\u003Cn\u003E/Repo\u0060 with exactly today\u0027s steps: init -b main --template=\u003Cempty\u003E; the same 8 local config values, with hooksPath/excludesFile/attributesFile pointing into the shared \u0060empty\u0060 folder; task.txt/other.txt \u0027initial\\n\u0027; add/commit \u0027initial\u0027; Plans/feature.plan.md \u0027# Test plan\\n\u0027 and feature.plan.json with Title \u0027Test plan\u0027, RepositoryRoot = template repo path and the given tasks; when commitPlan, add Plans \u002B commit \u0027save plan\u0027. The value is the template repo path.\n\nIn the constructor, copy the template directory tree recursively (directories and files, including .git) into \u0060\u003Cparent\u003E/Repo\u0060. Then set Request (RepositoryRoot = Root, PlanMarkdownPath = Root/Plans/feature.plan.md) and Options (WorktreesRoot = \u003Cparent\u003E/worktrees, GitEnvironment). On failure keep the existing catch \u2192 Dispose \u2192 rethrow.\n\nRegister one \u0060AppDomain.CurrentDomain.ProcessExit\u0060 handler, best effort and swallowing IO/UnauthorizedAccess errors, that clears file attributes and deletes the template root. Dispose still clears ReadOnly attributes before deleting \u0060\u003Cparent\u003E\u0060, because copied git objects are read-only. Move \u0060FileLinkFactAttribute\u0060 only if needed; it may stay in ImplementationWorkspaceTests.cs.",
+          "complexity": "high",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs"
+          ],
+          "dependsOn": [
+            "T2.2",
+            "T2.3"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-04",
+            "AC-06"
+          ]
+        },
+        {
+          "id": "T3.2",
+          "title": "Remove serial collection and add xunit.runner.json",
+          "description": "Delete \u0060[CollectionDefinition(\u0022Isolated git environment\u0022, DisableParallelization = true)] IsolatedGitEnvironmentCollection\u0060 from ImplementationWorkspaceTests.cs. Remove \u0060[Collection(\u0022Isolated git environment\u0022)]\u0060 from ImplementationWorkspaceTests, ImplementationRunnerTests, OrchestratorToolsTests, BranchComparerTests and AssistantHubCompareTests. In OrchestratorToolsTests, replace \u0060new GitClient()\u0060 (ParallelSpawns test, line ~48) with \u0060repo.CreateGitClient()\u0060. Create CodeAssistant.WebApp.Tests/xunit.runner.json with \u0060{\u0022$schema\u0022: \u0022https://xunit.net/schema/current/xunit.runner.schema.json\u0022, \u0022parallelizeTestCollections\u0022: true, \u0022maxParallelThreads\u0022: 0}\u0060. Add \u0060\u003CContent Include=\u0022xunit.runner.json\u0022 CopyToOutputDirectory=\u0022PreserveNewest\u0022 /\u003E\u0060 to the test csproj in a new ItemGroup. Check with grep that no test still reads or relies on process-wide GIT_* or LC_ALL variables.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+            "CodeAssistant.WebApp.Tests/BranchComparerTests.cs",
+            "CodeAssistant.WebApp.Tests/AssistantHubCompareTests.cs",
+            "CodeAssistant.WebApp.Tests/xunit.runner.json",
+            "CodeAssistant.WebApp.Tests/CodeAssistant.WebApp.Tests.csproj"
+          ],
+          "dependsOn": [
+            "T3.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-06",
+            "AC-09"
+          ]
+        },
+        {
+          "id": "T3.3",
+          "title": "GitClient environment injection tests",
+          "description": "Create CodeAssistant.WebApp.Tests/GitClientTests.cs (no collection attribute) with 2 focused tests using ImplementationGitFixture.\n(1) \u0060InjectedEnvironment_AppliesToCommandsWithoutChangingProcessEnvironment\u0060: build \u0060new GitClient(new Dictionary\u003Cstring,string\u003E(repo.GitEnvironment) { [\u0022GIT_AUTHOR_NAME\u0022] = \u0022Injected Author\u0022 })\u0060, modify task.txt, call \u0060CommitAsync(repo.Root, [\u0022task.txt\u0022], \u0022msg\u0022)\u0060 and assert \u0060repo.Git(repo.Root, \u0022log\u0022, \u0022-1\u0022, \u0022--format=%an\u0022).Trim() == \u0022Injected Author\u0022\u0060. Also assert \u0060Environment.GetEnvironmentVariable(\u0022GIT_AUTHOR_NAME\u0022)\u0060 is unchanged from its value before the test (normally null).\n(2) \u0060OutputAsync_UsesInjectedEnvironmentAndThrowsGitExceptionOnFailure\u0060: assert \u0060await git.OutputAsync(repo.Root, [\u0022var\u0022, \u0022GIT_AUTHOR_IDENT\u0022])\u0060 starts with \u0022Injected Author \u003C\u0022, and \u0060OutputAsync(repo.Root, [\u0022rev-parse\u0022, \u0022--verify\u0022, \u0022no-such-ref\u0022])\u0060 throws GitException.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/GitClientTests.cs"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T4.1",
+            "T4.2",
+            "T4.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-02"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 4 - Split classes and collapse redundant cases",
+      "goal": "Let the git tests run in parallel lanes and remove only redundant cases.",
+      "tasks": [
+        {
+          "id": "T4.1",
+          "title": "Split ImplementationWorkspaceTests and reduce two theories",
+          "description": "Split ImplementationWorkspaceTests.cs into 5 public sealed classes, moving test bodies unchanged.\n- ImplementationWorkspaceTests (existing file): Open_CreatesBranchWorktreeAndCommitsPlan, Open_AgainResumesAndResetsOnlyInProgress, Open_RejectsLinkedPlansDirectory, Open_RejectsLinkedJsonFile, Open_RejectsCheckedOutPlansLinkBeforeCopy, Open_RejectsCheckedOutPlanFileLinkBeforeCopy, Open_RejectsWorktreeParentLinkBeforeCreation, Open_ResumeAppendsRunCostsAndKeepsEarlierRuns, BranchDiff_IncludesAllBranchCommitsAndHonorsPathFilter, plus the private helpers RejectLinkedPlansAsync, RejectCheckedOutLinkAsync and CreateDirectoryLink, and FileLinkFactAttribute.\n- ImplementationWorkspaceMergeGuardTests.cs: Merge_SubstantiveJsonEditBlocksAndPreservesWorkingTreeAndIndex, Merge_UnstagedEditCapturedBeforeRunSucceeds, Merge_IndexOnlySubstantiveEditIsNotOverwritten, Merge_StatusOnlyOriginalJsonEditIsAllowed, Merge_CostOnlyOriginalJsonEditIsAllowed, Merge_StagedMarkdownEditBlocksEvenIfWorkingFileMatches, Merge_StagedMarkdownDeletionBlocksAndPreservesIndex, Merge_StagedMarkdownModeChangeBlocksAndPreservesIndex, Merge_EditedOriginalMarkdownBlocksAndIsPreserved.\n- ImplementationWorkspaceMergeSuccessTests.cs: Merge_CreatesMergeCommitAndRemovesWorktreeAndBranch, Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput, Merge_FreshUntrackedSavedPlanSucceeds, Merge_UncommittedPlanVersionsAreReplacedOnSuccess (all 4 cases), Merge_RemovesRemainingTaskWorktreesAndPlanDirectory.\n- ImplementationWorkspaceMergeConflictTests.cs: Merge_DeletedTrackedJsonIsRestoredOnFailureAndReplacedOnSuccess (both cases), Merge_UnrelatedOverlapStillBlocksWithoutTouchingPlan, Merge_ConflictRestoresPlanFilesAndIndex (all 4 cases), Merge_ConflictAbortsAndKeepsWorktree.\n- ImplementationWorkspaceTaskWorktreeTests.cs: GetOrCreateTaskWorktree_CreatesPathAndBranchFromRunHeadAndIsIdempotent, IntegrateTask_CreatesSingleCommitWithFileAndPlanAndRemovesTaskWorktreeAndBranch, IntegrateTask_ConflictLeavesMarkersInTaskWorktreeAndSucceedsAfterResolution, DiscardTask_RemovesWorktreeAndBranch, Open_ResumeKeepsTodoTaskWorktreeAndRemovesDoneTaskLeftovers.\nReductions:\n(a) Merge_SubstantiveJsonEdit keeps only \u0060[InlineData(false, false)]\u0060 and \u0060[InlineData(true, true)]\u0060, with the comment: both edit kinds and the staged state are caught by the same working-tree check; the staged-only path is covered by Merge_IndexOnlySubstantiveEditIsNotOverwritten.\n(b) Merge_EditedOriginalMarkdown keeps only \u0060[InlineData(true)]\u0060, with a short comment that tracked/untracked plans take the same hash-object path; turning it into a Fact with commitPlan:true is also fine.\nKeep all assertions.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeSuccessTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeConflictTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTaskWorktreeTests.cs"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T4.2",
+            "T4.3",
+            "T3.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-05",
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T4.2",
+          "title": "Split ImplementationRunnerTests and merge duplicate scenario",
+          "description": "Move the shared members of ImplementationRunnerTests into a new internal file CodeAssistant.WebApp.Tests/ImplementationRunnerTestSupport.cs: the constants Finding/Content/ReportBody, CreateRepo, CreateRunner, AssertModel, AssertSessionCost and the nested RecordingInteraction and ScriptedLLMService (\u002B ScriptedSession) types. Make them internal, e.g. an \u0060internal static class ImplementationRunnerTestSupport\u0060 with internal sealed nested types; adjust visibility only, not behaviour.\nImplementationRunnerTests keeps Run_RejectsThenApprovesAndMergesOnlyReviewedTask, Run_ImplementerWorksInTaskWorktreeAndMergeCleansUp and Run_ReviewsAndKeepsUncommittedWorkAfterMerge.\nNew ImplementationRunnerAgentTests.cs gets Run_ReportsNonCompletingImplementerAfterReminders, Run_ForwardsAgentReasoningWithAgentId, Run_GeneratesReportWithSessionRootsBeforeApproval and Run_GeneratesReportWhenSessionLogsAreUnavailable.\nMerge Run_EmitsExactlyOneEventPerStatusTransition into Run_RejectsThenApprovesAndMergesOnlyReviewedTask. Inline RunReviewedTask and always assert \u0060Assert.Equal(new[] { \u0022status:Todo\u0022, \u0022status:InProgress\u0022, \u0022status:Done\u0022 }, statuses)\u0060, the exact form, which implies the deduplicated form. Keep every other assertion and delete the \u0060assertExactEvents\u0060 parameter.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerTestSupport.cs"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T4.1",
+            "T4.3",
+            "T3.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-05",
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T4.3",
+          "title": "Split OrchestratorToolsTests",
+          "description": "Move Task1, Task2, Report, CreateAsync and the nested FakeRunner and RecordingInteraction types into a new internal file CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs, adjusting visibility only.\nOrchestratorToolsTests keeps Spawn_RejectsUnfinishedDependencyAndMissingParallelLink, ParallelSpawns_ReachBarrierAndBothWritesAreAccepted (using repo.CreateGitClient()), ApproveOverlappingTaskReturnsConflictAndRespawnReceivesIt, ReviewerWithoutPendingReportIsRejected, ApproveCommitsTaskChangesAndDoneStatusOnRunBranch, ThreeRejectsFailAndRetryReceivesFindingsWithResetAttempts and IncompleteReportLeavesInProgressAndDoesNotConsumeReviewAttempt.\nNew OrchestratorToolsCompletionTests.cs gets SkipOnlyFailed_RemovesTaskWorktreeAndPersistsSkipped, CompleteRunRejectsTodoAndDoneCanReopenOnlyInFeedbackRound, CompleteRunRejectsUntrackedNonIgnoredFileInRunWorktree, CompleteRunIgnoresIgnoredFilesAndPlanFiles and CompleteRunRejectsWhenRunWorktreeCannotBeInspected.\nTest bodies and assertions stay unchanged.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T4.1",
+            "T4.2",
+            "T3.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-05"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 5 - Faster timeout test",
+      "goal": "Cut CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime from ~9 s to a few seconds while still proving the child tree is killed.",
+      "tasks": [
+        {
+          "id": "T5.1",
+          "title": "Shorten the timeout test and poll the child PID",
+          "description": "In CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime:\n- Let ChildCommand take milliseconds: Windows \u0060Start-Sleep -Milliseconds {ms}\u0060; Unix \u0060sleep {ms/1000.0 formatted with InvariantCulture}\u0060.\n- The control run uses ~300 ms with the 15 s timeout and still asserts that the marker is created.\n- The killed run uses a 3000 ms child with the existing 1 s CommandRunner timeout, keeping the TimedOut, null ExitCode, elapsed InRange and PID-capture assertions.\n- Replace \u0060await Task.Delay(TimeSpan.FromSeconds(6))\u0060 with a bounded wait until the child PID is gone. Use \u0060Process.GetProcessById(childPid)\u0060; ArgumentException means it is gone. If it is found and its StartTime is earlier than the killed run\u0027s start, WaitForExitAsync with a 5 s timeout and fail if it is still alive. If its StartTime is later, the PID was reused and counts as gone.\n- Then \u0060Assert.False(File.Exists(marker))\u0060. A dead child cannot create the marker later, so no fixed wait is needed.\nProduction CommandRunner is not changed.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp.Tests/CommandRunnerTests.cs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T2.1",
+            "T6.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-08"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 6 - Developer and planner workflow",
+      "goal": "Document fast test usage and steer the planner toward targeted test runs.",
+      "tasks": [
+        {
+          "id": "T6.1",
+          "title": "README Testing section",
+          "description": "Add a \u0060## Testing\u0060 section to README.md before \u0060## Releases\u0060. Cover:\n- Tests live in CodeAssistant.WebApp.Tests (xUnit), need \u0060git\u0060 on PATH, create isolated temporary repositories and run test classes in parallel (xunit.runner.json).\n- Build once with \u0060dotnet build CodeAssistant.WebApp.Tests\u0060, then run \u0060dotnet test CodeAssistant.WebApp.Tests --no-build\u0060 to avoid repeated builds.\n- Run a fast subset with \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~BranchComparerTests\u0022\u0060 (class or method name).\n- Get per-test durations with \u0060--logger \u0022trx;LogFileName=t.trx\u0022\u0060.\n- Stop the running WebApp and Visual Studio debug sessions before building; locked outputs cause MSB3026 copy retries (~10 s).\n- During implementation, run targeted filters for intermediate steps and the full suite once at the end.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [
+            "T3.2"
+          ],
+          "parallelWith": [
+            "T4.1",
+            "T4.2",
+            "T4.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-09"
+          ]
+        },
+        {
+          "id": "T6.2",
+          "title": "Planner rule for targeted test runs",
+          "description": "In CodeAssistant.Lib/Prompts/Planner.System.md, add a bullet under \u0027Plan rules\u0027 after the acceptance-test bullet: \u0022Test runs in task descriptions and howToRun: intermediate tasks verify with targeted test runs (for example \u0060dotnet test --filter \\\u0022FullyQualifiedName~ClassName\\\u0022\u0060 or the repository\u0027s equivalent); require the full test suite only once, in the final verification task.\u0022 Do not introduce new \u0060{{placeholders}}\u0060. The embedded prompt is updated automatically for unedited extracted copies.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Prompts/Planner.System.md"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [
+            "T5.1",
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-10"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 7 - Verification",
+      "goal": "Prove the suite still passes, is at least 50% faster and stays deterministic in parallel.",
+      "tasks": [
+        {
+          "id": "T7.1",
+          "title": "Measure and check for flakiness",
+          "description": "After all other tasks:\n1. Build once (\u0060dotnet build CodeAssistant.WebApp.Tests\u0060) with the WebApp and VS stopped.\n2. Run \u0060dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=after-N.trx\u0022\u0060 3 times in a row (N=1..3).\n3. Each run must report 197 passed / 3 skipped (the skip count depends on symlink privileges, as at baseline) with 0 failures.\n4. Compare the total and per-test durations with the T1.1 baseline: the total must drop by at least 50%.\n5. Check the temp folder for leftover ImplementationTests-* / ImplementationTemplates-* directories after the runs.\n6. If any run fails or times out under parallel load, investigate shared state first, then tune maxParallelThreads (e.g. 4) before weakening any assertion.\nReport the numbers in the PR description.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T3.3",
+            "T4.1",
+            "T4.2",
+            "T4.3",
+            "T5.1",
+            "T6.1",
+            "T6.2"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-05",
+            "AC-06"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given the changed test project, when the full suite runs, then it reports 197 passed / 3 skipped and 0 failed: the 199 previously passing tests minus the 4 documented removed cases plus 2 new GitClient tests.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "integration",
+          "description": "Run the full test suite.",
+          "howToRun": "dotnet build CodeAssistant.WebApp.Tests \u0026\u0026 dotnet test CodeAssistant.WebApp.Tests --no-build",
+          "expectedResult": "Passed: 197, Skipped: 3, Failed: 0."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given ImplementationGitFixture and GitClient, when tests run git, then the GIT_CONFIG_NOSYSTEM/GIT_CONFIG_GLOBAL/GIT_TERMINAL_PROMPT/LC_ALL values reach each git process per process (fixture helper, GitClient, ImplementationWorkspace, ImplementationRunner, BranchComparer), the process-wide environment is never modified for git, and the DisableParallelization collection no longer exists.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "GitClientTests: an injected GIT_AUTHOR_NAME sets the commit author and the \u0060git var GIT_AUTHOR_IDENT\u0060 output, and the process environment variable is unchanged.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~GitClientTests\u0022",
+          "expectedResult": "Both tests pass."
+        },
+        {
+          "id": "AT-02.2",
+          "kind": "manual",
+          "description": "Search the test project and Lib for process-wide git environment mutation and the serial collection.",
+          "howToRun": "grep for \u0060SetEnvironmentVariable\u0060, \u0060DisableParallelization\u0060, \u0060Isolated git environment\u0060 and \u0060ProcessStartInfo(\u0022git\u0022)\u0060 in CodeAssistant.WebApp.Tests and CodeAssistant.Lib.",
+          "expectedResult": "SetEnvironmentVariable appears only in CommandRunnerTests/WritableRepositoryToolsTests (ConnectionStrings secrets); no DisableParallelization or collection name remains; the only git ProcessStartInfo in Lib is in GitClient.RunAsync."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given production code with no injected environment (DI registrations unchanged, GitEnvironment null), when git operations run, then commands, arguments, error messages and outcomes are identical to before.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "manual",
+          "description": "Review the Lib diff.",
+          "howToRun": "git diff main -- CodeAssistant.Lib/Implementation CodeAssistant.Lib/CodeAssistantServiceCollectionExtensions.cs",
+          "expectedResult": "The only changes are the optional GitClient constructor parameter and environment loop, static-to-instance conversions, OutputAsync replacing GitOutputAsync with identical args and exceptions, the internal GitEnvironment property, and \u0060new GitClient(options.GitEnvironment)\u0060 at 2 sites. Public constructors and DI are unchanged."
+        },
+        {
+          "id": "AT-03.2",
+          "kind": "integration",
+          "description": "Tests that use \u0060new GitClient()\u0060 without an environment still pass.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~WritableRepositoryToolsTests\u0022",
+          "expectedResult": "All pass."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given cached templates, when a git fixture is created after its template exists, then no git process runs during fixture setup and each test still gets its own temp directory, repo and worktrees root.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "integration",
+          "description": "Compare per-test durations of light git tests (e.g. BranchComparerTests.Compare_SameBranch_IsEmpty, OrchestratorToolsTests.ReviewerWithoutPendingReportIsRejected) in the trx against baseline.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~BranchComparerTests|FullyQualifiedName~OrchestratorToolsTests\u0022 --logger \u0022trx;LogFileName=fixture.trx\u0022",
+          "expectedResult": "Apart from the first test per template key, light tests no longer carry the ~1-1.5 s fixture setup seen at baseline; all pass."
+        },
+        {
+          "id": "AT-04.2",
+          "kind": "manual",
+          "description": "Review ImplementationGitFixture.",
+          "howToRun": "Read CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+          "expectedResult": "The constructor only copies a cached template (Lazy per key) into a per-test Guid directory and runs no git command."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given the T1.1 baseline, when the full suite runs after the changes, then the total duration is at most 50% of the baseline.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "integration",
+          "description": "Compare the total trx durations of baseline and after runs.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=after.trx\u0022 and compare its Times start/finish with baseline.trx",
+          "expectedResult": "After duration \u003C= 0.5 x baseline duration (baseline ~2m47s)."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given parallel execution (xunit.runner.json, no serial collection), when the full suite runs 3 times in a row, then every run passes with the same counts and no temp directories leak.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "integration",
+          "description": "Three consecutive full runs.",
+          "howToRun": "for 1..3: dotnet test CodeAssistant.WebApp.Tests --no-build --logger \u0022trx;LogFileName=after-N.trx\u0022",
+          "expectedResult": "3/3 runs: 197 passed, 3 skipped, 0 failed; no ImplementationTests-* or ImplementationTemplates-* folders left in %TEMP%."
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "Given the removed and merged test cases, when reviewing the diff, then each removal is justified in code or the plan and the remaining tests still assert every distinct behaviour: exact status events, both substantive edit kinds, staged index preservation, and edited-markdown blocking.",
+      "tests": [
+        {
+          "id": "AT-07.1",
+          "kind": "manual",
+          "description": "Review the theory/fact diff of the workspace and runner tests.",
+          "howToRun": "git diff main -- CodeAssistant.WebApp.Tests",
+          "expectedResult": "Only Run_EmitsExactlyOneEventPerStatusTransition (merged, exact-events assertion kept), Merge_SubstantiveJsonEdit cases (false,true) and (true,false), and Merge_EditedOriginalMarkdown(false) were removed, each with a justification comment. All other assertions are unchanged."
+        },
+        {
+          "id": "AT-07.2",
+          "kind": "integration",
+          "description": "Run the affected classes.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~ImplementationWorkspace|FullyQualifiedName~ImplementationRunner\u0022",
+          "expectedResult": "All pass."
+        }
+      ]
+    },
+    {
+      "id": "AC-08",
+      "description": "Given CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime, when it runs, then it completes in well under the previous ~9 s (target \u003C= 4 s) and still fails if the child process tree is not killed.",
+      "tests": [
+        {
+          "id": "AT-08.1",
+          "kind": "integration",
+          "description": "Run the test and read its duration.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~CommandRunnerTests.Timeout_KillsTheChildTreeWithinBoundedTime\u0022 --logger \u0022trx;LogFileName=timeout.trx\u0022",
+          "expectedResult": "Passes in \u003C= 4 s."
+        },
+        {
+          "id": "AT-08.2",
+          "kind": "manual",
+          "description": "Mutation check: temporarily change CommandRunner to \u0060process.Kill(entireProcessTree: false)\u0060 and rerun the test, then revert.",
+          "howToRun": "Edit CodeAssistant.Lib/Tools/CommandRunner.cs locally, run the filter from AT-08.1, then revert the edit.",
+          "expectedResult": "The test fails (the child PID stays alive past the bounded wait, or the marker appears); after reverting it passes."
+        }
+      ]
+    },
+    {
+      "id": "AC-09",
+      "description": "Given the repository, when a developer or agent reads README.md and the test project, then a Testing section explains --no-build after one build, --filter subsets, trx durations and stopping the WebApp/VS to avoid MSB3026 lock retries, and xunit.runner.json enables collection parallelism and is copied to the output.",
+      "tests": [
+        {
+          "id": "AT-09.1",
+          "kind": "manual",
+          "description": "Check the README section and the runner config in the build output.",
+          "howToRun": "Read README.md \u0027## Testing\u0027; after a build, check that CodeAssistant.WebApp.Tests/bin/Debug/net10.0/xunit.runner.json exists.",
+          "expectedResult": "The section has all listed items; the file exists with parallelizeTestCollections=true."
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "Given the planner system prompt, when the planner writes a plan, then its rules tell it to use targeted test filters for intermediate tasks and to require the full suite only in the final verification task.",
+      "tests": [
+        {
+          "id": "AT-10.1",
+          "kind": "manual",
+          "description": "Read the updated prompt.",
+          "howToRun": "Read CodeAssistant.Lib/Prompts/Planner.System.md",
+          "expectedResult": "A Plan rules bullet states the targeted-filter / single final full-suite rule."
+        },
+        {
+          "id": "AT-10.2",
+          "kind": "integration",
+          "description": "Prompt library tests still validate the embedded prompts (no unknown placeholders).",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~PromptLibraryTests|FullyQualifiedName~PlannerPromptsTests\u0022",
+          "expectedResult": "All pass."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Implementation/GitClient.cs",
+      "change": "modify",
+      "purpose": "Optional per-process environment, instance RunAsync, internal OutputAsync."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "modify",
+      "purpose": "Replace the static GitOutputAsync runner with GitClient.OutputAsync."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
+      "change": "modify",
+      "purpose": "Internal GitEnvironment property."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+      "change": "modify",
+      "purpose": "Create GitClient with options.GitEnvironment."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/BranchComparer.cs",
+      "change": "modify",
+      "purpose": "Create GitClient with options.GitEnvironment."
+    },
+    {
+      "path": "CodeAssistant.Lib/CodeAssistantServiceCollectionExtensions.cs",
+      "change": "reference",
+      "purpose": "DI registrations that must stay unchanged."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/CommandRunner.cs",
+      "change": "reference",
+      "purpose": "Timeout/kill-tree behaviour exercised by the shortened test (not modified)."
+    },
+    {
+      "path": "CodeAssistant.Lib/Prompts/Planner.System.md",
+      "change": "modify",
+      "purpose": "Targeted test-run planning rule."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+      "change": "create",
+      "purpose": "Fixture with per-process env and cached template repositories."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+      "change": "modify",
+      "purpose": "Remove fixture/collection; keep Open/BranchDiff tests and link helpers."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
+      "change": "create",
+      "purpose": "Plan-file guard merge tests (reduced theories)."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeSuccessTests.cs",
+      "change": "create",
+      "purpose": "Successful merge tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeConflictTests.cs",
+      "change": "create",
+      "purpose": "Merge conflict/restore tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTaskWorktreeTests.cs",
+      "change": "create",
+      "purpose": "Task worktree tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+      "change": "modify",
+      "purpose": "Run-flow tests; merged duplicate scenario."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs",
+      "change": "create",
+      "purpose": "Reminder/reasoning/report runner tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerTestSupport.cs",
+      "change": "create",
+      "purpose": "Shared scripted LLM and interaction helpers."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+      "change": "modify",
+      "purpose": "Spawn/review tests; uses fixture GitClient."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
+      "change": "create",
+      "purpose": "Skip/complete-run tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTestSupport.cs",
+      "change": "create",
+      "purpose": "Shared FakeRunner/interaction helpers."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/BranchComparerTests.cs",
+      "change": "modify",
+      "purpose": "Remove serial collection attribute."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/AssistantHubCompareTests.cs",
+      "change": "modify",
+      "purpose": "Remove serial collection attribute."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/GitClientTests.cs",
+      "change": "create",
+      "purpose": "Environment injection tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/CommandRunnerTests.cs",
+      "change": "modify",
+      "purpose": "Shorter timeout test with PID polling."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/xunit.runner.json",
+      "change": "create",
+      "purpose": "Parallel runner configuration."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/CodeAssistant.WebApp.Tests.csproj",
+      "change": "modify",
+      "purpose": "Copy xunit.runner.json to output."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs",
+      "change": "reference",
+      "purpose": "Uses new GitClient() without env; regression check for default behaviour."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs",
+      "change": "reference",
+      "purpose": "Existing per-process git env pattern."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "New Testing section."
+    }
+  ],
+  "decisions": [
+    "Injection: \u0060GitClient(IReadOnlyDictionary\u003Cstring,string\u003E? environment = null)\u0060 applies the entries to every ProcessStartInfo.Environment. ImplementationOptions gets an \u0060internal IReadOnlyDictionary\u003Cstring,string\u003E? GitEnvironment\u0060, which is invisible to configuration binding and DI. ImplementationRunner and BranchComparer use \u0060new GitClient(options.GitEnvironment)\u0060. A null value keeps today\u0027s behaviour.",
+    "ImplementationWorkspace.GitOutputAsync is removed. Its callers use a new \u0060GitClient.OutputAsync\u0060 with identical semantics, so the injected environment reaches every production git call.",
+    "The fixture no longer touches the process environment. A per-run dictionary {GIT_CONFIG_NOSYSTEM=1, GIT_CONFIG_GLOBAL=\u003Cmissing file\u003E, GIT_TERMINAL_PROMPT=0, LC_ALL=C} is passed to the fixture\u0027s Git helper and, via Options.GitEnvironment and the fixture\u0027s GitClient, to all production git calls. The DisableParallelization collection and every [Collection(\u0022Isolated git environment\u0022)] attribute are removed.",
+    "Template repositories are cached per (serialized plan tasks, commitPlan) key and built once per test run, with config, initial commit and optional plan commit done. Each fixture recursively copies its template into its own temp directory, so no git process runs during fixture setup. The plan JSON keeps the template\u0027s RepositoryRoot, which nothing reads.",
+    "Classes are split, with tests moved unchanged. ImplementationWorkspaceTests becomes 5 classes: Open, MergeGuard, MergeSuccess, MergeConflict and TaskWorktree. ImplementationRunnerTests becomes 2 classes and OrchestratorToolsTests becomes 2. Shared private helpers move to internal *TestSupport files.",
+    "Removed cases: (1) Run_EmitsExactlyOneEventPerStatusTransition is merged into Run_RejectsThenApprovesAndMergesOnlyReviewedTask, which now always asserts the exact event sequence (the stronger check). (2) Merge_SubstantiveJsonEditBlocksAndPreservesWorkingTreeAndIndex keeps the pairwise cases (staged:false, criterion:false) and (staged:true, criterion:true), so each edit kind and the staged index-preservation assertion stay covered. (3) Merge_EditedOriginalMarkdownBlocksAndIsPreserved keeps commitPlan:true only, because both values take the same hash-object path. All other theory cases are kept.",
+    "Item 5 (fewer git processes in production) is skipped. Rejected candidates: merging GetIdentityOptionsAsync\u0027s 2 \u0060config --get\u0060 calls (multi-valued keys and exit-code handling differ), batching CommitAsync\u0027s per-path ls-files/ls-tree (pathspec and directory semantics differ), and combining status/diff calls in MergeAsync (separate exit-code and ordering semantics).",
+    "xunit.runner.json sets parallelizeTestCollections=true and maxParallelThreads=0 (processor count) and is copied to the output directory.",
+    "The CommandRunner timeout test shortens the child sleeps and replaces the fixed 6 s delay with bounded polling until the captured child PID has exited (guarding against PID reuse via StartTime). It then asserts the marker is absent.",
+    "Expected totals after the change: 197 passed / 3 skipped on the baseline host, i.e. the 199 previously passing tests minus 4 removed cases plus 2 new GitClient tests."
+  ],
+  "outOfScope": [
+    "Reducing git process counts in production paths (item 5): GetIdentityOptionsAsync double config lookup, CommitAsync per-path ls-files/ls-tree, combining status/diff in MergeAsync. Rejected for behaviour risk.",
+    "Migrating to xUnit v3 or changing test frameworks.",
+    "Isolating WritableRepositoryToolsTests.RunGit from the user\u0027s global git config (pre-existing, outside the former collection).",
+    "Changing CommandRunner production timeout/kill logic.",
+    "CI workflow changes (publish.yml does not run tests).",
+    "Orchestrator/implementer/reviewer prompt changes beyond the planner rule."
+  ],
+  "furtherConsiderations": [
+    "If parallel runs show flakiness under CPU load (OrchestratorToolsTests use 10-20 s WaitAsync, runner tests 60 s), first try maxParallelThreads=4 in xunit.runner.json rather than raising in-test timeouts.",
+    "The implementer/reviewer prompts could get the same targeted-filter guidance as the planner, since agents also run tests repeatedly.",
+    "A static, per-run cleanup via ProcessExit is best effort; a crashed test host can leave ImplementationTemplates-* folders in %TEMP%.",
+    "If even more speed is needed later, ImplementationRunner end-to-end tests could share one template with a precreated run worktree, but that would reduce coverage of OpenAsync and was not done."
+  ],
+  "costs": {
+    "planning": {
+      "total": 3.0605570,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 2.0008908
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.3141222
+        },
+        {
+          "phase": "design",
+          "cost": 0.7455440
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-03T12:45:15.7785479+01:00",
+      "sessionId": "5deb4523-7d12-46c7-8b73-c4ad4b5f7a6d"
+    },
+    "implementation": []
+  }
+}
