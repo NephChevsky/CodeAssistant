@@ -77,5 +77,8 @@ namespace CodeAssistant.Lib.Implementation
         /// <summary>Extra environment variables for every git process the library starts.
         /// Null in production; set by tests; not bound from configuration.</summary>
         internal IReadOnlyDictionary<string, string>? GitEnvironment { get; set; }
+
+        /// <summary>Executable used by run_command. Always pwsh in production; tests override it; not bound from configuration.</summary>
+        internal string CommandShell { get; set; } = Tools.CommandRunner.DefaultShell;
     }
 }

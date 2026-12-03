@@ -15,6 +15,8 @@ namespace CodeAssistant.Lib.Tools
         public const string RunCommandName = "run_command";
         public const string GitDiffName = "git_diff";
 
+        private const string RunCommandDescription = "Run a PowerShell 7 (pwsh) command in the worktree. On every OS the command is executed with `pwsh -NoProfile -NonInteractive -Command`, so use PowerShell syntax (for example `;` to chain commands, `$env:NAME` for environment variables, Get-Content, Select-String), not bash or cmd syntax.";
+
         private readonly RepositorySandbox _sandbox;
         private readonly ImplementationOptions _options;
         private readonly string _taskId;
@@ -47,7 +49,7 @@ namespace CodeAssistant.Lib.Tools
                 AIFunctionFactory.Create(tools.WriteFile, WriteFileName, "Create or overwrite a file in the worktree."),
                 AIFunctionFactory.Create(tools.EditFile, EditFileName, "Replace text in a file in the worktree."),
                 AIFunctionFactory.Create(tools.DeleteFile, DeleteFileName, "Delete a file in the worktree."),
-                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree."),
+                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, RunCommandDescription),
             ];
         }
 
@@ -56,7 +58,7 @@ namespace CodeAssistant.Lib.Tools
             WritableRepositoryTools tools = new(sandbox, options, taskId, protectedPaths, git, onInvoked, diff);
             return
             [
-                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree."),
+                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, RunCommandDescription),
                 AIFunctionFactory.Create(tools.GitDiffAsync, GitDiffName, "Show changes in the worktree, optionally limited to paths."),
             ];
         }
@@ -67,7 +69,7 @@ namespace CodeAssistant.Lib.Tools
             WritableRepositoryTools tools = new(sandbox, options, string.Empty, [], git, onInvoked, branchDiff);
             return
             [
-                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, "Run a shell command in the worktree. Use it for inspection only; never modify files."),
+                AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, RunCommandDescription + " Use it for inspection only; never modify files."),
                 AIFunctionFactory.Create(tools.GitDiffAsync, GitDiffName, "Show the full branch diff (BaseCommit..HEAD), optionally limited to paths."),
             ];
         }
@@ -134,7 +136,7 @@ namespace CodeAssistant.Lib.Tools
             });
         }
         public async Task<string> RunCommandAsync(
-            [Description("Shell command to run in the worktree.")] string command,
+            [Description("PowerShell 7 (pwsh) command to run in the worktree.")] string command,
             [Description("Optional timeout in seconds, capped by the configured maximum.")] int? timeoutSeconds = null,
             CancellationToken cancellationToken = default)
         {
@@ -147,7 +149,7 @@ namespace CodeAssistant.Lib.Tools
                 TimeSpan timeout = timeoutSeconds.HasValue ? TimeSpan.FromSeconds(timeoutSeconds.Value) : _options.DefaultCommandTimeout;
                 if (timeout > _options.MaxCommandTimeout) timeout = _options.MaxCommandTimeout;
                 if (timeout <= TimeSpan.Zero) return "Error: command timeout must be positive.";
-                CommandResult result = await CommandRunner.RunAsync(command, _sandbox.Root!, timeout, _options.MaxCommandOutputChars, cancellationToken);
+                CommandResult result = await CommandRunner.RunAsync(command, _sandbox.Root!, timeout, _options.MaxCommandOutputChars, cancellationToken, shell: _options.CommandShell);
                 string status = result.TimedOut ? $"timed out after {result.Duration}" : $"exit code {result.ExitCode} ({result.Duration})";
                 return CommandRunner.Redact(status + Environment.NewLine + result.Output, sensitiveValues);
             }

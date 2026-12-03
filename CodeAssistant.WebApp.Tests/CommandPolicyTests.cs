@@ -87,10 +87,19 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Null(CommandPolicy.GetDenialReason(command));
         }
 
-        [Fact]
-        public void ShellSpecificEscapingAndSubstitution_AreDenied()
+        [Theory]
+        [InlineData("g`it push")]
+        [InlineData("echo \"$(git push)\"")]
+        public void ShellSpecificEscapingAndSubstitution_AreDenied(string command)
         {
-            string command = OperatingSystem.IsWindows() ? "g`it push" : "echo `git push`";
+            Assert.False(string.IsNullOrWhiteSpace(CommandPolicy.GetDenialReason(command)));
+        }
+
+        [Theory]
+        [InlineData("git \u2018push\u2019")]
+        [InlineData("git \u201Cpush\u201D")]
+        public void TypographicQuotes_AreDenied(string command)
+        {
             Assert.False(string.IsNullOrWhiteSpace(CommandPolicy.GetDenialReason(command)));
         }
     }

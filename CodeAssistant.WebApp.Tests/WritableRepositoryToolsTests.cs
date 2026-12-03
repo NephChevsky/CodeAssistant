@@ -231,7 +231,7 @@ namespace CodeAssistant.WebApp.Tests
         [Fact]
         public async Task RunCommand_RunsAllowedCommandsInRoot()
         {
-            string command = OperatingSystem.IsWindows() ? "(Get-Location).Path" : "pwd";
+            string command = "(Get-Location).Path";
             string result = await _tools.RunCommandAsync(command);
             Assert.StartsWith("exit code 0", result);
             Assert.Contains(_root, result.Split(["\r\n", "\n"], StringSplitOptions.RemoveEmptyEntries));
@@ -262,11 +262,43 @@ namespace CodeAssistant.WebApp.Tests
         public async Task RunCommand_DeniesWithoutExecutingAnyPart()
         {
             string marker = Path.Combine(_root, "executed.txt");
-            string command = OperatingSystem.IsWindows() ? "git push; Set-Content executed.txt executed" : "git push; touch executed.txt";
+            string command = "git push; Set-Content executed.txt executed";
             string result = await _tools.RunCommandAsync(command);
             Assert.StartsWith("Error: ", result);
             Assert.True(result.Length > "Error: ".Length);
             Assert.False(File.Exists(marker));
+        }
+
+        [Fact]
+        public void RunCommandTool_DescriptionsStatePwsh()
+        {
+            var options = new ImplementationOptions();
+            var git = new GitClient();
+            var tools = new[]
+            {
+                WritableRepositoryTools.CreateImplementerTools(_sandbox, options, "task-1", [], git),
+                WritableRepositoryTools.CreateReviewerTools(_sandbox, options, "task-1", [], git),
+                WritableRepositoryTools.CreateReporterTools(_sandbox, options, git, (_, _) => Task.FromResult(string.Empty)),
+            };
+            foreach (var set in tools)
+            {
+                var function = set.Single(f => f.Name == WritableRepositoryTools.RunCommandName);
+                Assert.Contains("pwsh", function.Description);
+                var command = function.JsonSchema.GetProperty("properties").GetProperty("command");
+                Assert.Contains("pwsh", command.GetRawText());
+            }
+            var reporter = tools[2].Single(f => f.Name == WritableRepositoryTools.RunCommandName);
+            Assert.Contains("inspection only", reporter.Description);
+        }
+
+        [Fact]
+        public async Task RunCommand_MissingShell_ReturnsPwshError()
+        {
+            var options = new ImplementationOptions { CommandShell = "pwsh-missing-" + Guid.NewGuid().ToString("N") };
+            var tools = new WritableRepositoryTools(_sandbox, options, "task-1", [], new GitClient());
+            string result = await tools.RunCommandAsync("Write-Output hi");
+            Assert.StartsWith("Error: ", result);
+            Assert.Contains("PowerShell 7 (pwsh)", result);
         }
     }
     public sealed class DirectoryLinksFactAttribute : FactAttribute
