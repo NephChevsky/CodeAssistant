@@ -90,7 +90,7 @@
           "title": "Update README and run all tests",
           "description": "In \u0060README.md\u0060, in the \u0027Web app\u0027 paragraph describing the Plans tab, add one sentence: finished plans (at least one task, all tasks Done or Skipped, and no implementation worktree) are hidden from the list unless \u0027Show finished plans\u0027 is checked; the checkbox starts unchecked on each page load. Then run the full suites: \u0060dotnet test\u0060 at the repository root and \u0060npm test\u0060 plus \u0060npm run build\u0060 in \u0060CodeAssistant.WebApp/ClientApp\u0060. All must pass.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -300,7 +300,7 @@
         "startedAt": "2026-12-03T15:39:48.8821407+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6071098,
+        "total": 0.6760161,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -308,7 +308,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0997634,
+            "cost": 0.1102618,
             "sessionId": "7d376e21-b7ae-4fd2-9201-59fc31d66bab"
           },
           {
@@ -376,6 +376,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0361718,
             "sessionId": "7d038f97-dbac-4306-a738-47a34d80cc5f"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0344623,
+            "sessionId": "231a48a4-64b3-4b20-aa98-99ecdeeff4f3"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0239456,
+            "sessionId": "7967bd23-6de7-4b6f-9da0-891567b3df5c"
           }
         ]
       }
