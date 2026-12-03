@@ -42,7 +42,7 @@
           "title": "Add the finished flag and the Show finished plans checkbox to PlansView",
           "description": "In \u0060ClientApp/src/types.ts\u0060, add \u0060finished?: boolean\u0060 to \u0060PlanSummary\u0060. In \u0060ClientApp/src/views/PlansView.tsx\u0060: add \u0060const [showFinished, setShowFinished] = useState(false);\u0060. Add it after the existing useState/useRef hooks so the hook order of the existing ones is unchanged, as the test harness relies on slot order. Compute \u0060finishedCount\u0060 as the number of plans with \u0060finished\u0060 across all repositories, and \u0060visibleRepositories\u0060 as each repository with its plans filtered by \u0060showFinished || !plan.finished\u0060, dropping repositories with no remaining plans. In \u0060.plans-toolbar\u0060, after Refresh and only when \u0060finishedCount \u003E 0\u0060, render \u0060\u003Clabel className=\u0022plans-show-finished\u0022\u003E\u003Cinput type=\u0022checkbox\u0022 checked={showFinished} onChange={(e) =\u003E setShowFinished(e.target.checked)} /\u003E Show finished plans ({finishedCount})\u003C/label\u003E\u0060. Render \u0060visibleRepositories\u0060 instead of \u0060repositories\u0060. Keep the \u0027No plans found in DevFolder repositories.\u0027 hint for \u0060repositories.length === 0\u0060, and show \u0027All plans are finished.\u0027 when repositories exist but \u0060visibleRepositories\u0060 is empty (not loading). The selection, the \u0060selectedPlan\u0060 lookup (which must keep using the unfiltered \u0060repositories\u0060), refresh and Implement behavior stay unchanged, so the detail of a hidden selected plan still shows. In \u0060ClientApp/src/index.css\u0060, lay out \u0060.plans-toolbar\u0060 as a flex row with a gap and align items, and style \u0060.plans-show-finished\u0060 (muted color, 12\u201313px, \u0060cursor: pointer\u0060, inline-flex, small gap) consistent with \u0060.plans-item-meta\u0060. Make sure \u0060.plans-list button\u0060 styles do not apply to the label. Verify with \u0060npm run build\u0060 and \u0060node --test tests/plans.test.mjs\u0060 in \u0060CodeAssistant.WebApp/ClientApp\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/types.ts",
             "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
@@ -64,7 +64,7 @@
           "title": "Test the finished-plans toggle in plans.test.mjs",
           "description": "In \u0060CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs\u0060, add one or two focused tests using the existing harness pattern (\u0060createHarness\u0060 with ListPlans/GetPlan stubs, \u0060render\u0060, \u0060flush\u0060, the \u0060planButton\u0060 helper). Fixture: repository \u0027CodeAssistant\u0027 with one unfinished plan and one plan with \u0060finished: true\u0060, and repository \u0027Done.Repo\u0027 containing only a finished plan. Assert that: (1) after loading, the finished plans\u0027 buttons are absent, the \u0027Done.Repo\u0027 h3 is absent, and a checkbox input whose label text includes \u0027Show finished plans (2)\u0027 is present and unchecked; (2) calling the checkbox \u0060onChange({ target: { checked: true } })\u0060 and re-rendering shows both finished plans and the \u0027Done.Repo\u0027 heading; (3) after selecting a finished plan while the checkbox is checked and then unchecking it, the plan\u0027s button is hidden but the detail Markdown still shows its document; (4) with only finished plans, the list shows \u0027All plans are finished.\u0027 and no \u0027No plans found\u0027 hint; (5) with no finished plans, no checkbox is rendered. Existing tests must keep passing unchanged. Verify with \u0060node --test tests/plans.test.mjs\u0060 in \u0060CodeAssistant.WebApp/ClientApp\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
           ],
@@ -300,7 +300,7 @@
         "startedAt": "2026-12-03T15:39:48.8821407+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2299915,
+        "total": 0.5663872,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -308,7 +308,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0745208,
+            "cost": 0.0952126,
             "sessionId": "7d376e21-b7ae-4fd2-9201-59fc31d66bab"
           },
           {
@@ -332,6 +332,39 @@
             "reasoningEffort": "medium",
             "cost": 0.0331750,
             "sessionId": "cb85c266-3afe-4606-af6c-286ad50dd2d6"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1233913,
+            "sessionId": "d640ad98-e94a-4e3c-80ff-6cf775949684"
+          },
+          {
+            "agentId": "impl-4",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1631560,
+            "sessionId": "b2f231b4-d462-4120-a224-6dbf611b2eed"
+          },
+          {
+            "agentId": "review-5",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0291566,
+            "sessionId": "474435aa-7204-4789-8221-af0624e6269c"
           }
         ]
       }

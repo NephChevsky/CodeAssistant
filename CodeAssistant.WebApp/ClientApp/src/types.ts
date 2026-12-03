@@ -178,6 +178,7 @@ export type PlanSummary = {
   hasTasks: boolean;
   inWorktree: boolean;
   totalCost?: number | null;
+  finished?: boolean;
 };
 
 export type RepositoryPlans = {

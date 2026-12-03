@@ -452,9 +452,25 @@ main {
   border-color: var(--border);
 }
 
+.plans-toolbar {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+
 .plans-toolbar button {
   align-items: center;
   border-color: var(--border);
+}
+
+.plans-show-finished {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
 }
 
 .plans-item-meta {
