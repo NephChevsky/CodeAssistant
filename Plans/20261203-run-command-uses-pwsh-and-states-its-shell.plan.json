@@ -23,7 +23,7 @@
           "title": "Run commands with pwsh and report a missing pwsh clearly",
           "description": "In CommandRunner.cs:\n- Add \u0060internal const string DefaultShell = \u0022pwsh\u0022;\u0060 and an optional \u0060string shell = DefaultShell\u0060 parameter to RunAsync. Add it after the cancellation token, before or after \u0060additionalSensitiveNames\u0060, keeping existing call sites compiling.\n- Set ProcessStartInfo.FileName = shell on every OS. Always add the arguments \u0060-NoProfile\u0060, \u0060-NonInteractive\u0060, \u0060-Command\u0060, then the command. Remove the \u0060/bin/sh -c\u0060 branch and the OperatingSystem.IsWindows() branching there.\n- Wrap \u0060process.Start()\u0060 in try/catch for System.ComponentModel.Win32Exception. Rethrow \u0060new Win32Exception(ex.NativeErrorCode, MissingShellMessage \u002B \u0022 (\u0022 \u002B ex.Message \u002B \u0022)\u0022)\u0060, where \u0060internal const string MissingShellMessage = \u0022PowerShell 7 (pwsh) is required to run commands but could not be started. Install PowerShell 7 and make sure \u0027pwsh\u0027 is on PATH.\u0022\u0060.\n\nIn ImplementationOptions.cs, add \u0060internal string CommandShell { get; set; } = CommandRunner.DefaultShell;\u0060 (or the literal \u0022pwsh\u0022) with a doc comment: \u0027Executable used by run_command. Always pwsh in production; tests override it; not bound from configuration.\u0027\n\nUpdate CommandRunnerTests.cs to use PowerShell commands only. Remove the \u0060OperatingSystem.IsWindows()\u0060 ternaries and keep the current Windows variants:\n- In the timeout test, the child is \u0060Start-Process pwsh\u0060 instead of \u0060powershell.exe\u0060.\n- OutputBeyondCap_IsTruncatedWithOmissionMarker asserts EndsWith(\u0022BBBB\u0022) unconditionally.\n\nAdd two facts:\n- \u0060UsesPowerShell7\u0060: run \u0060$PSVersionTable.PSEdition; $PSVersionTable.PSVersion.Major\u0060; assert exit code 0, output contains \u0027Core\u0027, and the major version is \u003E= 7.\n- \u0060MissingShell_ThrowsClearError\u0060: call RunAsync with shell \u0060\u0022pwsh-missing-\u0022 \u002B Guid.NewGuid().ToString(\u0022N\u0022)\u0060; assert a Win32Exception whose message contains \u0022PowerShell 7 (pwsh)\u0022 and \u0022PATH\u0022.\n\nVerify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~CommandRunnerTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/CommandRunner.cs",
             "CodeAssistant.Lib/Implementation/ImplementationOptions.cs",
@@ -43,7 +43,7 @@
           "title": "Apply PowerShell tokenization rules in CommandPolicy on every OS",
           "description": "In CommandPolicy.cs, remove the OS dependence so PowerShell rules always apply:\n- Typographic-quote rejection (\\u2018-\\u201E) runs on every OS.\n- \u0027\u0027 doubling inside single quotes always applies.\n- Inside double quotes, the escape char followed by any char is always consumed: drop the Unix-only condition \u0060command[i \u002B 1] is \u0027\u0022\u0027 or \u0027\\\\\u0027 or \u0027$\u0027 or \u0027\u0060\u0027 or \u0027\\n\u0027\u0060.\n- \u0060IsEscape(c)\u0060 returns \u0060c == \u0027\u0060\u0027\u0060.\n- \u0060IsBoundary\u0060 no longer treats the backtick as a boundary: remove the \u0060(!OperatingSystem.IsWindows() \u0026\u0026 c == \u0027\u0060\u0027)\u0060 clause.\n\nThe denylist, .git checks and git option handling stay unchanged.\n\nUpdate CommandPolicyTests:\n- \u0060ShellSpecificEscapingAndSubstitution_AreDenied\u0060 uses PowerShell forms unconditionally: InlineData \u0022g\u0060it push\u0022 and \u0022echo \\\u0022$(git push)\\\u0022\u0022.\n- Add a Theory asserting typographic-quote commands (for example \u0022git \\u2018push\\u2019\u0022) are denied on every OS.\n\nExisting denied and allowed InlineData must still pass. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~CommandPolicyTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.Lib/Tools/CommandPolicy.cs",
             "CodeAssistant.WebApp.Tests/CommandPolicyTests.cs"
@@ -89,7 +89,7 @@
           "title": "Mention pwsh in agent prompts",
           "description": "Do not change the first sentences of the implementer and reviewer prompts (ImplementationRunnerTestSupport relies on \u0027You are an implementer\u0027 and \u0027Review correctness\u0027), nor the reporter\u0027s \u0027You write the post-implementation report\u0027. Use only existing placeholders.\n- Implementation.Implementer.System.md and Implementation.Reviewer.System.md: add one sentence such as \u0027{{run_command}} runs commands in PowerShell 7 (pwsh) on every OS; use PowerShell syntax.\u0027\n- Implementation.Reporter.System.md: change \u0027PowerShell parsing of log files\u0027 to \u0027PowerShell 7 (pwsh) parsing of log files\u0027.\n- Implementation.Reporter.Task.md: change \u0027(PowerShell, for example ...)\u0027 to \u0027(PowerShell 7 / pwsh, for example ...)\u0027.\n\nVerify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PromptLibraryTests\u0022\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Prompts/Implementation.Implementer.System.md",
             "CodeAssistant.Lib/Prompts/Implementation.Reviewer.System.md",
@@ -373,6 +373,90 @@
       "completedAt": "2026-12-03T15:39:08.3944724+01:00",
       "sessionId": "ff41df27-1f8a-401b-8d17-4a9c4c7b39c7"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T14:39:28.1278738+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.5136943,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1048672,
+            "sessionId": "935b8424-486d-4e0b-9fcd-3af855c76d78"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1388457,
+            "sessionId": "b60b13ba-e44c-40fc-a7d4-9c8a3099e0a9"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1323786,
+            "sessionId": "77b14ec4-59f3-4f16-a9d7-cf80b82c0809"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0459981,
+            "sessionId": "378cab41-c36c-4a43-a028-71f5e6d725c9"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0435801,
+            "sessionId": "f7f644b1-3914-418e-a3db-d548f76bb221"
+          },
+          {
+            "agentId": "review-5",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0243532,
+            "sessionId": "32716af2-4f81-471a-8289-b914d2ab15bf"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0236714,
+            "sessionId": "01e58307-95c7-422d-94b4-4466f45857c6"
+          }
+        ]
+      }
+    ]
   }
 }
