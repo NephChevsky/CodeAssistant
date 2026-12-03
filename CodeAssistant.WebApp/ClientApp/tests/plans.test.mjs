@@ -335,3 +335,66 @@ test('plan review card renders plan tasks and invokes the review callback', asyn
   assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', false, 'Please clarify']);
   delete globalThis.localStorage;
 });
+
+const finishedRepositories = [
+  { name: 'CodeAssistant', path: 'D:\\dev\\CodeAssistant', plans: [
+    { fileName: 'open.plan.md', title: 'Open plan', date: '2026-11-30', taskCount: 2, doneCount: 1, hasTasks: true, finished: false },
+    { fileName: 'done.plan.md', title: 'Done plan', date: '2026-11-29', taskCount: 2, doneCount: 2, hasTasks: true, finished: true },
+  ] },
+  { name: 'Done.Repo', path: 'D:\\dev\\Done.Repo', plans: [{ fileName: 'other.plan.md', title: 'Other done', date: '2026-11-28', taskCount: 1, doneCount: 1, hasTasks: true, finished: true }] },
+];
+
+const finishedCheckbox = (tree) => {
+  const label = find(tree, (node) => node.type === 'label' && text(node).includes('Show finished plans'));
+  return label && { label, input: find(label, (node) => node.type === 'input' && node.props.type === 'checkbox') };
+};
+
+async function loadPlansView(listed) {
+  const harness = createHarness({
+    invoke: async (method, repository, fileName) => (method === 'ListPlans' ? listed : { repository, fileName, markdown: `# ${fileName}`, plan: null, planError: null }),
+  });
+  const { PlansView } = await loadComponent('src/views/PlansView.tsx', harness.requireModule);
+  const render = () => harness.render(PlansView, { connected: true, active: true });
+  render();
+  await flush();
+  return { render, tree: render() };
+}
+
+test('plans view hides finished plans until the checkbox is checked', async () => {
+  const { render, tree: initial } = await loadPlansView(finishedRepositories);
+  assert.ok(planButton(initial, 'Open plan'));
+  assert.equal(planButton(initial, 'Done plan'), undefined);
+  assert.equal(planButton(initial, 'Other done'), undefined);
+  assert.deepEqual(findAll(initial, (node) => node.type === 'h3').map(text), ['CodeAssistant']);
+  const box = finishedCheckbox(initial);
+  assert.ok(text(box.label).includes('Show finished plans (2)'));
+  assert.ok(!box.input.props.checked);
+
+  box.input.props.onChange({ target: { checked: true } });
+  const shown = render();
+  assert.ok(planButton(shown, 'Done plan'));
+  assert.ok(planButton(shown, 'Other done'));
+  assert.deepEqual(findAll(shown, (node) => node.type === 'h3').map(text), ['CodeAssistant', 'Done.Repo']);
+  assert.equal(finishedCheckbox(shown).input.props.checked, true);
+});
+
+test('plans view keeps the details of a selected finished plan when it gets hidden', async () => {
+  const { render, tree: initial } = await loadPlansView(finishedRepositories);
+  finishedCheckbox(initial).input.props.onChange({ target: { checked: true } });
+  await planButton(render(), 'Done plan').props.onClick();
+  finishedCheckbox(render()).input.props.onChange({ target: { checked: false } });
+  const tree = render();
+  assert.equal(planButton(tree, 'Done plan'), undefined);
+  assert.equal(find(tree, byComponent('Markdown'))?.props.text, '# done.plan.md');
+});
+
+test('plans view shows a hint when all plans are finished and no checkbox without finished plans', async () => {
+  const allFinished = await loadPlansView([finishedRepositories[1]]);
+  const hint = text(find(allFinished.tree, (node) => node.props?.className === 'plans-list'));
+  assert.ok(hint.includes('All plans are finished.'));
+  assert.ok(!text(allFinished.tree).includes('No plans found'));
+
+  const none = await loadPlansView(repositories);
+  assert.equal(finishedCheckbox(none.tree), undefined);
+  assert.equal(findAll(none.tree, (node) => node.type === 'input').length, 0);
+});
