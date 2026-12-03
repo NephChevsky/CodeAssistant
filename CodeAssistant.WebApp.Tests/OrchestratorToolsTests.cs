@@ -6,7 +6,6 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests;
 
-[Collection("Isolated git environment")]
 public sealed class OrchestratorToolsTests
 {
     private static PlanTask Task1() => new() { Id = "T1", Title = "One" };
@@ -45,7 +44,7 @@ public sealed class OrchestratorToolsTests
         runner.Implement = async (task, _) =>
         {
             string root = workspace.TaskWorktreePath(task.Id);
-            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, new GitClient());
+            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, repo.CreateGitClient());
             if (task.Id == "T1")
             {
                 Assert.StartsWith("Wrote ", writable.WriteFile("task.txt", "first\n"));

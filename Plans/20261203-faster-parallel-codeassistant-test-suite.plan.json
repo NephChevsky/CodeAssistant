@@ -136,7 +136,7 @@
           "title": "Remove serial collection and add xunit.runner.json",
           "description": "Delete \u0060[CollectionDefinition(\u0022Isolated git environment\u0022, DisableParallelization = true)] IsolatedGitEnvironmentCollection\u0060 from ImplementationWorkspaceTests.cs. Remove \u0060[Collection(\u0022Isolated git environment\u0022)]\u0060 from ImplementationWorkspaceTests, ImplementationRunnerTests, OrchestratorToolsTests, BranchComparerTests and AssistantHubCompareTests. In OrchestratorToolsTests, replace \u0060new GitClient()\u0060 (ParallelSpawns test, line ~48) with \u0060repo.CreateGitClient()\u0060. Create CodeAssistant.WebApp.Tests/xunit.runner.json with \u0060{\u0022$schema\u0022: \u0022https://xunit.net/schema/current/xunit.runner.schema.json\u0022, \u0022parallelizeTestCollections\u0022: true, \u0022maxParallelThreads\u0022: 0}\u0060. Add \u0060\u003CContent Include=\u0022xunit.runner.json\u0022 CopyToOutputDirectory=\u0022PreserveNewest\u0022 /\u003E\u0060 to the test csproj in a new ItemGroup. Check with grep that no test still reads or relies on process-wide GIT_* or LC_ALL variables.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
             "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
@@ -744,7 +744,7 @@
         "startedAt": "2026-12-03T11:45:24.6472562+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 3.4538301,
+        "total": 3.9840983,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -752,7 +752,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 1.0561928,
+            "cost": 1.4282688,
             "sessionId": "1b24eb3d-c63e-4eee-9ff5-f255d7bed9ca"
           },
           {
@@ -930,6 +930,28 @@
             "reasoningEffort": "high",
             "cost": 0.2073014,
             "sessionId": "4169f5a8-e0ef-41b3-a2a2-681a528f3590"
+          },
+          {
+            "agentId": "impl-17",
+            "role": "implementer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1036483,
+            "sessionId": "880866db-7b52-4964-b763-b82dba957d16"
+          },
+          {
+            "agentId": "review-18",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0545439,
+            "sessionId": "e64e6daf-ae2b-4ca6-8c5e-3d317dc1aeb3"
           }
         ]
       }

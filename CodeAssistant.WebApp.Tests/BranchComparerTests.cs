@@ -3,7 +3,6 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests;
 
-[Collection("Isolated git environment")]
 public sealed class BranchComparerTests
 {
     private static void Commit(ImplementationGitFixture repo, string file, string content, string message)

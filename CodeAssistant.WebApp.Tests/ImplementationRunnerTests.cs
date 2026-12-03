@@ -12,7 +12,6 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests;
 
-[Collection("Isolated git environment")]
 public sealed class ImplementationRunnerTests
 {
     private const string Finding = "Add the missing coverage";

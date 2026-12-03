@@ -11,7 +11,6 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests
 {
-    [Collection("Isolated git environment")]
     public sealed class AssistantHubCompareTests : IAsyncLifetime
     {
         private readonly ImplementationGitFixture _fixture = new();

@@ -5,7 +5,6 @@ using Xunit;
 
 namespace CodeAssistant.WebApp.Tests;
 
-[Collection("Isolated git environment")]
 public sealed class ImplementationWorkspaceTests
 {
     [Fact]
@@ -718,6 +717,3 @@ internal sealed class FileLinkFactAttribute : FactAttribute
         finally { Directory.Delete(directory, true); }
     }
 }
-
-[CollectionDefinition("Isolated git environment", DisableParallelization = true)]
-public sealed class IsolatedGitEnvironmentCollection;
