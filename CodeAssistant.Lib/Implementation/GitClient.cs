@@ -67,6 +67,30 @@ namespace CodeAssistant.Lib.Implementation
         public async Task<string> OutstandingChangesAsync(string dir) =>
             (await RunAsync(dir, ["status", "--porcelain=v1", "--untracked-files=all"])).StandardOutput;
 
+        internal async Task<IReadOnlyList<string>> OutstandingChangesAsync(string dir, IReadOnlyCollection<string> excluded)
+        {
+            var skip = new HashSet<string>(excluded.Select(NormalizePath), PathComparer);
+            var entries = SplitPaths((await RunAsync(dir, ["status", "--porcelain=v1", "-z", "--untracked-files=all"])).StandardOutput);
+            var result = new List<string>();
+            for (int i = 0; i < entries.Length; i++)
+            {
+                var entry = entries[i];
+                if (entry.Length < 4) continue;
+                var status = entry[..2];
+                var path = entry[3..];
+                string? original = null;
+                // Renames and copies are followed by the original path as a separate entry.
+                if (entry[0] is 'R' or 'C' || entry[1] is 'R' or 'C')
+                {
+                    if (i + 1 < entries.Length) original = entries[i + 1];
+                    i++;
+                }
+                if (skip.Contains(NormalizePath(path)) && (original is null || skip.Contains(NormalizePath(original)))) continue;
+                result.Add(original is null ? $"{status} {path}" : $"{status} {original} -> {path}");
+            }
+            return result;
+        }
+
         public async Task<string> DiffStatAsync(string dir, string fromRef, string toRef) =>
             (await RunAsync(dir, ["diff", "--stat", "--end-of-options", fromRef, toRef, "--"])).StandardOutput;
 
