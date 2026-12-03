@@ -46,7 +46,7 @@ namespace CodeAssistant.Lib.Tools
             WritableRepositoryTools tools = new(sandbox, options, taskId, protectedPaths, git, onInvoked);
             return
             [
-                AIFunctionFactory.Create(tools.WriteFile, WriteFileName, "Create or overwrite a file in the worktree."),
+                AIFunctionFactory.Create(tools.WriteFile, WriteFileName, "Create or overwrite a file in the worktree. When overwriting, the existing file's line endings and BOM are preserved. Prefer edit_file for changes to existing files."),
                 AIFunctionFactory.Create(tools.EditFile, EditFileName, "Replace exact text in a file in the worktree. oldText must match the file exactly, including indentation; line-ending differences (CRLF/LF) are ignored and the file's line endings and BOM are preserved. oldText must be unique unless replaceAll is true; include a few surrounding lines to make it unique. On success the edited lines are returned with line numbers; check them."),
                 AIFunctionFactory.Create(tools.DeleteFile, DeleteFileName, "Delete a file in the worktree."),
                 AIFunctionFactory.Create(tools.RunCommandAsync, RunCommandName, RunCommandDescription),
@@ -82,9 +82,25 @@ namespace CodeAssistant.Lib.Tools
                 (string fullPath, string relative, string? error) = PrepareWrite(path);
                 if (error is not null) return error;
                 CreateParentDirectories(fullPath);
+                bool bom = false;
+                string? converted = null;
+                if (File.Exists(fullPath))
+                {
+                    TextFileEdit.FileText file = ReadExisting(fullPath);
+                    bom = file.HasBom;
+                    if (file.HasLineBreaks)
+                    {
+                        string result = TextFileEdit.ToNewLine(content, file.NewLine);
+                        if (!string.Equals(result, content, StringComparison.Ordinal))
+                            converted = file.NewLine == "\r\n" ? "CRLF" : "LF";
+                        content = result;
+                    }
+                }
                 ResolveWritePath(path);
-                ReplaceFile(path, fullPath, TextFileEdit.Encode(content, false));
-                return $"Wrote {relative}.";
+                ReplaceFile(path, fullPath, TextFileEdit.Encode(content, bom));
+                return converted is null
+                    ? $"Wrote {relative}."
+                    : $"Wrote {relative}. Line endings converted to {converted} to match the existing file.";
             });
         }
 

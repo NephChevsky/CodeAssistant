@@ -42,6 +42,33 @@ namespace CodeAssistant.WebApp.Tests
             Assert.False(File.Exists(path));
         }
 
+        [Fact]
+        public void WriteFile_OverwriteKeepsCrlfAndBom()
+        {
+            string path = Path.Combine(_root, "crlf.txt");
+            File.WriteAllBytes(path, [0xEF, 0xBB, 0xBF, .. "a\r\nb\r\n"u8.ToArray()]);
+            string result = _tools.WriteFile("crlf.txt", "x\ny\nz");
+            Assert.Equal("Wrote crlf.txt. Line endings converted to CRLF to match the existing file.", result);
+            Assert.Equal([0xEF, 0xBB, 0xBF, .. "x\r\ny\r\nz"u8.ToArray()], File.ReadAllBytes(path));
+        }
+
+        [Fact]
+        public void WriteFile_NewFileIsWrittenAsGiven()
+        {
+            Assert.Equal("Wrote new.txt.", _tools.WriteFile("new.txt", "x\ny\n"));
+            Assert.Equal("x\ny\n"u8.ToArray(), File.ReadAllBytes(Path.Combine(_root, "new.txt")));
+        }
+
+        [Fact]
+        public void WriteFile_OverwriteLfFileConvertsCrlfToLf()
+        {
+            string path = Path.Combine(_root, "lf.txt");
+            File.WriteAllText(path, "a\nb\n");
+            string result = _tools.WriteFile("lf.txt", "x\r\ny\r\n");
+            Assert.Equal("Wrote lf.txt. Line endings converted to LF to match the existing file.", result);
+            Assert.Equal("x\ny\n", File.ReadAllText(path));
+        }
+
         [Theory]
         [InlineData(".git/config")]
         [InlineData("bin/output.txt")]

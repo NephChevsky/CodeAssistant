@@ -74,7 +74,7 @@
           "title": "write_file keeps existing line endings and BOM; tests",
           "description": "In WriteFile, after PrepareWrite:\n\n- If the target exists as a file, decode it with ReadExisting from T2.1. If it has line breaks, convert the content with TextFileEdit.ToNewLine(content, file.NewLine), and keep HasBom.\n- New files, or existing files without line breaks, are written exactly as given with no BOM.\n- Write with ReplaceFile(Encode(...)).\n- The success message stays \u0027Wrote \u003Crel\u003E.\u0027. When line endings were converted, append \u0027 Line endings converted to CRLF to match the existing file.\u0027 (or LF).\n- Update the write_file description to: \u0022Create or overwrite a file in the worktree. When overwriting, the existing file\u0027s line endings and BOM are preserved. Prefer edit_file for changes to existing files.\u0022\n\nAdd tests:\n(a) Overwriting a CRLF file with a BOM using \\n content gives CRLF lines and keeps the BOM.\n(b) A new file with \\n content stays LF with no BOM.\n(c) Overwriting an LF file with CRLF content gives LF.\n\nVerify with \u0060dotnet build CodeAssistant.WebApp.Tests; dotnet test CodeAssistant.WebApp.Tests --no-build --filter \u0022FullyQualifiedName~WritableRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
@@ -366,7 +366,7 @@
         "startedAt": "2026-12-03T16:26:54.0379869+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.2473146,
+        "total": 1.3786005,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -374,7 +374,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1392110,
+            "cost": 0.1564848,
             "sessionId": "5565f535-a78e-47f0-a5be-f44e0fa5d2bc"
           },
           {
@@ -442,6 +442,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0553117,
             "sessionId": "9f431b29-8666-4623-aebd-6c2f424dd0dc"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0867949,
+            "sessionId": "e6d85ad5-eb13-40f9-8a29-ff8df00dd686"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0272172,
+            "sessionId": "9cc3bcb1-e123-4ce9-a60a-9cfbf054d9b4"
           }
         ]
       }
