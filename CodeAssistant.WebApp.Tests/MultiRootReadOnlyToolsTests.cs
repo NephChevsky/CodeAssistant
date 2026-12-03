@@ -48,7 +48,7 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Contains("b.razor", files);
             Assert.DoesNotContain("c.txt", files);
 
-            string grep = _tools.GrepSearch("worktree", "needle", false, "**/*.{cs,razor}", ".");
+            string grep = _tools.GrepSearch("worktree", "needle", "**/*.{cs,razor}", ".");
             Assert.Contains("a.cs", grep);
             Assert.Contains("b.razor", grep);
             Assert.DoesNotContain("c.txt", grep);

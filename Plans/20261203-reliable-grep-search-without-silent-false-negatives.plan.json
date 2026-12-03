@@ -68,7 +68,7 @@
           "title": "Rework GrepSearchCore: always regex, file target, summary",
           "description": "In ReadOnlyRepositoryTools:\n\n1. Remove the isRegex parameter from GrepSearch and GrepSearchCore.\n   - Build the Regex from the query (IgnoreCase | CultureInvariant, limits.RegexTimeout).\n   - Catch the RegexParseException/ArgumentException raised while building it and return \u0022Error: invalid regular expression: {message}. Escape special characters ( . ( ) [ ] { } | * \u002B ? ^ $ \\ ) with a backslash to search them literally.\u0022\n   - Update the descriptions. query: \u0027Case-insensitive regular expression (e.g. Foo|Bar, \\\\bName\\\\b). Plain words match as-is; escape special characters with a backslash to match them literally.\u0027 The function description in Create says the query is always a regular expression.\n2. Replace ResolveSearchDirectory with a ResolveSearchTarget helper that uses sandbox.ResolveForRead (from T1.1). It returns the search root and the file list:\n   - If the path is an existing file, the list is just that file and includePattern is ignored.\n   - If it is a directory, call sandbox.EnumerateFiles(root, onExcludedDirectory) and collect the skipped excluded directories.\n   - Otherwise throw ArgumentException(\u0022\u0027x\u0027 does not exist.\u0022).\n   Update the directory description: \u0027File or directory to search (directories recursively), ...\u0027. Explain in the description that excluded folders such as node_modules, bin, obj and .git are skipped unless named here.\n3. While scanning, count:\n   - files searched;\n   - files left out by includePattern;\n   - binary files skipped;\n   - too-large files skipped.\n4. When there are no matches, return a multi-line summary:\n   - \u0027No matches.\u0027\n   - \u0027Searched N file(s) in \u003Crelative target\u003E.\u0027\n   - If any were left out: \u0027M file(s) did not match includePattern \u0027\u003Cpattern\u003E\u0027.\u0027\n   - If any were skipped: \u0027Skipped B binary file(s) and L file(s) larger than X bytes.\u0027\n   - If any excluded folders were skipped: \u0027Excluded folders not searched: a, b/c (name one as directory to search it).\u0027 List up to 10 relative paths, then \u0027... and K more\u0027.\n   - When N is 0, use \u0027No files were searched: ...\u0027 so it cannot be mistaken for real absence.\n   Truncation and the match output format stay the same.\n5. Update the _onInvoked summary in GrepSearch, which no longer has isRegex.\n\nIn MultiRootReadOnlyTools.GrepSearch, remove isRegex and align the descriptions (query, includePattern, directory) and the function description in Create.\n\nAdd tests to ReadOnlyRepositoryToolsTests (temp repo with src/a.cs, src/b.razor, node_modules/pkg/index.js, a binary file and a large file, sandbox with the default PlannerOptions exclusions):\n- \u0027Alpha|Beta\u0027 finds both terms.\n- \u0027(\u0027 returns the invalid-regex error.\n- includePattern \u0027**/*.{cs,razor}\u0027 matches both files.\n- directory \u0027src/a.cs\u0027 searches only that file.\n- A root search does not return node_modules hits and the empty summary lists node_modules.\n- directory \u0027node_modules\u0027 finds the hit.\n- The empty summary contains the counts and the includePattern line.\n- Invoking the AIFunction from ReadOnlyRepositoryTools.Create with an extra \u0027isRegex\u0027=true argument still succeeds and returns matches. If Microsoft.Extensions.AI rejects unknown arguments, keep an ignored \u0027isRegex\u0027 parameter described as \u0027Ignored; the query is always a regular expression.\u0027 and note it in the summary.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests\u0022\u0060.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -373,7 +373,7 @@
         "startedAt": "2026-12-03T16:08:59.5696773+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5169812,
+        "total": 1.3895464,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -381,7 +381,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1018856,
+            "cost": 0.1179984,
             "sessionId": "c2c05017-e186-44ca-a8f0-63fe22f82f6d"
           },
           {
@@ -427,6 +427,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0401423,
             "sessionId": "4f818480-5058-4592-a1c7-f94183db4fe0"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.6589310,
+            "sessionId": "48f52ab1-8b66-4ca5-b4d0-42639c5e2ba4"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1975214,
+            "sessionId": "f0a9476b-94ba-4d47-9306-53234f26ffe7"
           }
         ]
       }
