@@ -114,7 +114,7 @@
           "title": "Full test suite",
           "description": "Run \u0060dotnet build CodeAssistant.WebApp.Tests\u0060 and then \u0060dotnet test CodeAssistant.WebApp.Tests --no-build\u0060. All tests must pass, including ImplementationRunnerAgentTests (reviewers still have no edit_file) and PromptLibraryTests. Fix any regressions that come from this change.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T3.1"
@@ -366,7 +366,7 @@
         "startedAt": "2026-12-03T16:26:54.0379869+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.4889241,
+        "total": 1.5527955,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -374,7 +374,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1725518,
+            "cost": 0.1877706,
             "sessionId": "5565f535-a78e-47f0-a5be-f44e0fa5d2bc"
           },
           {
@@ -486,6 +486,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0467022,
             "sessionId": "9e9c9d30-d80d-4c12-a80c-b0382625af97"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0222250,
+            "sessionId": "4409bd9f-a6a8-4fe8-8e19-7e63df43c7f9"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0264276,
+            "sessionId": "88fe4b3f-daca-44df-aff0-3c7c7efc7d2a"
           }
         ]
       }
