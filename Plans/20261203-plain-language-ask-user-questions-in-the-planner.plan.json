@@ -223,9 +223,9 @@
     "implementation": [
       {
         "startedAt": "2026-12-03T14:18:39.6480245+00:00",
-        "finishedAt": null,
-        "outcome": "inProgress",
-        "total": 0.3439189,
+        "finishedAt": "2026-12-03T15:30:39.2302495+01:00",
+        "outcome": "completed",
+        "total": 0.9070257,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -233,7 +233,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0820678,
+            "cost": 0.1025212,
             "sessionId": "a5b56c81-7043-4896-bd71-dee8a24d527c"
           },
           {
@@ -323,6 +323,15 @@
             "reasoningEffort": "medium",
             "cost": 0.0220023,
             "sessionId": "d793b675-3e6b-46a6-ac5c-ac2e50680d70"
+          },
+          {
+            "agentId": "report-9",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.5426534,
+            "sessionId": "9cb3caeb-1eeb-4f61-9ee3-c5b5eeabcf42"
           }
         ]
       }
