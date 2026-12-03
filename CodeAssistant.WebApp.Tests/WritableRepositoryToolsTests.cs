@@ -1,4 +1,5 @@
 using CodeAssistant.Lib.Implementation;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.Lib.Tools;
 using Xunit;
 
@@ -55,6 +56,22 @@ namespace CodeAssistant.WebApp.Tests
             Assert.StartsWith("Error: ", _tools.EditFile(path, "before", "after"));
             Assert.StartsWith("Error: ", _tools.DeleteFile(path));
             Assert.Equal("before", File.ReadAllText(fullPath));
+        }
+
+        [Fact]
+        public void NodeModules_IsReadableButWriteProtected()
+        {
+            const string path = "node_modules/pkg/index.js";
+            string fullPath = Path.Combine(_root, path);
+            Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
+            File.WriteAllText(fullPath, "before");
+            RepositorySandbox sandbox = new(_root, [".git", "bin", "node_modules"]);
+            WritableRepositoryTools tools = new(sandbox, new ImplementationOptions(), "task-1", [], new GitClient());
+            Assert.StartsWith("Error: ", tools.WriteFile(path, "value"));
+            Assert.StartsWith("Error: ", tools.EditFile(path, "before", "after"));
+            Assert.StartsWith("Error: ", tools.DeleteFile(path));
+            Assert.Equal("before", File.ReadAllText(fullPath));
+            Assert.Contains("before", new ReadOnlyRepositoryTools(sandbox, new PlannerOptions()).ReadFile(path));
         }
 
         [Fact]

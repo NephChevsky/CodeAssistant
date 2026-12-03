@@ -124,7 +124,7 @@
           "title": "Write-protection check and full test run",
           "description": "Add a test to WritableRepositoryToolsTests:\n- Create node_modules/pkg/index.js and use a sandbox with exclusions [\u0022.git\u0022, \u0022bin\u0022, \u0022node_modules\u0022].\n- WriteFile, EditFile and DeleteFile on \u0027node_modules/pkg/index.js\u0027 all return \u0027Error: \u0027 and the file content is unchanged.\n- read_file through ReadOnlyRepositoryTools on the same sandbox returns the content.\nThe existing ProtectedPaths_RejectAllWriteOperations cases (.git/config, bin/output.txt) must still pass unchanged.\n\nThen run the full suite with \u0060dotnet test CodeAssistant.slnx\u0060 and fix regressions, for example other tests asserting on the exact \u0027No matches.\u0027 or \u0027No files found.\u0027 strings or on the isRegex parameter.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
           ],
@@ -373,7 +373,7 @@
         "startedAt": "2026-12-03T16:08:59.5696773+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 1.6123761,
+        "total": 1.7273932,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -381,7 +381,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1368552,
+            "cost": 0.1499900,
             "sessionId": "c2c05017-e186-44ca-a8f0-63fe22f82f6d"
           },
           {
@@ -471,6 +471,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0392055,
             "sessionId": "aee6347e-f13d-4b63-a889-af7314d6934b"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0795345,
+            "sessionId": "99e8ad70-102a-4f9d-b7eb-b20be964f625"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0223478,
+            "sessionId": "be4abf2d-cbdd-4b7e-b078-8b07437610f4"
           }
         ]
       }
