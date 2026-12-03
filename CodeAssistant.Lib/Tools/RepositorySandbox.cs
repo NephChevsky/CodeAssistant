@@ -38,6 +38,20 @@ namespace CodeAssistant.Lib.Tools
         /// </summary>
         public string Resolve(string? path)
         {
+            return ResolveCore(path, allowExcluded: false);
+        }
+
+        /// <summary>
+        /// Like <see cref="Resolve"/>, but allows explicitly named paths inside excluded directories.
+        /// Paths outside the repository and links leading outside it are still rejected. Intended for read-only access.
+        /// </summary>
+        public string ResolveForRead(string? path)
+        {
+            return ResolveCore(path, allowExcluded: true);
+        }
+
+        private string ResolveCore(string? path, bool allowExcluded)
+        {
             string trimmed = path?.Trim() ?? string.Empty;
             if (Root is null)
             {
@@ -47,7 +61,7 @@ namespace CodeAssistant.Lib.Tools
                 }
 
                 string absolutePath = Path.GetFullPath(trimmed);
-                if (IsExcluded(absolutePath))
+                if (!allowExcluded && IsExcluded(absolutePath))
                 {
                     throw new UnauthorizedAccessException($"Path '{path}' is in an excluded directory.");
                 }
@@ -64,7 +78,7 @@ namespace CodeAssistant.Lib.Tools
                 throw new UnauthorizedAccessException($"Path '{path}' is outside the repository.");
             }
 
-            if (IsExcluded(fullPath))
+            if (!allowExcluded && IsExcluded(fullPath))
             {
                 throw new UnauthorizedAccessException($"Path '{path}' is in an excluded directory.");
             }
@@ -108,15 +122,35 @@ namespace CodeAssistant.Lib.Tools
         /// <summary>Lists the accessible entries of a directory, sorted by name.</summary>
         public IEnumerable<FileSystemInfo> ListDirectory(string fullPath)
         {
-            return new DirectoryInfo(fullPath)
-                .EnumerateFileSystemInfos()
-                .Where(IsVisible)
+            return ListVisible(fullPath, null);
+        }
+
+        private IEnumerable<FileSystemInfo> ListVisible(string fullPath, Action<string>? onExcludedDirectory)
+        {
+            List<FileSystemInfo> visible = [];
+            foreach (FileSystemInfo entry in new DirectoryInfo(fullPath).EnumerateFileSystemInfos())
+            {
+                if (entry is DirectoryInfo && _excludedDirectories.Contains(entry.Name))
+                {
+                    onExcludedDirectory?.Invoke(entry.FullName);
+                }
+                else if (!IsEscapingLink(entry))
+                {
+                    visible.Add(entry);
+                }
+            }
+
+            return visible
                 .OrderBy(e => e is DirectoryInfo ? 0 : 1)
                 .ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase);
         }
 
-        /// <summary>Recursively enumerates accessible files. Directory links are not followed.</summary>
-        public IEnumerable<string> EnumerateFiles(string fullDirectoryPath)
+        /// <summary>
+        /// Recursively enumerates accessible files. Directory links are not followed.
+        /// Only children are filtered, so the starting directory may itself be excluded.
+        /// <paramref name="onExcludedDirectory"/> receives the full path of every excluded directory skipped.
+        /// </summary>
+        public IEnumerable<string> EnumerateFiles(string fullDirectoryPath, Action<string>? onExcludedDirectory = null)
         {
             Stack<DirectoryInfo> pending = new();
             pending.Push(new DirectoryInfo(fullDirectoryPath));
@@ -126,7 +160,7 @@ namespace CodeAssistant.Lib.Tools
                 List<FileSystemInfo> entries;
                 try
                 {
-                    entries = [.. ListDirectory(directory.FullName)];
+                    entries = [.. ListVisible(directory.FullName, onExcludedDirectory)];
                 }
                 catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
                 {
@@ -143,16 +177,6 @@ namespace CodeAssistant.Lib.Tools
                     pending.Push(child);
                 }
             }
-        }
-
-        private bool IsVisible(FileSystemInfo entry)
-        {
-            if (entry is DirectoryInfo && _excludedDirectories.Contains(entry.Name))
-            {
-                return false;
-            }
-
-            return !IsEscapingLink(entry);
         }
 
         private bool IsInsideRoot(string fullPath)

@@ -37,6 +37,24 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void GrepAndFileSearch_SupportBraces()
+        {
+            Write("worktree/src/a.cs", "needle");
+            Write("worktree/src/b.razor", "needle");
+            Write("worktree/src/c.txt", "needle");
+
+            string files = _tools.FileSearch("worktree", "**/*.{cs,razor}", ".");
+            Assert.Contains("a.cs", files);
+            Assert.Contains("b.razor", files);
+            Assert.DoesNotContain("c.txt", files);
+
+            string grep = _tools.GrepSearch("worktree", "needle", "**/*.{cs,razor}", ".");
+            Assert.Contains("a.cs", grep);
+            Assert.Contains("b.razor", grep);
+            Assert.DoesNotContain("c.txt", grep);
+        }
+
+        [Fact]
         public void ReadFile_ReadsEachRoot()
         {
             Assert.Contains("1: worktree content", _tools.ReadFile("worktree", "src/a.txt"));
@@ -69,8 +87,21 @@ namespace CodeAssistant.WebApp.Tests
         {
             Assert.Contains("visible in session", _tools.ReadFile("session:agent1", "bin/visible.txt"));
             Assert.Contains("visible.txt", _tools.FileSearch("session:agent1", "**/visible.txt"));
-            Assert.Contains("excluded directory", _tools.ReadFile("worktree", "bin/hidden.txt"));
-            Assert.Equal("No files found.", _tools.FileSearch("worktree", "**/hidden.txt"));
+            Assert.Contains("hidden in worktree", _tools.ReadFile("worktree", "bin/hidden.txt"));
+
+            string files = _tools.FileSearch("worktree", "**/hidden.txt");
+            Assert.StartsWith("No files found.", files);
+            Assert.Contains("bin", files);
+
+            Assert.StartsWith("No matches.", _tools.GrepSearch("worktree", "hidden in worktree"));
+            Assert.Contains("bin/hidden.txt:1: hidden in worktree", _tools.GrepSearch("worktree", "hidden in worktree", null, "bin"));
+        }
+
+        [Fact]
+        public void Grep_AlternationWithBraceIncludePattern_FindsWorktreeMatch()
+        {
+            string result = _tools.GrepSearch("worktree", "worktree|assistant", "**/*.{txt,md}");
+            Assert.Contains("src/a.txt:1: worktree content", result);
         }
 
         [Fact]

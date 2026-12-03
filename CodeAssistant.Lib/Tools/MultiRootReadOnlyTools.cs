@@ -61,8 +61,8 @@ namespace CodeAssistant.Lib.Tools
             [
                 AIFunctionFactory.Create(tools.ListDir, ReadOnlyRepositoryTools.ListDirName, "List the files and directories of a directory in a root. Directories end with '/'."),
                 AIFunctionFactory.Create(tools.ReadFile, ReadOnlyRepositoryTools.ReadFileName, "Read a range of lines of a text file in a root. Lines are prefixed with their 1-based number."),
-                AIFunctionFactory.Create(tools.GrepSearch, ReadOnlyRepositoryTools.GrepSearchName, "Search the text files of a directory tree in a root for a case-insensitive text or regular expression. Returns 'path:line: text' matches."),
-                AIFunctionFactory.Create(tools.FileSearch, ReadOnlyRepositoryTools.FileSearchName, "Find the files of a directory tree in a root whose path relative to that directory matches a glob pattern, e.g. '**/*.cs' or 'src/**/Program.cs'."),
+                AIFunctionFactory.Create(tools.GrepSearch, ReadOnlyRepositoryTools.GrepSearchName, "Search the text files of a directory tree, or a single file, in a root for a query. The query is always a case-insensitive regular expression. Returns 'path:line: text' matches, or 'No matches.' with a summary of what was searched and skipped."),
+                AIFunctionFactory.Create(tools.FileSearch, ReadOnlyRepositoryTools.FileSearchName, "Find the files of a directory tree in a root whose path relative to that directory matches a glob pattern, e.g. '**/*.cs', '**/*.{cs,razor}' or 'src/**/Program.cs'."),
             ];
         }
 
@@ -86,19 +86,18 @@ namespace CodeAssistant.Lib.Tools
 
         public string GrepSearch(
             [Description(RootDescription)] string root,
-            [Description("Text or regular expression to search for (case-insensitive).")] string query,
-            [Description("True when query is a regular expression.")] bool isRegex = false,
-            [Description("Optional glob restricting the searched files, relative to the searched directory, e.g. '**/*.cs'.")] string? includePattern = null,
-            [Description("Directory to search recursively, relative to the root. Defaults to the root.")] string directory = ".")
+            [Description(ReadOnlyRepositoryTools.GrepQueryDescription)] string query,
+            [Description(ReadOnlyRepositoryTools.GrepIncludePatternDescription)] string? includePattern = null,
+            [Description("File or directory to search (directories recursively), relative to the root. Defaults to the root. Excluded folders such as node_modules, bin, obj and .git are skipped unless named here.")] string directory = ".")
         {
             _onInvoked?.Invoke(ReadOnlyRepositoryTools.GrepSearchName, (includePattern is null ? query : $"{query} in {includePattern}") + $" ({root}:{directory})");
-            return TryGetRoot(root, out RepositorySandbox sandbox, out string error) ? ReadOnlyRepositoryTools.GrepSearchCore(sandbox, LimitsFor(root), query, isRegex, includePattern, directory) : error;
+            return TryGetRoot(root, out RepositorySandbox sandbox, out string error) ? ReadOnlyRepositoryTools.GrepSearchCore(sandbox, LimitsFor(root), query, includePattern, directory) : error;
         }
 
         public string FileSearch(
             [Description(RootDescription)] string root,
-            [Description("Glob pattern matched against paths relative to the searched directory, e.g. '**/*.csproj'.")] string pattern,
-            [Description("Directory to search recursively, relative to the root. Defaults to the root.")] string directory = ".")
+            [Description("Glob pattern matched against paths relative to the searched directory, e.g. '**/*.csproj' or '**/*.{cs,razor}'.")] string pattern,
+            [Description("File or directory to search (directories recursively), relative to the root. Defaults to the root. Excluded folders such as node_modules, bin, obj and .git are skipped unless named here.")] string directory = ".")
         {
             _onInvoked?.Invoke(ReadOnlyRepositoryTools.FileSearchName, $"{pattern} ({root}:{directory})");
             return TryGetRoot(root, out RepositorySandbox sandbox, out string error) ? ReadOnlyRepositoryTools.FileSearchCore(sandbox, LimitsFor(root), pattern, directory) : error;

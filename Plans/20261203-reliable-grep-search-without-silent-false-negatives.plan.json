@@ -24,7 +24,7 @@
           "title": "Add ResolveForRead and skipped-folder reporting to RepositorySandbox",
           "description": "In RepositorySandbox:\n1. Add \u0060public string ResolveForRead(string? path)\u0060. It behaves exactly like Resolve (same trimming, absolute-path requirement when Root is null, outside-repository check, escaping-link check on every segment), but skips the IsExcluded check. Refactor Resolve into a private \u0060ResolveCore(string? path, bool allowExcluded)\u0060 so the logic is not duplicated. Resolve stays public with unchanged behaviour and messages, and calls ResolveCore(path, false).\n2. Give EnumerateFiles an optional parameter \u0060Action\u003Cstring\u003E? onExcludedDirectory = null\u0060. It is called with the full path of every excluded directory that is skipped during the walk. Enumeration starting inside an excluded directory works because only children are filtered. Nested excluded children such as node_modules/a/node_modules are still skipped and reported. Implement it with a private listing helper that returns the visible entries and reports excluded directories, so ListDirectory\u0027s public behaviour (sorted, excluded and escaping links hidden) stays the same.\n3. Update the XML doc comments.\n\nAdd tests in a new CodeAssistant.WebApp.Tests/RepositorySandboxTests.cs:\n- ResolveForRead accepts \u0027node_modules/pkg/index.js\u0027 and \u0027.git/config\u0027.\n- ResolveForRead still rejects \u0027../outside\u0027 with \u0027outside the repository\u0027.\n- Resolve still rejects \u0027node_modules/pkg/index.js\u0027 with \u0027excluded directory\u0027.\n- EnumerateFiles from the root skips node_modules and reports it through the callback.\n- EnumerateFiles started at the node_modules full path yields its files.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~RepositorySandboxTests|FullyQualifiedName~WritableRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/RepositorySandbox.cs",
             "CodeAssistant.WebApp.Tests/RepositorySandboxTests.cs"
@@ -43,7 +43,7 @@
           "title": "Brace expansion for glob patterns",
           "description": "In ReadOnlyRepositoryTools, add \u0060internal static IReadOnlyList\u003Cstring\u003E ExpandBraces(string pattern)\u0060.\n- It expands every balanced {a,b,...} group, including nested and multiple groups: \u0027**/*.{cs,razor}\u0027 becomes [\u0027**/*.cs\u0027, \u0027**/*.razor\u0027], and \u0027src/{a,b}/*.{x,y}\u0027 becomes 4 patterns.\n- Empty alternatives are allowed: \u0027*.{cs,}\u0027 gives \u0027*.cs\u0027 and \u0027*.\u0027.\n- A group without a comma, such as \u0027{a}\u0027, and unbalanced braces are kept literally.\n- More than 256 results throws ArgumentException(\u0027Glob pattern expands to more than 256 patterns.\u0027).\n\nChange CreateMatcher to trim the pattern and TrimStart(\u0027/\u0027), then call matcher.AddInclude for each expanded pattern. Both grep_search includePattern and file_search pattern then support braces.\n\nUpdate the parameter descriptions in ReadOnlyRepositoryTools and MultiRootReadOnlyTools (includePattern and pattern) to mention brace alternatives, e.g. \u0022Glob ... e.g. \u0027**/*.cs\u0027 or \u0027**/*.{cs,razor}\u0027\u0022, and the file_search function description in both Create methods.\n\nAdd unit tests for ExpandBraces in a new CodeAssistant.WebApp.Tests/ReadOnlyRepositoryToolsTests.cs. Run \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -68,7 +68,7 @@
           "title": "Rework GrepSearchCore: always regex, file target, summary",
           "description": "In ReadOnlyRepositoryTools:\n\n1. Remove the isRegex parameter from GrepSearch and GrepSearchCore.\n   - Build the Regex from the query (IgnoreCase | CultureInvariant, limits.RegexTimeout).\n   - Catch the RegexParseException/ArgumentException raised while building it and return \u0022Error: invalid regular expression: {message}. Escape special characters ( . ( ) [ ] { } | * \u002B ? ^ $ \\ ) with a backslash to search them literally.\u0022\n   - Update the descriptions. query: \u0027Case-insensitive regular expression (e.g. Foo|Bar, \\\\bName\\\\b). Plain words match as-is; escape special characters with a backslash to match them literally.\u0027 The function description in Create says the query is always a regular expression.\n2. Replace ResolveSearchDirectory with a ResolveSearchTarget helper that uses sandbox.ResolveForRead (from T1.1). It returns the search root and the file list:\n   - If the path is an existing file, the list is just that file and includePattern is ignored.\n   - If it is a directory, call sandbox.EnumerateFiles(root, onExcludedDirectory) and collect the skipped excluded directories.\n   - Otherwise throw ArgumentException(\u0022\u0027x\u0027 does not exist.\u0022).\n   Update the directory description: \u0027File or directory to search (directories recursively), ...\u0027. Explain in the description that excluded folders such as node_modules, bin, obj and .git are skipped unless named here.\n3. While scanning, count:\n   - files searched;\n   - files left out by includePattern;\n   - binary files skipped;\n   - too-large files skipped.\n4. When there are no matches, return a multi-line summary:\n   - \u0027No matches.\u0027\n   - \u0027Searched N file(s) in \u003Crelative target\u003E.\u0027\n   - If any were left out: \u0027M file(s) did not match includePattern \u0027\u003Cpattern\u003E\u0027.\u0027\n   - If any were skipped: \u0027Skipped B binary file(s) and L file(s) larger than X bytes.\u0027\n   - If any excluded folders were skipped: \u0027Excluded folders not searched: a, b/c (name one as directory to search it).\u0027 List up to 10 relative paths, then \u0027... and K more\u0027.\n   - When N is 0, use \u0027No files were searched: ...\u0027 so it cannot be mistaken for real absence.\n   Truncation and the match output format stay the same.\n5. Update the _onInvoked summary in GrepSearch, which no longer has isRegex.\n\nIn MultiRootReadOnlyTools.GrepSearch, remove isRegex and align the descriptions (query, includePattern, directory) and the function description in Create.\n\nAdd tests to ReadOnlyRepositoryToolsTests (temp repo with src/a.cs, src/b.razor, node_modules/pkg/index.js, a binary file and a large file, sandbox with the default PlannerOptions exclusions):\n- \u0027Alpha|Beta\u0027 finds both terms.\n- \u0027(\u0027 returns the invalid-regex error.\n- includePattern \u0027**/*.{cs,razor}\u0027 matches both files.\n- directory \u0027src/a.cs\u0027 searches only that file.\n- A root search does not return node_modules hits and the empty summary lists node_modules.\n- directory \u0027node_modules\u0027 finds the hit.\n- The empty summary contains the counts and the includePattern line.\n- Invoking the AIFunction from ReadOnlyRepositoryTools.Create with an extra \u0027isRegex\u0027=true argument still succeeds and returns matches. If Microsoft.Extensions.AI rejects unknown arguments, keep an ignored \u0027isRegex\u0027 parameter described as \u0027Ignored; the query is always a regular expression.\u0027 and note it in the summary.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests\u0022\u0060.",
           "complexity": "high",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -94,7 +94,7 @@
           "title": "file_search, list_dir and read_file: read resolve, file target, summary",
           "description": "In ReadOnlyRepositoryTools:\n1. FileSearchCore uses the T2.1 ResolveSearchTarget helper, so it gets ResolveForRead and the file target.\n   - When the target is a file, return it if the pattern (brace-expanded) matches its file name or its path relative to its parent directory. Otherwise use the empty result below.\n   - The empty result becomes \u0027No files found.\u0027 followed by \u0027Scanned N file(s) in \u003Ctarget\u003E.\u0027 and, when any were skipped, the same \u0027Excluded folders not searched: ...\u0027 line as grep. Non-empty output is unchanged.\n   - Update the directory description to \u0027File or directory ...\u0027 as in T2.1.\n2. ListDirCore and ReadFileCore use sandbox.ResolveForRead instead of Resolve. list_dir on \u0027node_modules\u0027 then lists its entries, and read_file on \u0027node_modules/pkg/index.js\u0027 or \u0027.git/HEAD\u0027 returns content. Nested excluded children are still hidden in listings.\n3. Mirror the description changes in MultiRootReadOnlyTools (FileSearch directory parameter).\n\nUpdate MultiRootReadOnlyToolsTests.BinFolder_IsVisibleInSessionRootOnly to the new behaviour:\n- ReadFile(\u0027worktree\u0027, \u0027bin/hidden.txt\u0027) now returns \u0027hidden in worktree\u0027.\n- FileSearch(\u0027worktree\u0027, \u0027**/hidden.txt\u0027) starts with \u0027No files found.\u0027 and mentions \u0027bin\u0027.\n- grep_search \u0027hidden in worktree\u0027 from the worktree root finds nothing, while directory \u0027bin\u0027 finds it.\n- Add a multi-root check that \u0027worktree|assistant\u0027 with includePattern \u0027**/*.{txt,md}\u0027 finds the worktree match.\n\nAdd ReadOnlyRepositoryToolsTests cases:\n- file_search \u0027**/*.{cs,razor}\u0027 returns both files.\n- file_search with a file as directory works.\n- file_search \u0027**/*.js\u0027 from the root returns \u0027No files found.\u0027 and lists node_modules, while directory \u0027node_modules\u0027 returns the file.\n- list_dir \u0027node_modules\u0027 and read_file \u0027.git/HEAD\u0027 succeed.\n\nRun \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ReadOnlyRepositoryToolsTests|FullyQualifiedName~MultiRootReadOnlyToolsTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.Lib/Tools/ReadOnlyRepositoryTools.cs",
             "CodeAssistant.Lib/Tools/MultiRootReadOnlyTools.cs",
@@ -124,7 +124,7 @@
           "title": "Write-protection check and full test run",
           "description": "Add a test to WritableRepositoryToolsTests:\n- Create node_modules/pkg/index.js and use a sandbox with exclusions [\u0022.git\u0022, \u0022bin\u0022, \u0022node_modules\u0022].\n- WriteFile, EditFile and DeleteFile on \u0027node_modules/pkg/index.js\u0027 all return \u0027Error: \u0027 and the file content is unchanged.\n- read_file through ReadOnlyRepositoryTools on the same sandbox returns the content.\nThe existing ProtectedPaths_RejectAllWriteOperations cases (.git/config, bin/output.txt) must still pass unchanged.\n\nThen run the full suite with \u0060dotnet test CodeAssistant.slnx\u0060 and fix regressions, for example other tests asserting on the exact \u0027No matches.\u0027 or \u0027No files found.\u0027 strings or on the isRegex parameter.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/WritableRepositoryToolsTests.cs"
           ],
@@ -368,6 +368,134 @@
       "completedAt": "2026-12-03T17:07:34.6196051+01:00",
       "sessionId": "03c56430-7ccb-4f06-b10f-49c946a6a466"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-03T16:08:59.5696773+00:00",
+        "finishedAt": "2026-12-03T17:20:15.5295684+01:00",
+        "outcome": "completed",
+        "total": 1.7527352,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1753320,
+            "sessionId": "c2c05017-e186-44ca-a8f0-63fe22f82f6d"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0961306,
+            "sessionId": "f4c67ed9-b828-48fd-9378-968f0da0fe52"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2363324,
+            "sessionId": "3ef5e160-58ff-4b77-bc7a-2d44cf5f535d"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0424903,
+            "sessionId": "041aa38e-ec8c-4d23-8c21-a37e38e79b51"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0401423,
+            "sessionId": "4f818480-5058-4592-a1c7-f94183db4fe0"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.6589310,
+            "sessionId": "48f52ab1-8b66-4ca5-b4d0-42639c5e2ba4"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1975214,
+            "sessionId": "f0a9476b-94ba-4d47-9306-53234f26ffe7"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1647674,
+            "sessionId": "4fd6c11f-507e-4071-a793-d30412c68252"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0392055,
+            "sessionId": "aee6347e-f13d-4b63-a889-af7314d6934b"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0795345,
+            "sessionId": "99e8ad70-102a-4f9d-b7eb-b20be964f625"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0223478,
+            "sessionId": "be4abf2d-cbdd-4b7e-b078-8b07437610f4"
+          }
+        ]
+      }
+    ]
   }
 }
