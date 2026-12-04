@@ -147,7 +147,7 @@
           "title": "Full test suites and manual check",
           "description": "1. Run the full .NET test suite: \u0060dotnet test CodeAssistant.slnx\u0060.\n2. In \u0060CodeAssistant.WebApp/ClientApp\u0060, run \u0060npm test\u0060 and \u0060npm run build\u0060.\n3. Check that nothing still references \u0060GenerateRunReport\u0060 or \u0060GenerateReport(\u0060 in the C#, TSX or TS sources. Use grep and exclude \u0060ClientApp/dist\u0060 and \u0060Plans/\u0060.\n4. Manual check: run a small plan in the web app (\u0060dotnet run --project CodeAssistant.WebApp\u0060) until the final review. Confirm the report starts by itself and the buttons are disabled until it finishes. Request changes, and confirm the next final review starts no report.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.3",
@@ -397,7 +397,7 @@
         "startedAt": "2026-12-04T08:52:14.0300042+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.6870897,
+        "total": 0.7862368,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -405,7 +405,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1525282,
+            "cost": 0.1689778,
             "sessionId": "70f05f07-0195-4281-be60-f920ddb34750"
           },
           {
@@ -539,6 +539,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0267306,
             "sessionId": "b8ddf11a-e5d5-4183-a5ae-72e626e97df0"
+          },
+          {
+            "agentId": "impl-13",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0508712,
+            "sessionId": "c5f0be0a-9dd3-423a-94e1-6359ff547d2d"
+          },
+          {
+            "agentId": "review-14",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0318263,
+            "sessionId": "c0b20675-8bfe-468c-8f70-0ea9aea30da8"
           }
         ]
       }
