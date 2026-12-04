@@ -22,7 +22,7 @@
           "title": "Start the report automatically in ImplementationRun",
           "description": "In \u0060CodeAssistant.WebApp/Services/ImplementationRun.cs\u0060:\n1. Add a field \u0060private bool _reportStarted;\u0060, guarded by \u0060_gate\u0060. It records whether this run has already started its one automatic report.\n2. Replace the public \u0060GenerateReport()\u0060 with a private \u0060StartReportLocked(Func\u003CCancellationToken, Task\u003CRunReport\u003E\u003E generator)\u0060. The caller holds \u0060_gate\u0060. It returns early if \u0060AppendLocked(\u0022reportStarted\u0022, new { })\u0060 returns false. Otherwise it sets \u0060_reportGenerating = true\u0060 and \u0060_report = Task.Run(() =\u003E GenerateReportAsync(generator, _cancellation.Token))\u0060. Keep the existing private \u0060GenerateReportAsync\u0060 as it is: it adds \u0060report\u0060 or \u0060reportFailed\u0060, ignores cancellation and clears \u0060_reportGenerating\u0060. Update the XML doc comment.\n3. In \u0060ReviewRunAsync\u0060, inside the existing lock: keep the result of \u0060AppendLocked(\u0022finalReview\u0022, ...)\u0060. Only if it succeeded, \u0060_reportStarted\u0060 is false and \u0060review.GenerateReportAsync\u0060 is not null, set \u0060_reportStarted = true\u0060 and call \u0060StartReportLocked(generator)\u0060. Later final reviews in the same run do not start a report. A review without a generator does nothing more.\n4. Leave unchanged: the \u0060_reportGenerating\u0060 check in \u0060Review()\u0060 (message \u0022A report is being generated.\u0022), \u0060Snapshot()\u0060 reporting \u0060ReportGenerating\u0060, and \u0060DisposeCoreAsync\u0060 awaiting \u0060_report\u0060.\nVerify that the project builds: \u0060dotnet build CodeAssistant.WebApp\u0060. The tests are updated in T1.3.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Services/ImplementationRun.cs"
           ],
@@ -392,6 +392,46 @@
       "completedAt": "2026-12-04T09:51:51.1321995+01:00",
       "sessionId": "e88b12a6-3956-461f-8fcf-04f6bc22080c"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-04T08:52:14.0300042+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.2207581,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.094116,
+            "sessionId": "70f05f07-0195-4281-be60-f920ddb34750"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0876306,
+            "sessionId": "b599fc03-b7bc-4ff3-a439-e176f3eb2e62"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0390115,
+            "sessionId": "ca98db22-3f75-4a34-a51f-8fd7e324cbe2"
+          }
+        ]
+      }
+    ]
   }
 }

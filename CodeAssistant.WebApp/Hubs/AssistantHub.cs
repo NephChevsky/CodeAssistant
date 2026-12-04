@@ -211,9 +211,6 @@ namespace CodeAssistant.WebApp.Hubs
 
         public void ReviewRun(string runId, bool approved, string? feedback) => GetRun(runId).Review(approved, feedback);
 
-        /// <summary>Starts the run report of a run awaiting final review; Approve and Request changes are rejected until it ends.</summary>
-        public void GenerateRunReport(string runId) => GetRun(runId).GenerateReport();
-
         public Task CancelRun(string runId)
         {
             ImplementationRun run = GetRun(runId);
