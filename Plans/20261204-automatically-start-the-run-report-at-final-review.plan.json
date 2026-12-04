@@ -41,7 +41,7 @@
           "title": "Remove the GenerateRunReport hub method",
           "description": "In \u0060CodeAssistant.WebApp/Hubs/AssistantHub.cs\u0060, delete \u0060public void GenerateRunReport(string runId) =\u003E GetRun(runId).GenerateReport();\u0060. In the class summary, replace the line \u0060\u003Csee cref=\u0022GenerateRunReport\u0022/\u003E starts a run report at final review (reportStarted, then report or reportFailed events).\u0060 with a sentence saying that a run report starts automatically at a run\u0027s first final review (reportStarted, then report or reportFailed events). Build with \u0060dotnet build CodeAssistant.WebApp\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs"
           ],
@@ -397,7 +397,7 @@
         "startedAt": "2026-12-04T08:52:14.0300042+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2207581,
+        "total": 0.2863596,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -405,7 +405,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.094116,
+            "cost": 0.1123994,
             "sessionId": "70f05f07-0195-4281-be60-f920ddb34750"
           },
           {
@@ -429,6 +429,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0390115,
             "sessionId": "ca98db22-3f75-4a34-a51f-8fd7e324cbe2"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0255907,
+            "sessionId": "bf673ece-bfe1-4128-99f5-08f06c96d84c"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0217274,
+            "sessionId": "01f0f27c-3ffd-44c4-9bb2-d2d3c98f9fc1"
           }
         ]
       }
