@@ -11,10 +11,9 @@ type ReviewCardProps = {
   approveLabel?: string;
   extra?: ReactNode;
   disabled?: boolean;
-  extraActions?: ReactNode;
 };
 
-export function ReviewCard({ title, markdown, active, verdict, onReview, approveLabel = 'Approve', extra, disabled = false, extraActions }: ReviewCardProps) {
+export function ReviewCard({ title, markdown, active, verdict, onReview, approveLabel = 'Approve', extra, disabled = false }: ReviewCardProps) {
   const [feedback, setFeedback] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -48,7 +47,6 @@ export function ReviewCard({ title, markdown, active, verdict, onReview, approve
               <button disabled={disabled || sending || !feedback.trim()} onClick={() => review(false)}>
                 Request changes
               </button>
-              {extraActions}
               <button className="primary" disabled={disabled || sending} onClick={() => review(true)}>
                 {approveLabel}
               </button>
