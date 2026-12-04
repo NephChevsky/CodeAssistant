@@ -107,7 +107,7 @@
           "title": "Front-end test for the final-review card",
           "description": "In \u0060CodeAssistant.WebApp/ClientApp/tests/runs.test.mjs\u0060, add a test that follows the existing harness pattern (\u0060createHarness\u0060, \u0060loadComponent\u0060, \u0060findAll\u0060, \u0060text\u0060).\n- Attach a run whose events are a \u0060finalReview\u0060 event (summary, diffStat, plan null, branch, worktreePath, markdown) followed by \u0060reportStarted\u0060.\n- Assert that no rendered button text contains \u0022Generate report\u0022 or \u0022Regenerate report\u0022.\n- Assert that the timeline shows \u0022Generating report\u2026\u0022.\n- If the harness renders nested components, also assert that the \u0022Approve and merge\u0022 button is disabled.\nRun \u0060npm test\u0060 in \u0060CodeAssistant.WebApp/ClientApp\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/runs.test.mjs"
           ],
@@ -397,7 +397,7 @@
         "startedAt": "2026-12-04T08:52:14.0300042+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5890141,
+        "total": 0.6870897,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -405,7 +405,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1400766,
+            "cost": 0.1525282,
             "sessionId": "70f05f07-0195-4281-be60-f920ddb34750"
           },
           {
@@ -517,6 +517,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0273430,
             "sessionId": "2d3a4f9d-cb58-47d1-9c65-7549229fd410"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0588934,
+            "sessionId": "36d7c679-bf3c-422e-981c-50e7abd31a2c"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0267306,
+            "sessionId": "b8ddf11a-e5d5-4183-a5ae-72e626e97df0"
           }
         ]
       }

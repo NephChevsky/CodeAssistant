@@ -26,3 +26,25 @@ test('runs view shows the worktree path on implementer agent lines only', async 
   assert.ok(implementer?.includes(worktreePath), implementer);
   assert.ok(orchestrator && !orchestrator.includes('.tasks'), orchestrator);
 });
+
+test('final review with a generating report has no report button and blocks approval', async () => {
+  const events = [
+    { seq: 1, type: 'finalReview', data: { summary: 'Done', diffStat: '1 file changed', plan: null, branch: 'feature', worktreePath, markdown: '# Review' } },
+    { seq: 2, type: 'reportStarted', data: {} },
+  ];
+  const invoke = async (method) => (method === 'ListRuns' ? [summary] : method === 'AttachRun' ? { summary, events } : method === 'GetRunBranches' ? null : { plan: null });
+  const harness = createHarness({ invoke, state: { runId: 'r1' } });
+  const { RunsView } = await loadComponent('src/views/RunsView.tsx', harness.requireModule);
+
+  harness.render(RunsView, { connected: true, active: true, epoch: 0 });
+  harness.render(RunsView, { connected: true, active: true, epoch: 0 });
+  await flush();
+  const tree = harness.render(RunsView, { connected: true, active: true, epoch: 0 });
+
+  const buttons = findAll(tree, (node) => node.type === 'button').map(text);
+  assert.ok(!buttons.some((label) => label.includes('Generate report') || label.includes('Regenerate report')), buttons.join('|'));
+  assert.ok(text(tree).includes('Generating report…'));
+  const card = findAll(tree, (node) => typeof node.type === 'function' && node.type.name === 'ReviewCard')[0];
+  assert.ok(card, 'ReviewCard rendered');
+  assert.equal(card.props.disabled, true);
+});
