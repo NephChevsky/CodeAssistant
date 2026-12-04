@@ -292,17 +292,8 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                   case 'finalReview': {
                     const verdictEvent = events.slice(index + 1).find((next) => next.type === 'reviewed' || next.type === 'finalReview');
                     const verdict = verdictEvent?.type === 'reviewed' ? `${verdictEvent.data.approved ? 'Approved' : 'Changes requested'}${verdictEvent.data.feedback ? `: ${verdictEvent.data.feedback}` : ''}` : undefined;
-                    const hasReport = events.slice(index + 1).some((next) => next.type === 'report');
-                    const canGenerate = connected && runActive && !verdictEvent;
-                    const generateButton = (
-                      <button disabled={!canGenerate || generating} onClick={async () => {
-                        setError(null);
-                        try { await connection.invoke('GenerateRunReport', shown.runId); } catch (err) { setError(errorMessage(err)); }
-                      }}>
-                        {generating ? 'Generating report…' : hasReport ? 'Regenerate report' : 'Generate report'}
-                      </button>
-                    );
-                    return <ReviewCard key={event.seq} title="Final review" markdown={event.data.markdown} extra={<pre className="run-diff"><code>{event.data.diffStat}</code></pre>} active={canGenerate} verdict={verdict} disabled={generating} extraActions={generateButton} approveLabel="Approve and merge" onReview={async (approved, feedback) => { await connection.invoke('ReviewRun', shown.runId, approved, feedback); }} />;
+                    const canReview = connected && runActive && !verdictEvent;
+                    return <ReviewCard key={event.seq} title="Final review" markdown={event.data.markdown} extra={<pre className="run-diff"><code>{event.data.diffStat}</code></pre>} active={canReview} verdict={verdict} disabled={generating} approveLabel="Approve and merge" onReview={async (approved, feedback) => { await connection.invoke('ReviewRun', shown.runId, approved, feedback); }} />;
                   }
                   case 'report':
                     return (

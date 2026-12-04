@@ -16,7 +16,7 @@ namespace CodeAssistant.WebApp.Hubs
     /// PlanUsage events report current turn and session costs until PlanCompleted, PlanFailed or PlanCancelled.
     /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
     /// Implementation: <see cref="StartImplementation"/> starts a connection-independent run; <see cref="AttachRun"/> joins its live event group and replays its snapshot.
-    /// <see cref="GenerateRunReport"/> starts a run report at final review (reportStarted, then report or reportFailed events).
+    /// A run report starts automatically at a run's first final review (reportStarted, then report or reportFailed events).
     /// Branches: <see cref="ListBranches"/> and <see cref="CompareBranches"/> compare local branches; <see cref="GetRunBranches"/> returns a run's source branch, run branch and whether it exists.
     /// </summary>
     public sealed class AssistantHub : Hub
@@ -210,9 +210,6 @@ namespace CodeAssistant.WebApp.Hubs
         public void AnswerRunQuestion(string runId, string questionId, string answer) => GetRun(runId).Answer(questionId, answer);
 
         public void ReviewRun(string runId, bool approved, string? feedback) => GetRun(runId).Review(approved, feedback);
-
-        /// <summary>Starts the run report of a run awaiting final review; Approve and Request changes are rejected until it ends.</summary>
-        public void GenerateRunReport(string runId) => GetRun(runId).GenerateReport();
 
         public Task CancelRun(string runId)
         {

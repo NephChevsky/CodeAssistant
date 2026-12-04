@@ -39,6 +39,7 @@ namespace CodeAssistant.WebApp.Services
         private TaskCompletionSource<PlanReview>? _review;
         private RunReview? _pendingReview;
         private bool _reportGenerating;
+        private bool _reportStarted;
         private Task _report = Task.CompletedTask;
         private Task _run = Task.CompletedTask;
         private Task? _disposeTask;
@@ -110,20 +111,13 @@ namespace CodeAssistant.WebApp.Services
             lock (_gate) return new RunSnapshot(SummaryLocked(), _log.Select(entry => entry.Event).ToArray(), _reportGenerating);
         }
 
-        /// <summary>Starts the report generator of the pending final review in the background; report events follow <c>reportStarted</c>.</summary>
-        public void GenerateReport()
+        /// <summary>Starts the run's one automatic report in the background after the first final review; report events follow <c>reportStarted</c>. The caller holds <c>_gate</c>.</summary>
+        private void StartReportLocked(Func<CancellationToken, Task<RunReport>> generator)
         {
-            lock (_gate)
-            {
-                if (_disposed || _finished || _budgetStopped || _review is not { } pending || pending.Task.IsCompleted || _pendingReview is null)
-                    throw new HubException("No run is awaiting final review.");
-                if (_pendingReview.GenerateReportAsync is not { } generator) throw new HubException("Reports are not available.");
-                if (_reportGenerating) throw new HubException("A report is already being generated.");
-                if (!AppendLocked("reportStarted", new { })) return;
-                _reportGenerating = true;
-                CancellationToken cancellationToken = _cancellation.Token;
-                _report = Task.Run(() => GenerateReportAsync(generator, cancellationToken));
-            }
+            if (!AppendLocked("reportStarted", new { })) return;
+            _reportGenerating = true;
+            CancellationToken cancellationToken = _cancellation.Token;
+            _report = Task.Run(() => GenerateReportAsync(generator, cancellationToken));
         }
 
         private async Task GenerateReportAsync(Func<CancellationToken, Task<RunReport>> generator, CancellationToken cancellationToken)
@@ -220,7 +214,12 @@ namespace CodeAssistant.WebApp.Services
                 jsonOptions.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
                 JsonNode? plan = JsonSerializer.SerializeToNode(review.Plan, jsonOptions);
                 TruncatePlanText(plan);
-                AppendLocked("finalReview", new { summary = Truncate(review.Summary), diffStat = Truncate(review.DiffStat), plan, review.Branch, review.WorktreePath, markdown = Truncate(markdown) });
+                bool appended = AppendLocked("finalReview", new { summary = Truncate(review.Summary), diffStat = Truncate(review.DiffStat), plan, review.Branch, review.WorktreePath, markdown = Truncate(markdown) });
+                if (appended && !_reportStarted && review.GenerateReportAsync is { } generator)
+                {
+                    _reportStarted = true;
+                    StartReportLocked(generator);
+                }
             }
             try
             {
