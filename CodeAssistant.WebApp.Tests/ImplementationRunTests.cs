@@ -232,18 +232,16 @@ namespace CodeAssistant.WebApp.Tests
         };
 
         [Fact]
-        public async Task GenerateReport_EmitsOrderedEvents_AndBlocksReviewUntilDone()
+        public async Task FirstFinalReview_StartsReportAutomatically_AndBlocksReviewUntilDone()
         {
             RecordingHub hub = new();
             await using ImplementationRun run = new(hub, NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", [], new ImplementationOptions { MaxEventTextChars = 5 });
             TaskCompletionSource<RunReport> generated = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<PlanReview> review = run.ReviewRunAsync(ReportReview(_ => generated.Task), CancellationToken.None);
 
-            run.GenerateReport();
             Assert.True(run.Snapshot().ReportGenerating);
             Assert.Equal("A report is being generated.", Assert.Throws<HubException>(() => run.Review(true, null)).Message);
             Assert.Equal("A report is being generated.", Assert.Throws<HubException>(() => run.Review(false, "change")).Message);
-            Assert.Equal("A report is already being generated.", Assert.Throws<HubException>(run.GenerateReport).Message);
 
             generated.SetResult(new RunReport("acceptable", "abcdefghij", "reports/run.report.md"));
             JsonElement report = JsonSerializer.SerializeToElement((await hub.Client.ReadThroughAsync("report")).Data);
@@ -258,12 +256,11 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public async Task GenerateReport_FailureEmitsReportFailed_AndUnblocksReview()
+        public async Task AutomaticReportFailure_EmitsReportFailed_AndUnblocksReview()
         {
             await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
             TaskCompletionSource<RunReport> generated = new(TaskCreationOptions.RunContinuationsAsynchronously);
             Task<PlanReview> review = run.ReviewRunAsync(ReportReview(_ => generated.Task), CancellationToken.None);
-            run.GenerateReport();
             generated.SetException(new InvalidOperationException("reporter crashed"));
             await WaitForReportDone(run);
 
@@ -275,17 +272,39 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public async Task GenerateReport_RequiresAPendingReviewWithAGenerator()
+        public async Task FinalReviewWithoutGenerator_StartsNoReport()
         {
             await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
-            Assert.Equal("No run is awaiting final review.", Assert.Throws<HubException>(run.GenerateReport).Message);
             using CancellationTokenSource cancellation = new();
             Task<PlanReview> review = run.ReviewRunAsync(new RunReview("ready", "stat", new FeaturePlan(), "branch", "path"), cancellation.Token);
-            Assert.Equal("Reports are not available.", Assert.Throws<HubException>(run.GenerateReport).Message);
             Assert.False(run.Snapshot().ReportGenerating);
             Assert.Equal(new[] { "finalReview" }, run.Snapshot().Events.Select(e => e.Type));
             cancellation.Cancel();
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => review);
+        }
+
+        [Fact]
+        public async Task LaterFinalReview_DoesNotStartAnotherReport()
+        {
+            await using ImplementationRun run = new(new RecordingHub(), NullLogger.Instance, "plan", "repo", "plan.plan.md", "Plan", []);
+            int calls = 0;
+            Func<CancellationToken, Task<RunReport>> generator = _ =>
+            {
+                Interlocked.Increment(ref calls);
+                return Task.FromResult(new RunReport("acceptable", "report", "path"));
+            };
+            Task<PlanReview> first = run.ReviewRunAsync(ReportReview(generator), CancellationToken.None);
+            await WaitForReportDone(run);
+            run.Review(false, "change");
+            await first.WaitAsync(TimeSpan.FromSeconds(5));
+
+            using CancellationTokenSource cancellation = new();
+            Task<PlanReview> second = run.ReviewRunAsync(ReportReview(generator), cancellation.Token);
+            Assert.Equal(1, Volatile.Read(ref calls));
+            Assert.Equal(new[] { "finalReview", "reportStarted", "report", "reviewed", "finalReview" }, run.Snapshot().Events.Select(e => e.Type));
+            Assert.False(run.Snapshot().ReportGenerating);
+            cancellation.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => second);
         }
 
         [Fact]
@@ -299,7 +318,6 @@ namespace CodeAssistant.WebApp.Tests
                 await Task.Delay(Timeout.Infinite, token);
                 return new RunReport("acceptable", "unreachable", "path");
             }), CancellationToken.None);
-            run.GenerateReport();
             CancellationToken reportToken = await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
             await run.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5));

@@ -58,7 +58,7 @@
           "title": "Update the server tests for the automatic report",
           "description": "In \u0060CodeAssistant.WebApp.Tests/ImplementationRunTests.cs\u0060:\n- Rename \u0060GenerateReport_EmitsOrderedEvents_AndBlocksReviewUntilDone\u0060 to \u0060FirstFinalReview_StartsReportAutomatically_AndBlocksReviewUntilDone\u0060. Remove \u0060run.GenerateReport()\u0060 and the \u0022A report is already being generated.\u0022 assertion. Keep the assertions that \u0060Snapshot().ReportGenerating\u0060 is true right after \u0060ReviewRunAsync\u0060 returns its pending task, that \u0060Review\u0060 is refused while the report runs, the truncated report payload, and the event order \u0060finalReview, reportStarted, report, reviewed\u0060.\n- Rename \u0060GenerateReport_FailureEmitsReportFailed_AndUnblocksReview\u0060 to \u0060AutomaticReportFailure_EmitsReportFailed_AndUnblocksReview\u0060 and remove the \u0060run.GenerateReport()\u0060 call.\n- Replace \u0060GenerateReport_RequiresAPendingReviewWithAGenerator\u0060 with \u0060FinalReviewWithoutGenerator_StartsNoReport\u0060: a review without a generator gives only the \u0060finalReview\u0060 event and \u0060ReportGenerating\u0060 false. Cancel it as before.\n- Add \u0060LaterFinalReview_DoesNotStartAnotherReport\u0060. The generator counts its calls and returns a \u0060RunReport\u0060 right away. Start the first review, wait with \u0060WaitForReportDone\u0060, call \u0060run.Review(false, \u0022change\u0022)\u0060 and await it. Start a second \u0060ReviewRunAsync\u0060 with the same generator. Assert the generator was called once, the events are \u0060finalReview, reportStarted, report, reviewed, finalReview\u0060, and \u0060ReportGenerating\u0060 is false. Then cancel the second review through its token.\n- In \u0060Dispose_CancelsTheReportWithoutAppendingEvents\u0060, remove \u0060run.GenerateReport()\u0060; the generator now starts automatically.\nIn \u0060CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs\u0060:\n- Rename \u0060GenerateRunReport_RoutesToTheRun\u0060 to \u0060FinalReview_StartsReportAutomatically\u0060. Remove \u0060_hub.GenerateRunReport(id)\u0060. After \u0060finalReview\u0060, read \u0060reportStarted\u0060 and \u0060report\u0060, wait until the run is no longer generating, approve, and check the \u0060finished\u0060 event and the approval.\n- In \u0060UnknownRunsAreRejected\u0060, remove the \u0060GenerateRunReport\u0060 assertion.\nRun: \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationRunTests|FullyQualifiedName~AssistantHubRunTests\u0022\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp.Tests/ImplementationRunTests.cs",
             "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs"
@@ -397,7 +397,7 @@
         "startedAt": "2026-12-04T08:52:14.0300042+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2863596,
+        "total": 0.4426951,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -405,7 +405,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1123994,
+            "cost": 0.1253326,
             "sessionId": "70f05f07-0195-4281-be60-f920ddb34750"
           },
           {
@@ -451,6 +451,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0217274,
             "sessionId": "01f0f27c-3ffd-44c4-9bb2-d2d3c98f9fc1"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1036088,
+            "sessionId": "47d1be27-cc3f-4def-913d-051865c98539"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0397935,
+            "sessionId": "4e676d71-e933-4798-8a9b-37ac437186ba"
           }
         ]
       }

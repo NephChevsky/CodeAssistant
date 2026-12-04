@@ -91,15 +91,13 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public async Task GenerateRunReport_RoutesToTheRun()
+        public async Task FinalReview_StartsReportAutomatically()
         {
             _runner.Generator = _ => Task.FromResult(new RunReport("acceptable", "# Report", "report.md"));
             string id = await _hub.StartImplementation(new ImplementationSettings("repo", "example.plan.md"));
             PendingQuestion question = Assert.IsType<PendingQuestion>((await _events.Client.ReadThroughAsync("question")).Data);
             _hub.AnswerRunQuestion(id, question.Id, "yes");
             await _events.Client.ReadThroughAsync("finalReview");
-
-            _hub.GenerateRunReport(id);
             await _events.Client.ReadThroughAsync("reportStarted");
             await _events.Client.ReadThroughAsync("report");
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(5));
@@ -116,7 +114,6 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal("Unknown run", (await Assert.ThrowsAsync<HubException>(() => _hub.DetachRun("unknown"))).Message);
             Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.AnswerRunQuestion("unknown", "q", "a")).Message);
             Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.ReviewRun("unknown", true, null)).Message);
-            Assert.Equal("Unknown run", Assert.Throws<HubException>(() => _hub.GenerateRunReport("unknown")).Message);
             Assert.Equal("Unknown run", (await Assert.ThrowsAsync<HubException>(() => _hub.CancelRun("unknown"))).Message);
             Assert.Empty(_groups.Added);
             Assert.Empty(_groups.Removed);
