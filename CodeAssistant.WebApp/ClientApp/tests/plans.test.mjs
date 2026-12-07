@@ -261,7 +261,7 @@ test('plan costs render planning phases, the shared note, runs, role subtotals a
   assert.ok(unshared.includes('Total cost: $0.5000') && !unshared.includes('Shared with') && !unshared.includes('Implementation'));
 });
 
-test('plans view shows the total cost in the list and the cost breakdown in the detail', async () => {
+test('plans view shows the total cost in the list and the cost breakdown in a popup', async () => {
   const costs = { planning: { total: 0.5, phases: [], shared: false, sharedWith: [] }, implementation: [] };
   const costedPlan = { ...plan, costs };
   const listed = [
@@ -290,13 +290,49 @@ test('plans view shows the total cost in the list and the cost breakdown in the 
   tree = harness.render(PlansView, { connected: true, active: true });
   const detail = find(tree, (node) => node.props?.className === 'plans-detail');
   const children = detail.props.children[1].props.children.filter((child) => child && typeof child === 'object');
-  assert.deepEqual(children.map((child) => (typeof child.type === 'function' ? child.type.name : child.props.className)), ['plans-detail-toolbar', 'plan-document', 'PlanCosts', 'PlanTasks']);
-  assert.equal(find(tree, byComponent('PlanCosts')).props.costs, costs);
+  assert.deepEqual(children.map((child) => (typeof child.type === 'function' ? child.type.name : child.props.className)), ['plans-detail-toolbar', 'plan-document', 'PlanTasks']);
+  assert.equal(find(tree, byComponent('PlanCosts')), undefined);
+  assert.equal(find(tree, byComponent('Modal')), undefined);
+
+  const costsButton = (root) => find(root, (node) => node.type === 'button' && text(node).startsWith('Costs'));
+  assert.equal(text(costsButton(tree)), 'Costs ($0.5000)');
+  costsButton(tree).props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  const modal = find(tree, byComponent('Modal'));
+  assert.equal(modal.props.title, 'Plan costs');
+  assert.equal(find(modal, byComponent('PlanCosts')).props.costs, costs);
+
+  modal.props.onClose();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.equal(find(tree, byComponent('Modal')), undefined);
+
+  costsButton(tree).props.onClick();
+  tree = harness.render(PlansView, { connected: true, active: true });
+  assert.ok(find(tree, byComponent('Modal')));
 
   await planButton(tree, 'Free plan').props.onClick();
   tree = harness.render(PlansView, { connected: true, active: true });
-  assert.equal(find(tree, byComponent('PlanCosts')), undefined);
+  assert.equal(find(tree, byComponent('Modal')), undefined);
+  assert.equal(costsButton(tree), undefined);
   assert.ok(find(tree, byComponent('PlanTasks')));
+});
+
+test('modal has no backdrop click handler, closes on Escape and on the close button', async () => {
+  const harness = createHarness();
+  const { Modal } = await loadComponent('src/components/Modal.tsx', harness.requireModule);
+  let closed = 0;
+  const onClose = () => { closed++; };
+  const tree = Modal({ title: 'T', onClose, children: 'X' });
+  assert.equal(tree.props.className, 'modal-backdrop');
+  assert.equal(tree.props.onClick, undefined);
+  const dialog = find(tree, (node) => node.props?.role === 'dialog');
+  assert.equal(dialog.props['aria-modal'], 'true');
+  dialog.props.onKeyDown({ key: 'Enter', stopPropagation() {} });
+  assert.equal(closed, 0);
+  dialog.props.onKeyDown({ key: 'Escape', stopPropagation() {} });
+  assert.equal(closed, 1);
+  find(tree, (node) => node.props?.['aria-label'] === 'Close').props.onClick();
+  assert.equal(closed, 2);
 });
 
 test('plan question card invokes the answer callback and retains the answer', async () => {

@@ -88,7 +88,7 @@
           "title": "Update harness and front-end tests",
           "description": "In ClientApp/tests/harness.mjs, remove the \u0060\u0027../components/PlanCosts\u0027\u0060 stub from \u0060modules\u0060 and add \u0060\u0027../components/PlanCosts\u0027: \u0027../src/components/PlanCosts.tsx\u0027\u0060 and \u0060\u0027../components/Modal\u0027: \u0027../src/components/Modal.tsx\u0027\u0060 to \u0060componentPaths\u0060. Both load for real; they are shallow-rendered, so byComponent(\u0027PlanCosts\u0027) and byComponent(\u0027Modal\u0027) still work.\n\nIn ClientApp/tests/plans.test.mjs, rewrite the test \u0027plans view shows the total cost in the list and the cost breakdown in the detail\u0027, renamed for example to \u0027... and the cost breakdown in a popup\u0027:\n- After opening \u0027Costed plan\u0027, the detail children are [\u0027plans-detail-toolbar\u0027,\u0027plan-document\u0027,\u0027PlanTasks\u0027] and no PlanCosts or Modal is in the tree.\n- The toolbar contains a button whose text is \u0027Costs ($0.5000)\u0027. Call its onClick and re-render: a Modal with props.title \u0027Plan costs\u0027 is present, and the PlanCosts inside it has props.costs === costs.\n- The Modal\u0027s onClose removes it after a re-render.\n- Reopen the popup, then open \u0027Free plan\u0027: no Modal and no \u0027Costs\u0027 button, while PlanTasks is still present.\n\nAdd a test for Modal: load src/components/Modal.tsx with a harness\u0027s requireModule and call Modal({ title: \u0027T\u0027, onClose, children: \u0027X\u0027 }).\n- The backdrop node (className \u0027modal-backdrop\u0027) has no onClick.\n- The role=\u0027dialog\u0027 node has aria-modal \u0027true\u0027.\n- Calling its onKeyDown with { key: \u0027Escape\u0027, stopPropagation() {} } calls onClose once, while { key: \u0027Enter\u0027 } does not.\n- The close button (aria-label \u0027Close\u0027) onClick calls onClose.\n\nRun \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/plans.test.mjs\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
@@ -334,7 +334,7 @@
         "startedAt": "2026-12-07T09:29:58.5885966+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.4691609,
+        "total": 0.5996522,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -342,7 +342,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1033946,
+            "cost": 0.1205820,
             "sessionId": "5458a5b0-4148-4ae5-aa12-bafdfaeda186"
           },
           {
@@ -432,6 +432,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0208596,
             "sessionId": "a04b14d1-7f0c-4253-9f3b-cc958cfbf408"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0881214,
+            "sessionId": "aff3dc13-6ef4-4c1b-aa26-a45b5252bfad"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0251825,
+            "sessionId": "7ce0b43b-c3ea-4f5f-953b-904de02fbf8e"
           }
         ]
       }
