@@ -1,0 +1,252 @@
+{
+  "title": "Plans page: drop Refresh, add toggle switch",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "In the web app\u0027s Plans tab, remove the Refresh button from the sidebar toolbar and replace the \u0027Show finished plans (n)\u0027 checkbox with a toggle switch styled only for this page. The list keeps updating when the tab is opened or the connection comes back, using the existing effect and refresh() logic. The switch is a native checkbox with role=\u0022switch\u0022, styled in index.css as a track and knob, so keyboard and screen-reader support and the onChange contract are kept. The tests that clicked Refresh switch the tab away and back instead. The README wording is updated.",
+  "findings": [
+    "PlansView.tsx renders .plans-toolbar with a Refresh button (onClick=refresh, disabled when !connected || loading). When finishedCount \u003E 0 it also renders \u003Clabel className=\u0022plans-show-finished\u0022\u003E\u003Cinput type=\u0022checkbox\u0022 .../\u003E Show finished plans (n)\u003C/label\u003E.",
+    "The list loads in useEffect([connected, active]) whenever connected \u0026\u0026 active. App.tsx keeps the view mounted and passes active={pathname === \u0027/plans\u0027}, so the list reloads on every tab activation and on reconnect without the button. refresh() also re-opens or clears the selected plan and must stay.",
+    "No toggle or switch component or style exists. The global CSS gives input a panel background, border, padding and font, and sets label to display:flex with flex-direction:column. .plans-show-finished only overrides display, so the row layout must be set explicitly.",
+    "CSS variables available: --bg, --panel, --border, --text, --muted, --accent.",
+    "tests/plans.test.mjs: two tests click the \u0027Refresh\u0027 button (lines 139-156 and 158-189). The finished-plans tests (lines 347-400) find the label by its \u0027Show finished plans\u0027 text and the input by type checkbox, and call onChange({ target: { checked } }).",
+    "tests/harness.mjs re-runs useEffect when a dependency changes, so rendering with active:false and then active:true triggers a new ListPlans.",
+    "README.md line 15 describes the \u0027Show finished plans\u0027 checkbox, which \u0027starts unchecked on each page load\u0027."
+  ],
+  "phases": [
+    {
+      "name": "Implementation",
+      "goal": "Remove the Refresh button, render the finished-plans filter as a toggle switch, and update tests and docs.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Remove Refresh and render the toggle switch",
+          "description": "In PlansView.tsx: delete the Refresh \u003Cbutton\u003E from .plans-toolbar and keep refresh() and the useEffect that calls it unchanged. Render the \u003Cdiv className=\u0022plans-toolbar\u0022\u003E only when finishedCount \u003E 0. Change the input to \u003Cinput type=\u0022checkbox\u0022 role=\u0022switch\u0022 className=\u0022toggle-switch\u0022 checked={showFinished} aria-checked={showFinished} onChange={(e) =\u003E setShowFinished(e.target.checked)} /\u003E, followed by \u003Cspan\u003EShow finished plans ({finishedCount})\u003C/span\u003E, inside the existing label.plans-show-finished.\n\nIn index.css: remove the \u0027.plans-toolbar button\u0027 rule. Give .plans-show-finished flex-direction: row, align-items: center and gap: 6px, and keep the muted 12px text and pointer cursor. Add a \u0027.plans-show-finished .toggle-switch\u0027 rule:\n- appearance: none; width: 28px; height: 16px; padding: 0; margin: 0; border: none; border-radius: 8px; background: var(--border); position: relative; cursor: pointer; flex-shrink: 0; transition: background 0.15s.\n- ::before knob: content \u0027\u0027; position absolute; top 2px; left 2px; 12px circle; background var(--text); transition transform 0.15s.\n- :checked: background var(--accent); ::before translateX(12px).\n- :focus-visible: outline 2px solid var(--accent); outline-offset 2px.\n\nVerify with: cd CodeAssistant.WebApp/ClientApp; npx tsc --noEmit.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+            "CodeAssistant.WebApp/ClientApp/src/index.css"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.3"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Update plans view tests",
+          "description": "In tests/plans.test.mjs:\n(1) \u0027plans view clears the selection when the plan disappears on refresh\u0027: instead of clicking Refresh, set listed = [], render with { connected: true, active: false }, then { connected: true, active: true }, await flush(), and render again. Keep the assertions and rename the test to mention reopening the tab.\n(2) \u0027a plan opened while the list refreshes stays selected\u0027: after deferList = true, render with active:false, then active:true (this starts the deferred ListPlans), await flush(), open \u0027Cost reporting\u0027, call releaseList(), await flush() twice, then render and keep the assertions.\n(3) In \u0027plans view lists plans by repository and shows the selected plan\u0027, assert that no button whose text is \u0027Refresh\u0027 exists.\n(4) In \u0027plans view hides finished plans until the checkbox is checked\u0027, rename \u0027checkbox\u0027 to \u0027switch\u0027 and assert box.input.props.role === \u0027switch\u0027. Rename the finishedCheckbox helper to finishedSwitch, still matching the input by type checkbox.\n(5) In the \u0027no checkbox without finished plans\u0027 test, also assert that no element with className \u0027plans-toolbar\u0027 exists.\n\nRun: cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T1.3",
+          "title": "Update README wording",
+          "description": "In README.md line 15, replace \u0027unless **Show finished plans** is checked; the checkbox starts unchecked on each page load\u0027 with wording about the toggle switch, e.g. \u0027unless the **Show finished plans** switch is on; the switch starts off on each page load\u0027. Add that the list reloads each time the Plans tab is opened.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-04"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Verification",
+      "goal": "Confirm the full suites and the build pass.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Run full front-end suite and build",
+          "description": "Run cd CodeAssistant.WebApp/ClientApp; npm test; npm run build. Both must succeed. Then check the Plans tab manually in the browser: no Refresh button, the switch looks and behaves as specified, and keyboard toggling with Space works.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T1.1",
+            "T1.2",
+            "T1.3"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03",
+            "AC-04"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given the Plans tab, when it is displayed, then there is no Refresh button. When the user leaves the tab and opens it again, the plans list is reloaded and a selected plan that no longer exists is cleared.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "The plans list test asserts that no \u0027Refresh\u0027 button exists. The reworked \u0027clears the selection\u0027 test reopens the tab (active false then true) with an empty list.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs",
+          "expectedResult": "Tests pass: no Refresh button, ListPlans is invoked again on reactivation, and the detail shows \u0027Select a plan.\u0027."
+        },
+        {
+          "id": "AT-01.2",
+          "kind": "unit",
+          "description": "The \u0027a plan opened while the list refreshes stays selected\u0027 test triggers the reload by reactivating the tab.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs",
+          "expectedResult": "Test passes: \u0027Cost reporting\u0027 stays selected and its markdown \u0027B\u0027 is shown."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given at least one finished plan, when the Plans tab loads, then a toggle switch labelled \u0027Show finished plans (n)\u0027 is shown in the off position. Switching it on shows finished plans, and switching it off hides them again.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "The hide-finished test checks that the input has role \u0027switch\u0027, is unchecked with the label count (2), and that onChange true shows the finished plans and their repositories.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs",
+          "expectedResult": "Test passes."
+        },
+        {
+          "id": "AT-02.2",
+          "kind": "manual",
+          "description": "Run the WebApp, open the Plans tab with finished plans present, click the switch and toggle it with the keyboard (Tab, then Space).",
+          "howToRun": "dotnet run --project CodeAssistant.WebApp, then open http://localhost:5173/plans in a browser",
+          "expectedResult": "A rounded track with a sliding knob, grey when off and accent blue when on, shows a focus outline when reached with the keyboard. Finished plans appear and disappear, and no checkbox square is visible."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given no finished plans, then neither the switch nor an empty toolbar is shown. Given a selected finished plan, when the switch is turned off, then its details stay displayed.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "Existing tests for \u0027no switch without finished plans\u0027, with the added check for no .plans-toolbar, and \u0027keeps the details of a selected finished plan\u0027.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs",
+          "expectedResult": "Tests pass."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given the change, then the README describes the finished-plans filter as a switch, the full front-end test suite passes, and the production build succeeds.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "integration",
+          "description": "Run the full front-end tests and the build, and read the README Web app section.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp; npm test; npm run build",
+          "expectedResult": "All tests pass, the tsc \u002B vite build succeeds, and README line 15 mentions the \u0027Show finished plans\u0027 switch instead of a checkbox."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+      "change": "modify",
+      "purpose": "Remove the Refresh button and render the toggle switch."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/index.css",
+      "change": "modify",
+      "purpose": "Toggle switch styles and toolbar cleanup."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs",
+      "change": "modify",
+      "purpose": "Replace the Refresh clicks with tab reactivation and assert the switch."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
+      "change": "reference",
+      "purpose": "Hook harness whose useEffect re-runs on dependency change."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/App.tsx",
+      "change": "reference",
+      "purpose": "Passes the active prop that triggers reloads."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Describe the switch instead of the checkbox."
+    }
+  ],
+  "decisions": [
+    "The plans list updates only when the Plans tab is opened or the connection comes back; there is no auto-refresh on window focus or timer (user choice).",
+    "The toggle switch is built only for the Plans page, with no shared component (user choice).",
+    "The switch stays a native \u003Cinput type=\u0022checkbox\u0022 role=\u0022switch\u0022\u003E inside the label, keeping accessibility, the onChange handler and the existing tests\u0027 lookup.",
+    "The label text \u0027Show finished plans (n)\u0027, the off default on page load, the state kept across tab switches, and hiding the switch when no plan is finished stay unchanged.",
+    "The .plans-toolbar renders only when there is a finished plan, so the sidebar has no empty toolbar. The unused \u0027.plans-toolbar button\u0027 CSS rule is removed.",
+    "Historical plan documents in Plans/ are not edited."
+  ],
+  "outOfScope": [
+    "Auto-refresh of the plans list on window focus, on a timer, or by server push.",
+    "A reusable toggle switch component for other pages.",
+    "Refresh buttons on the Runs and Compare pages.",
+    "Editing historical plan documents under Plans/."
+  ],
+  "furtherConsiderations": [
+    "If plans change often while the tab stays open (e.g. a run finishing), a server-pushed \u0027plans changed\u0027 event could refresh the list without a button.",
+    "If more switches are needed later, the .toggle-switch styles could be promoted to a shared class or component."
+  ],
+  "costs": {
+    "planning": {
+      "total": 0.5067464,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.2893114
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.0548668
+        },
+        {
+          "phase": "design",
+          "cost": 0.1625682
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-07T10:01:37.1517897+01:00",
+      "sessionId": "84bbdc8f-b7df-48de-bf64-471fd3f458e3"
+    },
+    "implementation": []
+  }
+}
