@@ -12,7 +12,7 @@ import { ThinkingBlock } from '../components/ThinkingBlock';
 
 type AttachedRun = { runId: string; summary: RunSummary; events: RunEvent[] };
 
-type TimelineItem =
+export type TimelineItem =
   | { kind: 'event'; key: string; event: RunEvent; index: number }
   | { kind: 'reasoning'; key: string; agentId: string; text: string; open: boolean };
 
@@ -72,6 +72,76 @@ function buildTimeline(events: RunEvent[], finished: boolean): Timeline {
 function label(value: string) {
   const spaced = value.replace(/([a-z])([A-Z])/g, '$1 $2');
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+export type AgentTab = { id: string; info?: AgentInfo; running: boolean; finished: boolean; currentTool?: string };
+
+export function tabLabel(tab: Pick<AgentTab, 'id' | 'info'>) {
+  if (tab.id === 'orchestrator') return 'Orchestrator';
+  if (!tab.info) return tab.id;
+  const tasks = tab.info.taskIds.length > 0 ? ` · ${tab.info.taskIds.join(', ')}` : '';
+  return `${label(tab.info.role)} ${tab.id}${tasks}`;
+}
+
+export function buildAgentTabs(events: RunEvent[], finished: boolean) {
+  const { items, activity } = buildTimeline(events, finished);
+  const order: string[] = ['orchestrator'];
+  const infos = new Map<string, AgentInfo>();
+  const ended = new Set<string>();
+  const reportTargets = new Map<number, string>();
+  let reporter: string | undefined;
+  const attentionQuestion = new Set<string>();
+  let lastReview = -1;
+  let lastReviewed = -1;
+
+  function note(id: string) {
+    if (!order.includes(id)) order.push(id);
+  }
+  events.forEach((event, index) => {
+    switch (event.type) {
+      case 'agentStarted':
+        note(event.data.id);
+        infos.set(event.data.id, event.data);
+        if (event.data.role === 'reporter') reporter = event.data.id;
+        break;
+      case 'agentFinished': note(event.data.agentId); ended.add(event.data.agentId); break;
+      case 'message': case 'tool': case 'reasoning': case 'toolStarted': note(event.data.agentId); break;
+      case 'report': case 'reportFailed': reportTargets.set(index, reporter ?? 'orchestrator'); break;
+      case 'question': attentionQuestion.add(event.data.id); break;
+      case 'questionAnswered': attentionQuestion.delete(event.data.id); break;
+      case 'finalReview': lastReview = index; break;
+      case 'reviewed': lastReviewed = index; break;
+    }
+  });
+
+  const timelines = new Map<string, TimelineItem[]>(order.map((id) => [id, []]));
+  for (const item of items) {
+    let target = 'orchestrator';
+    if (item.kind === 'reasoning') target = item.agentId;
+    else {
+      const event = item.event;
+      switch (event.type) {
+        case 'agentStarted': target = event.data.id; break;
+        case 'agentFinished': case 'message': case 'tool': target = event.data.agentId; break;
+        case 'report': case 'reportFailed': target = reportTargets.get(item.index) ?? 'orchestrator'; break;
+      }
+    }
+    timelines.get(target)!.push(item);
+  }
+
+  const tools = new Map(activity);
+  const tabs: AgentTab[] = order.map((id) => {
+    const isEnded = ended.has(id);
+    return {
+      id,
+      info: infos.get(id),
+      running: infos.has(id) && !isEnded && !finished,
+      finished: isEnded,
+      currentTool: tools.get(id),
+    };
+  });
+  const attention = !finished && (attentionQuestion.size > 0 || (lastReview >= 0 && lastReviewed < lastReview));
+  return { tabs, timelines, attention };
 }
 
 export function RunsView({ connected, active, epoch }: { connected: boolean; active: boolean; epoch: number }) {
