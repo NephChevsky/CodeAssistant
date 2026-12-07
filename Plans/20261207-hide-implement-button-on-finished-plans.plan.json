@@ -19,7 +19,7 @@
           "title": "Shared finished rule and hub rejection",
           "description": "In CodeAssistant.WebApp/Services/PlanLibrary.cs, add \u0060public static bool IsFinished(FeaturePlan? plan, string? worktreePath)\u0060 returning true when worktreePath is null, the plan has at least one task and every task\u0027s Status is Done or Skipped. Use it in Summarize instead of the inline expression (keep behaviour identical). In CodeAssistant.WebApp/Hubs/AssistantHub.cs StartImplementation, after the \u0027Plan has no valid tasks.\u0027 check, throw \u0060new HubException(\u0022Plan is already finished.\u0022)\u0060 when \u0060PlanLibrary.IsFinished(plan.Plan, plan.WorktreePath)\u0060. Update the StartImplementation XML summary if needed. In CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs, add a finished plan (finished.plan.md \u002B finished.plan.json with tasks Done and Skipped) in the constructor and a test asserting StartImplementation throws HubException with message \u0027Plan is already finished.\u0027 and that no run is registered. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubRunTests|FullyQualifiedName~PlanLibraryTests\u0022\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "inProgress",
           "files": [
             "CodeAssistant.WebApp/Services/PlanLibrary.cs",
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
@@ -39,7 +39,7 @@
           "title": "Hide Implement button for finished plans",
           "description": "In CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx, compute \u0060const canImplement = !!selectedPlan \u0026\u0026 !selectedPlan.finished;\u0060. Render the Implement / Resume implementation button only when \u0060canImplement\u0060, keeping its disabled rule (\u0060!connected || !selectedPlan.hasTasks\u0060). Render the \u0060plans-detail-toolbar\u0060 only when \u0060canImplement || hasCosts\u0060. In startImplementation, also return early when \u0060selectedPlan.finished\u0060. In CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs, add a test using \u0060loadPlansView(finishedRepositories)\u0060: turn the switch on and open \u0027Done plan\u0027. Assert no button with children \u0027Implement\u0027 or \u0027Resume implementation\u0027 and no \u0060plans-detail-toolbar\u0060 (no costs). Then open \u0027Open plan\u0027 and assert the Implement button is present. Optionally add a case where a finished plan with costs still shows the Costs button but no Implement button. Verify with \u0060npm test\u0060 in CodeAssistant.WebApp/ClientApp (or \u0060node --test tests/plans.test.mjs\u0060).",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
@@ -222,6 +222,68 @@
       "completedAt": "2026-12-07T10:53:05.4877168+01:00",
       "sessionId": "83ebdb80-a5e3-4a8f-ae7b-96a80767bc2a"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-07T09:53:20.1288322+00:00",
+        "finishedAt": null,
+        "outcome": "inProgress",
+        "total": 0.2947659,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.0645234,
+            "sessionId": "e661ab69-bad3-4fec-a4c1-595cfe954a69"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0928825,
+            "sessionId": "dd82a68c-334a-4b31-9697-3637e1c4c795"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0754314,
+            "sessionId": "5879ca87-7221-4719-9271-add6f03e49e0"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0306915,
+            "sessionId": "9fc598ed-8446-4e2e-b589-f55fc00f6d79"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0312371,
+            "sessionId": "9f99b799-54a4-4282-b5db-35f0a712246d"
+          }
+        ]
+      }
+    ]
   }
 }

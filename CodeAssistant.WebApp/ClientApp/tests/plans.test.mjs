@@ -441,3 +441,16 @@ test('plans view shows a hint when all plans are finished and no switch without 
   assert.equal(findAll(none.tree, (node) => node.type === 'input').length, 0);
   assert.equal(find(none.tree, (node) => node.props?.className === 'plans-toolbar'), undefined);
 });
+
+test('plans view hides the Implement button and empty toolbar for finished plans', async () => {
+  const { render, tree: initial } = await loadPlansView(finishedRepositories);
+  finishedSwitch(initial).input.props.onChange({ target: { checked: true } });
+  await planButton(render(), 'Done plan').props.onClick();
+  const done = render();
+  const implementButton = (tree) => find(tree, (node) => node.type === 'button' && (node.props.children === 'Implement' || node.props.children === 'Resume implementation'));
+  assert.equal(implementButton(done), undefined);
+  assert.equal(find(done, (node) => node.props?.className === 'plans-detail-toolbar'), undefined);
+
+  await planButton(done, 'Open plan').props.onClick();
+  assert.ok(implementButton(render()));
+});
