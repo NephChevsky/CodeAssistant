@@ -79,6 +79,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   const selectedPlan = selected && repositories.find((repository) => repository.name === selected.repository)?.plans.find((plan) => plan.fileName === selected.fileName);
   const costs = shown?.plan?.costs;
   const hasCosts = hasPlanCosts(costs);
+  const canImplement = !!selectedPlan && !selectedPlan.finished;
   const inWorktree = !!selectedPlan?.inWorktree || shown?.worktreePath != null;
   const finishedCount = repositories.reduce((sum, repository) => sum + repository.plans.filter((plan) => plan.finished).length, 0);
   const visibleRepositories = repositories
@@ -86,7 +87,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
     .filter((repository) => repository.plans.length > 0);
 
   async function startImplementation() {
-    if (!connected || !selectedPlan?.hasTasks || !selected) return;
+    if (!connected || !selectedPlan?.hasTasks || selectedPlan.finished || !selected) return;
     setError(null);
     try {
       const runId = await connection.invoke<string>('StartImplementation', { repository: selected.repository, fileName: selected.fileName });
@@ -146,9 +147,9 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
           <p className="hint">Select a plan.</p>
         ) : shown ? (
           <>
-            {(selectedPlan || hasCosts) && (
+            {(canImplement || hasCosts) && (
               <div className="plans-detail-toolbar">
-                {selectedPlan && (
+                {canImplement && (
                   <button onClick={startImplementation} disabled={!connected || !selectedPlan.hasTasks}>
                     {inWorktree ? 'Resume implementation' : 'Implement'}
                   </button>

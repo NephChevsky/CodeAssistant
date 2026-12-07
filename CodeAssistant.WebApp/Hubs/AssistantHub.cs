@@ -93,7 +93,7 @@ namespace CodeAssistant.WebApp.Hubs
             }
         }
 
-        /// <summary>Starts a saved plan and joins its run event group.</summary>
+        /// <summary>Starts a saved unfinished plan and joins its run event group.</summary>
         public async Task<string> StartImplementation(ImplementationSettings settings)
         {
             if (settings is null || string.IsNullOrWhiteSpace(settings.FileName)
@@ -112,6 +112,11 @@ namespace CodeAssistant.WebApp.Hubs
                 if (plan.Plan is null || !plan.Plan.Phases.SelectMany(phase => phase.Tasks).Any())
                 {
                     throw new HubException("Plan has no valid tasks.");
+                }
+
+                if (PlanLibrary.IsFinished(plan.Plan, plan.WorktreePath))
+                {
+                    throw new HubException("Plan is already finished.");
                 }
 
                 string? source = await TryGetCurrentBranchAsync(repository.Path);
