@@ -12,7 +12,7 @@ import { ThinkingBlock } from '../components/ThinkingBlock';
 
 type AttachedRun = { runId: string; summary: RunSummary; events: RunEvent[] };
 
-type TimelineItem =
+export type TimelineItem =
   | { kind: 'event'; key: string; event: RunEvent; index: number }
   | { kind: 'reasoning'; key: string; agentId: string; text: string; open: boolean };
 
@@ -74,6 +74,76 @@ function label(value: string) {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1);
 }
 
+export type AgentTab = { id: string; info?: AgentInfo; running: boolean; finished: boolean; currentTool?: string };
+
+export function tabLabel(tab: Pick<AgentTab, 'id' | 'info'>) {
+  if (tab.id === 'orchestrator') return 'Orchestrator';
+  if (!tab.info) return tab.id;
+  const tasks = tab.info.taskIds.length > 0 ? ` · ${tab.info.taskIds.join(', ')}` : '';
+  return `${label(tab.info.role)} ${tab.id}${tasks}`;
+}
+
+export function buildAgentTabs(events: RunEvent[], finished: boolean) {
+  const { items, activity } = buildTimeline(events, finished);
+  const order: string[] = ['orchestrator'];
+  const infos = new Map<string, AgentInfo>();
+  const ended = new Set<string>();
+  const reportTargets = new Map<number, string>();
+  let reporter: string | undefined;
+  const attentionQuestion = new Set<string>();
+  let lastReview = -1;
+  let lastReviewed = -1;
+
+  function note(id: string) {
+    if (!order.includes(id)) order.push(id);
+  }
+  events.forEach((event, index) => {
+    switch (event.type) {
+      case 'agentStarted':
+        note(event.data.id);
+        infos.set(event.data.id, event.data);
+        if (event.data.role === 'reporter') reporter = event.data.id;
+        break;
+      case 'agentFinished': note(event.data.agentId); ended.add(event.data.agentId); break;
+      case 'message': case 'tool': case 'reasoning': case 'toolStarted': note(event.data.agentId); break;
+      case 'report': case 'reportFailed': reportTargets.set(index, reporter ?? 'orchestrator'); break;
+      case 'question': attentionQuestion.add(event.data.id); break;
+      case 'questionAnswered': attentionQuestion.delete(event.data.id); break;
+      case 'finalReview': lastReview = index; break;
+      case 'reviewed': lastReviewed = index; break;
+    }
+  });
+
+  const timelines = new Map<string, TimelineItem[]>(order.map((id) => [id, []]));
+  for (const item of items) {
+    let target = 'orchestrator';
+    if (item.kind === 'reasoning') target = item.agentId;
+    else {
+      const event = item.event;
+      switch (event.type) {
+        case 'agentStarted': target = event.data.id; break;
+        case 'agentFinished': case 'message': case 'tool': target = event.data.agentId; break;
+        case 'report': case 'reportFailed': target = reportTargets.get(item.index) ?? 'orchestrator'; break;
+      }
+    }
+    timelines.get(target)!.push(item);
+  }
+
+  const tools = new Map(activity);
+  const tabs: AgentTab[] = order.map((id) => {
+    const isEnded = ended.has(id);
+    return {
+      id,
+      info: infos.get(id),
+      running: infos.has(id) && !isEnded && !finished,
+      finished: isEnded,
+      currentTool: tools.get(id),
+    };
+  });
+  const attention = !finished && (attentionQuestion.size > 0 || (lastReview >= 0 && lastReviewed < lastReview));
+  return { tabs, timelines, attention };
+}
+
 export function RunsView({ connected, active, epoch }: { connected: boolean; active: boolean; epoch: number }) {
   const location = useLocation();
   const navigationRunId = (location.state as { runId?: unknown } | null)?.runId;
@@ -84,6 +154,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   const [error, setError] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
   const [branches, setBranches] = useState<RunBranches | null>(null);
+  const [selectedAgent, setSelectedAgent] = useState('orchestrator');
   const listRequest = useRef(0);
   // Serialize group membership changes so a late attach cannot undo a later detach.
   const membership = useRef<Promise<void>>(Promise.resolve());
@@ -213,6 +284,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   const shownTasks = livePlan?.phases.flatMap((phase) => phase.tasks);
   const runActive = !!shown && !finished;
   useEffect(() => { setBranches(null); }, [shown?.runId]);
+  useEffect(() => { setSelectedAgent('orchestrator'); }, [shown?.runId]);
   useEffect(() => {
     if (!shown || !connected) return;
     let disposed = false;
@@ -224,7 +296,14 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   }, [shown?.runId, state, connected]);
   const lastReportEvent = events.findLast((event) => event.type === 'reportStarted' || event.type === 'report' || event.type === 'reportFailed');
   const generating = lastReportEvent ? lastReportEvent.type === 'reportStarted' : !!shown?.summary.reportGenerating;
-  const timeline = useMemo(() => buildTimeline(events, finished), [events, finished]);
+  const grouped = useMemo(() => buildAgentTabs(events, finished), [events, finished]);
+  const activeAgent = grouped.tabs.some((tab) => tab.id === selectedAgent) ? selectedAgent : 'orchestrator';
+  const timelineItems = grouped.timelines.get(activeAgent) ?? [];
+  const activeTab = grouped.tabs.find((tab) => tab.id === activeAgent);
+  const runningAgents = grouped.tabs.filter((tab) => tab.id === 'orchestrator' || tab.running);
+  function activityText(tab: AgentTab) {
+    return tab.currentTool ? `Running ${tab.currentTool}…` : 'Working…';
+  }
 
   function agentLabel(id: string) {
     const agent = agents.get(id);
@@ -272,8 +351,35 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
               <summary>Tasks</summary>
               {livePlan ? <PlanTasks plan={livePlan} /> : <p className="hint">Plan tasks are unavailable.</p>}
             </details>
+            <div className="run-agent-tabs" role="tablist">
+              {grouped.tabs.map((tab) => {
+                const role = tab.id === 'orchestrator' ? 'orchestrator' : tab.info?.role ?? 'unknown';
+                const isRunning = tab.running && runActive;
+                return (
+                  <button key={tab.id} role="tab" aria-selected={tab.id === activeAgent} onClick={() => setSelectedAgent(tab.id)}
+                    className={`run-agent-tab agent-${role}${tab.id === activeAgent ? ' active' : ''}${isRunning ? ' running' : ''}${tab.finished ? ' finished' : ''}`}>
+                    {tabLabel(tab)}
+                    {isRunning && <span className="run-agent-running-dot" aria-label="running" />}
+                    {tab.finished && <span className="run-agent-done" title="Finished">✓</span>}
+                    {tab.id === 'orchestrator' && grouped.attention && <span className="run-agent-attention" title="Needs your input">!</span>}
+                  </button>
+                );
+              })}
+            </div>
             <div className="timeline run-timeline">
-              {timeline.items.map((item) => {
+              {activeAgent === 'orchestrator' && runActive && (
+                <div className="run-running-agents">
+                  <strong>Running agents</strong>
+                  {runningAgents.length === 0 ? <p className="hint">No agents running</p> : runningAgents.map((tab) => (
+                    <button key={tab.id} className={`run-running-agent agent-${tab.id === 'orchestrator' ? 'orchestrator' : tab.info?.role ?? 'unknown'}`} onClick={() => setSelectedAgent(tab.id)}>
+                      <span className="run-running-agent-label">{tabLabel(tab)}</span>
+                      {tab.info && <span className="run-meta"> · {tab.info.model}</span>}
+                      <span className="run-agent-activity"> · {activityText(tab)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+              {timelineItems.map((item) => {
                 if (item.kind === 'reasoning') {
                   return <ThinkingBlock key={item.key} label={<span className={`agent-label agent-${roleClass(item.agentId)}`}>{agentLabel(item.agentId)}</span>} text={item.text} live={item.open && !finished} />;
                 }
@@ -314,9 +420,9 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                   default: return null;
                 }
               })}
-              {runActive && timeline.activity.map(([agentId, toolName]) => (
-                <div key={`activity-${agentId}`} className="hint run-activity">{agentLabel(agentId)} · Running {toolName}…</div>
-              ))}
+              {runActive && activeTab?.currentTool && (
+                <div key={`activity-${activeAgent}`} className="hint run-activity">{agentLabel(activeAgent)} · Running {activeTab.currentTool}…</div>
+              )}
             </div>
           </>
         )}

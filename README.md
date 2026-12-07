@@ -35,6 +35,8 @@ Plan validation enforces the phase order: `dependsOn` may only reference tasks o
 
 In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The action is hidden for finished plans (every task Done or Skipped and no worktree), and the app refuses to start them with "Plan is already finished." The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events. It also shows a live, collapsible Thinking block per agent turn and the tool each agent is currently running. Reasoning and tool-start events are display-only and count against the replay budget described below.
 
+The Runs page has one tab per agent, in start order. The Orchestrator tab is selected by default, also when switching runs. Tab labels show the agent's role, id and task, with markers for running and finished agents. The Orchestrator tab holds the run-wide items (questions, final review, status and run finished) plus a clickable **Running agents** list showing each agent's current tool; it shows an attention marker when input is needed.
+
 The run header has a **View diff** button that opens the Compare page in a new window, comparing the run branch `codeassistant/{PlanId}` with the source branch. The source branch is the original repository's checked-out branch when the run started or resumed; it is kept in memory only. The button is hidden when that branch was detached or when the run branch no longer exists (for example after the merge cleanup). Work in task worktrees that has not been approved and squashed into the run branch is not shown.
 
 Each run has an orchestrator that coordinates the work, an implementer for each task, and a reviewer that checks each completed task. The default models are:
@@ -90,7 +92,7 @@ The reporter has read-only tools over several roots: `worktree` (the implemented
 
 To find the logs, the planning session id and each agent session id are persisted in the plan costs (`costs.planning`, `costs.implementation`). Sessions without an available log are listed as "logs unavailable".
 
-Reports are saved as `Reports/<yyyyMMdd-HHmmss>-<planId>-<repo>.report.md` next to the app executable (timestamp in UTC; `-2`, `-3`, … is appended on name collisions). The Runs timeline shows a `report` event with the verdict, the markdown and the file path; a failure shows a `reportFailed` event. The timeline copy is truncated at the per-field limit of 16,000 characters; the saved file always has the full report.
+Reports are saved as `Reports/<yyyyMMdd-HHmmss>-<planId>-<repo>.report.md` next to the app executable (timestamp in UTC; `-2`, `-3`, … is appended on name collisions). The report card (verdict, markdown and file path) and a `reportFailed` event appear in the Reporter agent's tab on the Runs page, falling back to the Orchestrator tab when there is no Reporter tab; "Generating report…" stays in the Orchestrator tab. The timeline copy is truncated at the per-field limit of 16,000 characters; the saved file always has the full report.
 
 ### Accepted residual risks
 
