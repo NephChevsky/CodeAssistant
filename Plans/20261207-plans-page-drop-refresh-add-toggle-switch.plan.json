@@ -83,7 +83,7 @@
           "title": "Run full front-end suite and build",
           "description": "Run cd CodeAssistant.WebApp/ClientApp; npm test; npm run build. Both must succeed. Then check the Plans tab manually in the browser: no Refresh button, the switch looks and behaves as specified, and keyboard toggling with Space works.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.1",
@@ -252,7 +252,7 @@
         "startedAt": "2026-12-07T09:01:52.4060963+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.3607106,
+        "total": 0.4325893,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -260,7 +260,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0796828,
+            "cost": 0.0891978,
             "sessionId": "4c39dbde-e204-4764-8ae4-2d8cc80296b0"
           },
           {
@@ -328,6 +328,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0253197,
             "sessionId": "833e68d1-6286-4837-93d7-d996b325ef58"
+          },
+          {
+            "agentId": "impl-7",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0327140,
+            "sessionId": "a5014ec2-540b-404f-8c85-33a6cf0c1768"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0296497,
+            "sessionId": "fb6f84bb-64f7-49ff-a73d-589cd04573fb"
           }
         ]
       }
