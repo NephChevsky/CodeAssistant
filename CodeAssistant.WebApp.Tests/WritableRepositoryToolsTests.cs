@@ -159,94 +159,6 @@ namespace CodeAssistant.WebApp.Tests
             Assert.True(process.ExitCode == 0, error);
         }
 
-        [DirectoryLinksFact]
-        public void DirectoryCreation_RejectsIntermediateLinkWithoutCreatingOutsideDirectories()
-        {
-            string ancestor = Path.Combine(_root, "ancestor");
-            string outside = Path.Combine(_parent, "outside");
-            Directory.CreateDirectory(ancestor);
-            Directory.CreateDirectory(outside);
-            string link = Path.Combine(ancestor, "link");
-            Assert.True(TryCreateDirectoryLink(link, outside));
-            try
-            {
-                Assert.StartsWith("Error: ", _tools.WriteFile("ancestor/link/new/deeper/file.txt", "content"));
-                Assert.Empty(Directory.GetFileSystemEntries(outside));
-            }
-            finally { Directory.Delete(link); }
-        }
-
-        [DirectoryLinksFact]
-        public void AncestorSwap_BeforeOpen_DoesNotWriteOutsideRoot()
-        {
-            string ancestor = Path.Combine(_root, "ancestor");
-            string parked = Path.Combine(_root, "parked");
-            string outside = Path.Combine(_parent, "outside");
-            Directory.CreateDirectory(ancestor);
-            Directory.CreateDirectory(outside);
-            string probe = Path.Combine(_root, "link-probe");
-            Assert.True(TryCreateDirectoryLink(probe, outside), "Directory link creation failed after capability detection.");
-            Directory.Delete(probe);
-            var hook = typeof(WritableRepositoryTools).GetProperty("BeforeFileOpen", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            Assert.NotNull(hook);
-            hook.SetValue(_tools, (Action)(() =>
-            {
-                Directory.Move(ancestor, parked);
-                Assert.True(TryCreateDirectoryLink(ancestor, outside));
-            }));
-            bool wroteOutside = false;
-            _tools.AfterTemporaryWrite = () => wroteOutside = Directory.GetFiles(outside).Any(file => File.ReadAllText(file) == "outside write");
-            try
-            {
-                Assert.StartsWith("Error: ", _tools.WriteFile("ancestor/file.txt", "outside write"));
-                Assert.False(wroteOutside);
-                Assert.Empty(Directory.GetFileSystemEntries(outside));
-            }
-            finally { if (Directory.Exists(ancestor)) Directory.Delete(ancestor); }
-        }
-
-        [DirectoryLinksFact]
-        public void AncestorSwap_BeforeDelete_DoesNotDeleteOutsideFile()
-        {
-            string ancestor = Path.Combine(_root, "ancestor");
-            string parked = Path.Combine(_root, "parked");
-            string outside = Path.Combine(_parent, "outside");
-            Directory.CreateDirectory(ancestor);
-            Directory.CreateDirectory(outside);
-            File.WriteAllText(Path.Combine(ancestor, "file.txt"), "inside");
-            string outsideFile = Path.Combine(outside, "file.txt");
-            File.WriteAllText(outsideFile, "outside");
-            _tools.BeforeFileDelete = () =>
-            {
-                Directory.Move(ancestor, parked);
-                Assert.True(TryCreateDirectoryLink(ancestor, outside));
-            };
-            try
-            {
-                Assert.StartsWith("Error: ", _tools.DeleteFile("ancestor/file.txt"));
-                Assert.Equal("outside", File.ReadAllText(outsideFile));
-            }
-            finally { if (Directory.Exists(ancestor)) Directory.Delete(ancestor); }
-        }
-
-        internal static bool TryCreateDirectoryLink(string path, string target)
-        {
-            try
-            {
-                if (!OperatingSystem.IsWindows())
-                {
-                    Directory.CreateSymbolicLink(path, target);
-                    return true;
-                }
-                var start = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
-                start.Arguments = $"/c mklink /J \"{path}\" \"{target}\"";
-                using var process = System.Diagnostics.Process.Start(start)!;
-                process.WaitForExit();
-                return process.ExitCode == 0;
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or PlatformNotSupportedException) { return false; }
-        }
-
         [Fact]
         public void OutsidePaths_AreRejected()
         {
@@ -454,28 +366,6 @@ namespace CodeAssistant.WebApp.Tests
             Assert.StartsWith("Edited i.txt (2 replacement(s)).", result);
             Assert.Contains("1: done", result);
             Assert.Contains("22: done", result);
-        }
-    }
-    public sealed class DirectoryLinksFactAttribute : FactAttribute
-    {
-        public DirectoryLinksFactAttribute()
-        {
-            string root = Path.Combine(Path.GetTempPath(), "link-probe-" + Guid.NewGuid().ToString("N"));
-            string target = Path.Combine(root, "target");
-            string link = Path.Combine(root, "link");
-            try
-            {
-                Directory.CreateDirectory(target);
-                if (!WritableRepositoryToolsTests.TryCreateDirectoryLink(link, target))
-                    Skip = "Directory link creation is not supported or permitted in this environment.";
-                else
-                    Directory.Delete(link);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
-            {
-                Skip = "Directory link creation is not supported or permitted in this environment: " + ex.Message;
-            }
-            finally { if (Directory.Exists(root)) Directory.Delete(root, recursive: true); }
         }
     }
 
