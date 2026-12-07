@@ -118,6 +118,18 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
+        public void ImplementationSystemPrompt_DescribesCentralPlanStorage()
+        {
+            ImplementationPrompts prompts = new(new PromptLibrary(_root));
+
+            string prompt = prompts.ImplementerSystem();
+
+            Assert.Contains("Approved plan files are stored centrally, outside this task worktree.", prompt);
+            Assert.Contains("Do not create or modify a Plans/ directory in the task worktree.", prompt);
+            Assert.DoesNotContain("Plans/ is read-only", prompt);
+        }
+
+        [Fact]
         public void Render_ReadsEachDiskEditWithoutCaching()
         {
             const string name = "sample.md";
