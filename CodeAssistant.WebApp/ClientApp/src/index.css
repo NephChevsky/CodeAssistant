@@ -459,18 +459,54 @@ main {
   gap: 10px;
 }
 
-.plans-toolbar button {
-  align-items: center;
-  border-color: var(--border);
-}
-
 .plans-show-finished {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 4px;
+  gap: 6px;
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+.plans-show-finished .toggle-switch {
+  appearance: none;
+  width: 28px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--border);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.plans-show-finished .toggle-switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--text);
+  transition: transform 0.15s;
+}
+
+.plans-show-finished .toggle-switch:checked {
+  background: var(--accent);
+}
+
+.plans-show-finished .toggle-switch:checked::before {
+  transform: translateX(12px);
+}
+
+.plans-show-finished .toggle-switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .plans-item-meta {
