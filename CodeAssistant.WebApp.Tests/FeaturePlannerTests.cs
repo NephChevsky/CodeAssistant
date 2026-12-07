@@ -110,8 +110,12 @@ public sealed class FeaturePlannerTests
         Assert.Equal(firstCost.Total, secondCost.Total);
         foreach ((PlanFile plan, string repo) in new[] { (result.Plans[0], first), (result.Plans[1], second) })
         {
-            Assert.Null(plan.CommitError);
-            Assert.Equal(sandbox.Git(repo, "rev-parse", "--short", "HEAD").Trim(), plan.CommitHash);
+            string expected = Path.Combine(sandbox.Path, "CentralPlans", Path.GetFileName(repo));
+            Assert.Equal(expected, Path.GetDirectoryName(plan.MarkdownPath));
+            Assert.Equal(expected, Path.GetDirectoryName(plan.JsonPath));
+            Assert.True(File.Exists(plan.MarkdownPath));
+            Assert.True(File.Exists(plan.JsonPath));
+            Assert.False(Directory.Exists(Path.Combine(repo, "Plans")));
         }
     }
 
@@ -197,7 +201,7 @@ public sealed class FeaturePlannerTests
 
     private static PlanningCost ReadPlanningCost(PlanFile file, string repositoryRoot)
     {
-        Assert.Equal(Path.Combine(repositoryRoot, "Plans"), Path.GetDirectoryName(file.JsonPath));
+        Assert.Equal(Path.Combine(Directory.GetParent(repositoryRoot)!.FullName, "CentralPlans", Path.GetFileName(repositoryRoot)), Path.GetDirectoryName(file.JsonPath));
         FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(file.JsonPath));
         Assert.Equal(repositoryRoot, plan.RepositoryRoot);
         return Assert.IsType<PlanningCost>(plan.Costs?.Planning);
@@ -221,91 +225,96 @@ public sealed class FeaturePlannerTests
         }, new ScriptedInteraction(discoveryFeedback: false, planFeedback: false), timeout.Token);
     }
 
-    private static string[] Lines(string text) => text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
     [Fact]
-    public async Task Plan_CommitsOnlyPlanFilesOnCurrentBranch()
-    {
-        using var sandbox = new TempDirectory();
-        string root = sandbox.CreateGitRepository("Repo");
-        File.WriteAllText(Path.Combine(root, "staged.txt"), "staged\n");
-        sandbox.Git(root, "add", "staged.txt");
-
-        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
-
-        Assert.Null(file.CommitError);
-        Assert.Equal(sandbox.Git(root, "rev-parse", "--short", "HEAD").Trim(), file.CommitHash);
-        Assert.Equal("Add plan: Widget feature", sandbox.Git(root, "log", "-1", "--format=%s").Trim());
-        string[] committed = Lines(sandbox.Git(root, "show", "--name-only", "--format=", "HEAD"));
-        Assert.Equal(2, committed.Length);
-        Assert.Contains(committed, p => p == "Plans/" + Path.GetFileName(file.MarkdownPath) && p.EndsWith(".plan.md"));
-        Assert.Contains(committed, p => p == "Plans/" + Path.GetFileName(file.JsonPath) && p.EndsWith(".plan.json"));
-        Assert.Equal(new[] { "?? readme.txt", "A  staged.txt" }, Lines(sandbox.Git(root, "status", "--porcelain")).Order().ToArray());
-        Assert.Equal("main", sandbox.Git(root, "symbolic-ref", "--short", "HEAD").Trim());
-    }
-
-    [Fact]
-    public async Task Plan_DetachedHead_SavesWithoutCommitting()
+    public async Task Plan_SavesUnderCentralRepositoryFolderWithoutCommitting()
     {
         using var sandbox = new TempDirectory();
         string root = sandbox.CreateGitRepository("Repo");
         sandbox.Git(root, "add", "readme.txt");
         sandbox.Git(root, "-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "Initial");
-        sandbox.Git(root, "checkout", "-q", "--detach");
         string head = sandbox.Git(root, "rev-parse", "HEAD");
-
-        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
-
-        Assert.True(File.Exists(file.MarkdownPath));
-        Assert.True(File.Exists(file.JsonPath));
-        Assert.Null(file.CommitHash);
-        Assert.Contains("detached", file.CommitError);
-        Assert.Equal(head, sandbox.Git(root, "rev-parse", "HEAD"));
-    }
-
-    [Fact]
-    public async Task Plan_CommitFailure_SavesAndReportsError()
-    {
-        using var sandbox = new TempDirectory();
-        string root = sandbox.CreateGitRepository("Repo");
-        string lockFile = Path.Combine(root, ".git", "index.lock");
-        File.WriteAllText(lockFile, "");
-        try
-        {
-            PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root)).Plans);
-
-            Assert.True(File.Exists(file.MarkdownPath));
-            Assert.True(File.Exists(file.JsonPath));
-            Assert.Null(file.CommitHash);
-            Assert.Contains("index.lock", file.CommitError);
-            Assert.Contains("?? Plans/", sandbox.Git(root, "status", "--porcelain"));
-        }
-        finally
-        {
-            File.Delete(lockFile);
-        }
-    }
-
-    [Fact]
-    public async Task Plan_OutsideGitRepository_SavesAndReportsError()
-    {
-        using var sandbox = new TempDirectory();
-        string root = sandbox.CreateGitRepository("Repo");
-        string output = Path.Combine(sandbox.Path, "NotGit");
-        Directory.CreateDirectory(output);
-        var options = new PlannerOptions { GitEnvironment = sandbox.GitEnvironment, PlansOutputDirectory = output };
+        string plansRoot = Path.Combine(sandbox.Path, "CentralPlans");
+        var options = new PlannerOptions { PlansRoot = plansRoot };
 
         PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root, options)).Plans);
 
-        Assert.Equal(output, Path.GetDirectoryName(file.MarkdownPath));
+        string expected = Path.Combine(plansRoot, "Repo");
+        Assert.Equal(expected, Path.GetDirectoryName(file.MarkdownPath));
+        Assert.Equal(expected, Path.GetDirectoryName(file.JsonPath));
+        Assert.Matches(@"^\d{8}-widget-feature\.plan\.md$", Path.GetFileName(file.MarkdownPath));
+        Assert.Matches(@"^\d{8}-widget-feature\.plan\.json$", Path.GetFileName(file.JsonPath));
         Assert.True(File.Exists(file.MarkdownPath));
         Assert.True(File.Exists(file.JsonPath));
-        Assert.Null(file.CommitHash);
-        Assert.Contains("not inside a git repository", file.CommitError);
+        Assert.Equal(head, sandbox.Git(root, "rev-parse", "HEAD"));
+        Assert.False(Directory.Exists(Path.Combine(root, "Plans")));
+    }
+
+    [Fact]
+    public async Task Plan_DoesNotCommitWhenCentralPlansRootIsInsideAnotherRepository()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        string outputRepo = sandbox.CreateGitRepository("OutputRepo");
+        sandbox.Git(outputRepo, "config", "user.name", "Test");
+        sandbox.Git(outputRepo, "config", "user.email", "test@example.com");
+        sandbox.Git(outputRepo, "add", "readme.txt");
+        sandbox.Git(outputRepo, "commit", "-q", "-m", "Initial");
+        File.WriteAllText(Path.Combine(outputRepo, "staged.txt"), "staged");
+        sandbox.Git(outputRepo, "add", "staged.txt");
+        string head = sandbox.Git(outputRepo, "rev-parse", "HEAD");
+        string staged = sandbox.Git(outputRepo, "diff", "--cached", "--name-only");
+        string plansRoot = Path.Combine(outputRepo, "CentralPlans");
+
+        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, root, new PlannerOptions { PlansRoot = plansRoot })).Plans);
+
+        Assert.Equal(Path.Combine(plansRoot, "Repo"), Path.GetDirectoryName(file.JsonPath));
+        Assert.True(File.Exists(file.MarkdownPath));
+        Assert.True(File.Exists(file.JsonPath));
+        Assert.Equal(head, sandbox.Git(outputRepo, "rev-parse", "HEAD"));
+        Assert.Equal(staged, sandbox.Git(outputRepo, "diff", "--cached", "--name-only"));
+    }
+
+    [Fact]
+    public void PlansDirectory_DefaultRootAndNonGitFallback()
+    {
+        using var sandbox = new TempDirectory();
+        string root = Path.Combine(sandbox.Path, "NotGit");
+        Directory.CreateDirectory(root);
+        var options = new PlannerOptions();
+
+        Assert.Equal(Path.Combine(AppContext.BaseDirectory, "Plans"), options.PlansRoot);
+        Assert.Equal(Path.Combine(Path.GetFullPath(options.PlansRoot), "NotGit"), options.GetPlansDirectory(root));
+    }
+
+    [Fact]
+    public void PlansDirectory_RejectsFilesystemRootWithoutName()
+    {
+        using var sandbox = new TempDirectory();
+        string root = Path.GetPathRoot(sandbox.Path)!;
+
+        Assert.Throws<InvalidOperationException>(() => new PlannerOptions().GetPlansDirectory(root));
+    }
+
+    [Fact]
+    public async Task Plan_FromSubfolder_UsesGitRootName()
+    {
+        using var sandbox = new TempDirectory();
+        string root = sandbox.CreateGitRepository("Repo");
+        string subfolder = Path.Combine(root, "nested", "source");
+        Directory.CreateDirectory(subfolder);
+
+        PlanFile file = Assert.Single((await RunMinimalPlanAsync(sandbox, subfolder)).Plans);
+
+        string expected = Path.Combine(sandbox.Path, "CentralPlans", "Repo");
+        Assert.Equal(expected, Path.GetDirectoryName(file.MarkdownPath));
+        Assert.Equal(expected, Path.GetDirectoryName(file.JsonPath));
+        Assert.True(File.Exists(file.MarkdownPath));
+        Assert.True(File.Exists(file.JsonPath));
+        Assert.False(Directory.Exists(Path.Combine(root, "Plans")));
     }
 
     private static FeaturePlanner CreatePlanner(ILLMService llm, TempDirectory sandbox, PlannerOptions? options = null) =>
-        new(llm, options ?? new PlannerOptions { GitEnvironment = sandbox.GitEnvironment }, new PromptLibrary(Path.Combine(Path.GetTempPath(), "missing-prompts-" + Guid.NewGuid().ToString("N"))));
+        new(llm, options ?? new PlannerOptions { PlansRoot = Path.Combine(sandbox.Path, "CentralPlans") }, new PromptLibrary(Path.Combine(Path.GetTempPath(), "missing-prompts-" + Guid.NewGuid().ToString("N"))));
 
 
     private static FeaturePlan CreatePlan(string repositoryRoot, bool agentCosts = false) => new()

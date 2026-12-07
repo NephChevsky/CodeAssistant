@@ -128,12 +128,7 @@ namespace CodeAssistant.WebApp.Services
             try
             {
                 FeaturePlanResult result = await planner.PlanAsync(request, this, _cancellation.Token);
-                foreach (PlanFile plan in result.Plans.Where(p => p.CommitError is not null))
-                {
-                    _logger.LogWarning("Plan {Path} was saved but not committed: {Error}", plan.MarkdownPath, plan.CommitError);
-                }
-
-                Send("PlanCompleted", result.Plans.Select(p => new SavedPlan(p.MarkdownPath, p.JsonPath, p.CommitHash, p.CommitError)).ToList());
+                Send("PlanCompleted", result.Plans.Select(p => new SavedPlan(p.MarkdownPath, p.JsonPath)).ToList());
             }
             catch (OperationCanceledException) when (_cancellation.IsCancellationRequested)
             {

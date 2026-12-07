@@ -1,6 +1,5 @@
 using System.Text;
 using CodeAssistant.Lib.Agents;
-using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
 using CodeAssistant.Lib.Prompts;
 using CodeAssistant.Lib.Rendering;
@@ -13,7 +12,7 @@ namespace CodeAssistant.Lib.Planning
     /// <summary>
     /// Drives a planning agent through Discovery, Alignment, Design and Refinement in a single LLM session.
     /// A phase ends only when the agent declares it complete (completion tool or submit_plan) and the user agrees.
-        /// Approved plans are saved as .plan.md/.plan.json and committed (only those two files) on the checked-out branch; a failed commit is reported on the <see cref="PlanFile"/> and never fails planning.
+    /// Approved plans are saved as .plan.md/.plan.json under the central plans root, grouped by repository; they are not committed.
     /// </summary>
     public sealed class FeaturePlanner : IFeaturePlanner
     {
@@ -107,56 +106,15 @@ namespace CodeAssistant.Lib.Planning
             {
                 List<string> others = [.. plans.Where(p => !ReferenceEquals(p, plan)).Select(p => p.RepositoryRoot)];
                 plan.Costs = new PlanCostReport { Planning = tracker.Build(request.Model ?? _options.Model, request.ReasoningEffort ?? _options.ReasoningEffort, others, session.SessionId) };
-                (string markdownPath, string jsonPath) = GetPlanPaths(_options.GetPlansOutputDirectory(plan.RepositoryRoot), plan.Title, DateTime.Now);
+                (string markdownPath, string jsonPath) = GetPlanPaths(_options.GetPlansDirectory(plan.RepositoryRoot), plan.Title, DateTime.Now);
                 Directory.CreateDirectory(Path.GetDirectoryName(markdownPath)!);
                 await File.WriteAllTextAsync(markdownPath, FeaturePlanMarkdownRenderer.Render(plan), cancellationToken);
                 await File.WriteAllTextAsync(jsonPath, FeaturePlanJson.Serialize(plan), cancellationToken);
-                (string? hash, string? error) = await CommitPlanAsync(plan, markdownPath, jsonPath, cancellationToken);
-                files.Add(new PlanFile(plan, markdownPath, jsonPath, hash, error));
+                files.Add(new PlanFile(plan, markdownPath, jsonPath));
             }
 
             interaction.OnPhaseChanged(PlanningPhase.Completed);
             return new FeaturePlanResult(files, session.SessionId);
-        }
-
-        /// <summary>
-        /// Commits exactly the two plan files on the branch checked out in the enclosing git repository (other changes are untouched).
-        /// Never throws for git problems: returns the short hash, or an error explaining why nothing was committed.
-        /// </summary>
-        private async Task<(string? Hash, string? Error)> CommitPlanAsync(FeaturePlan plan, string markdownPath, string jsonPath, CancellationToken cancellationToken)
-        {
-            string plansDirectory = Path.GetDirectoryName(markdownPath)!;
-            string? root = GitRepository.FindRoot(plansDirectory);
-            if (root is null)
-            {
-                return (null, $"Not committed: '{plansDirectory}' is not inside a git repository.");
-            }
-
-            try
-            {
-                GitClient git = new(_options.GitEnvironment);
-                string? branch = await git.GetCurrentBranchAsync(root);
-                if (branch is null)
-                {
-                    return (null, $"Not committed: no branch is checked out in '{root}' (detached HEAD).");
-                }
-
-                string markdownRelative = Path.GetRelativePath(root, markdownPath).Replace('\\', '/');
-                string jsonRelative = Path.GetRelativePath(root, jsonPath).Replace('\\', '/');
-                cancellationToken.ThrowIfCancellationRequested();
-                string? hash = await git.CommitAsync(root, [markdownRelative, jsonRelative], $"Add plan: {plan.Title}");
-                return hash is null
-                    ? (null, "Not committed: git found no changes to commit (are the plan files ignored?).")
-                    : (hash, null);
-            }
-            catch (GitException ex)
-            {
-                return (null, $"Not committed: {ex.Message} {ex.Output.Trim()}".Trim());
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException)
-            {
-                return (null, "Not committed: " + ex.Message);
-            }
         }
 
         /// <summary>Builds unique <c>yyyyMMdd-slug.plan.md</c> / <c>.plan.json</c> paths that are guaranteed to be directly inside <paramref name="outputDirectory"/>.</summary>

@@ -11,8 +11,8 @@ namespace CodeAssistant.Lib.Planning
         /// <summary>Reasoning effort requested from the model (e.g. "low", "medium", "high"). Provider default when null.</summary>
         public string? ReasoningEffort { get; set; }
 
-        /// <summary>Directory where approved plans are written and committed. Defaults to the <c>Plans</c> folder at the git root of the repository the plan applies to.</summary>
-        public string? PlansOutputDirectory { get; set; }
+        /// <summary>Root for approved plans, grouped by repository name. Not bound from configuration.</summary>
+        public string PlansRoot { get; set; } = Path.Combine(AppContext.BaseDirectory, "Plans");
 
         /// <summary>Directory names hidden from the planner's tools, at any depth.</summary>
         public IList<string> ExcludedDirectories { get; set; } = ["bin", "obj", ".git", ".vs", "node_modules"];
@@ -28,18 +28,18 @@ namespace CodeAssistant.Lib.Planning
 
         public TimeSpan RegexTimeout { get; set; } = TimeSpan.FromSeconds(2);
 
-        /// <summary>Extra environment variables for every git process the library starts.
-        /// Null in production; set by tests; not bound from configuration.</summary>
-        internal IReadOnlyDictionary<string, string>? GitEnvironment { get; set; }
-
-        internal string GetPlansOutputDirectory(string planRepositoryRoot)
+        internal string GetPlansDirectory(string planRepositoryRoot)
         {
-            if (PlansOutputDirectory is not null)
+            string root = GitRepository.FindRoot(planRepositoryRoot) ?? Path.GetFullPath(planRepositoryRoot);
+            string repoName = Path.GetFileName(Path.TrimEndingDirectorySeparator(root));
+            if (string.IsNullOrWhiteSpace(repoName) || repoName is "." or ".."
+                || repoName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
+                || repoName.Contains(Path.DirectorySeparatorChar) || repoName.Contains(Path.AltDirectorySeparatorChar))
             {
-                return Path.GetFullPath(PlansOutputDirectory);
+                throw new InvalidOperationException($"Repository root '{root}' has an empty or unsafe name.");
             }
 
-            return Path.Combine(GitRepository.FindRoot(planRepositoryRoot) ?? Path.GetFullPath(planRepositoryRoot), "Plans");
+            return Path.Combine(Path.GetFullPath(PlansRoot), repoName);
         }
     }
 }

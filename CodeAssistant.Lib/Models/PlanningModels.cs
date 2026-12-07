@@ -9,7 +9,7 @@ namespace CodeAssistant.Lib.Models
 
         /// <summary>
         /// When true, <see cref="RepositoryRoot"/> is a folder containing several git repositories: the agent produces one plan per affected repository,
-        /// each saved in its own repository.
+        /// each saved in a central subfolder named for its repository.
         /// </summary>
         public bool MultiRepository { get; set; }
 
@@ -25,9 +25,8 @@ namespace CodeAssistant.Lib.Models
     /// <summary>User verdict on a phase summary or a submitted plan. <see cref="Feedback"/> is required when not approved.</summary>
     public sealed record PlanReview(bool Approved, string? Feedback = null);
 
-    /// <summary>A saved plan. <see cref="CommitHash"/> is the short hash of the commit that added the plan files;
-    /// <see cref="CommitError"/> explains why they were not committed. After planning exactly one of them is set.</summary>
-    public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath, string? CommitHash = null, string? CommitError = null);
+    /// <summary>A saved plan and its Markdown and JSON file paths.</summary>
+    public sealed record PlanFile(FeaturePlan Plan, string MarkdownPath, string JsonPath);
 
     public sealed record FeaturePlanResult(IReadOnlyList<PlanFile> Plans, string SessionId);
 

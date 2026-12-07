@@ -91,17 +91,17 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public async Task PlanCompleted_ForwardsCommitHashAndError()
+        public async Task PlanCompleted_ForwardsSavedPaths()
         {
             RecordingClient client = new();
-            PlanningRun run = PlanningRun.Start(new CommitFeaturePlanner(), new FeatureRequest(), client, NullLogger.Instance);
+            PlanningRun run = PlanningRun.Start(new SavedFeaturePlanner(), new FeatureRequest(), client, NullLogger.Instance);
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(10));
             try
             {
                 (string Method, object?[] Args) completed = await WaitForEventAsync(client, "PlanCompleted", timeout.Token);
                 List<SavedPlan> saved = Assert.IsType<List<SavedPlan>>(Assert.Single(completed.Args));
                 Assert.Equal(
-                    [new SavedPlan("a.md", "a.json", "abc1234", null), new SavedPlan("b.md", "b.json", null, "Not committed: x")],
+                    [new SavedPlan("a.md", "a.json"), new SavedPlan("b.md", "b.json")],
                     saved);
             }
             finally
@@ -110,13 +110,13 @@ namespace CodeAssistant.WebApp.Tests
             }
         }
 
-        private sealed class CommitFeaturePlanner : IFeaturePlanner
+        private sealed class SavedFeaturePlanner : IFeaturePlanner
         {
             public Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
             {
                 FeaturePlan plan = new() { Title = "Plan" };
                 return Task.FromResult(new FeaturePlanResult(
-                    [new PlanFile(plan, "a.md", "a.json", "abc1234"), new PlanFile(plan, "b.md", "b.json", null, "Not committed: x")], "s"));
+                    [new PlanFile(plan, "a.md", "a.json"), new PlanFile(plan, "b.md", "b.json")], "s"));
             }
         }
 
