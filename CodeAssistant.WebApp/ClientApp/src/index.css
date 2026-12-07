@@ -811,6 +811,46 @@ main {
   margin-bottom: 8px;
 }
 
+.run-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.run-progress-bar {
+  display: flex;
+  flex-direction: row;
+  flex: 1 1 240px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  overflow: hidden;
+}
+
+.run-progress-segment { height: 100%; }
+.run-progress-done { background: var(--success); }
+.run-progress-skipped { background: var(--muted); }
+.run-progress-failed { background: var(--error); }
+.run-progress-inProgress { background: var(--accent); }
+
+.run-progress-count {
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.run-progress-active {
+  margin: 0;
+  width: 100%;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.run-progress-task-implementing { color: #79baff; }
+.run-progress-task-inReview { color: #e6b867; }
+
 .run-timeline {
   min-height: 0;
 }
