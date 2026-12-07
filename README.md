@@ -97,7 +97,7 @@ Reports are saved as `Reports/<yyyyMMdd-HHmmss>-<planId>-<repo>.report.md` next 
 These limitations were accepted by the repository owner on 2026-11-30:
 
 - A saturated live-send queue can drop live run events; retained replay events are recovered by re-attaching, subject to the replay budget above.
-- Three file-symlink regression cases (a symlinked central `Plans` directory beside the executable, a symlinked plan file, and a linked JSON file) could not run on the development host without symlink privileges. Junction-based variants run and pass. Run the symlink tests on a host with symlink privileges, such as Windows Developer Mode or elevation.
+- The `Open_RejectsLinkedJsonFile` regression test requires file-symlink privileges and is skipped when the OS refuses file-symlink creation. The linked central `Plans` directory test uses a junction on Windows (a directory symlink elsewhere) and runs normally. Run the linked-JSON test on a host with file-symlink privileges, such as Windows Developer Mode or elevation.
 - Secret redaction covers only `ConnectionStrings__*` and `ConnectionStrings:*` variables; other environment secrets reach commands, and truncated output can retain a fragment of a redacted value.
 - Filesystem race protection for agent writes is best effort; Unix behavior is not exercised by the test suite.
 - `run_command` is not OS-sandboxed: commands run with the app user's permissions, environment, and network access. Reviewers also have `run_command`.
