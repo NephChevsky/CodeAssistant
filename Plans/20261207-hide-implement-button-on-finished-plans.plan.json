@@ -1,0 +1,227 @@
+{
+  "title": "Hide Implement button on finished plans",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Finished plans (all tasks Done or Skipped, no worktree) no longer show the Implement / Resume implementation button in the Plans tab, and the hub\u0027s StartImplementation rejects them with a clear error. The existing finished rule moves into one shared helper in PlanLibrary, so the list flag and the server check stay identical.",
+  "findings": [
+    "PlansView.tsx renders the Implement / Resume implementation button in \u0060plans-detail-toolbar\u0060 when \u0060selectedPlan\u0060 exists, disabled when \u0060!connected || !selectedPlan.hasTasks\u0060. The toolbar renders when \u0060selectedPlan || hasCosts\u0060.",
+    "PlanSummary.finished is computed in PlanLibrary.Summarize (line 123): \u0060worktreePath is null \u0026\u0026 tasks.Count \u003E 0 \u0026\u0026 tasks.All(Done or Skipped)\u0060. The \u0027Show finished plans\u0027 switch already uses it.",
+    "AssistantHub.StartImplementation (line 97) only rejects invalid file names, unknown repositories and plans without tasks. PlanDocument already exposes Plan and WorktreePath, so the hub can apply the same rule.",
+    "RunsView.resume also calls StartImplementation, but only for runs with worktrees, which are never finished.",
+    "Frontend tests: ClientApp/tests/plans.test.mjs (node:test, \u0060npm test\u0060) has \u0060finishedRepositories\u0060, \u0060loadPlansView\u0060, \u0060planButton\u0060, \u0060find\u0060 helpers. Backend: AssistantHubRunTests.Start_ValidatesRepositoryPlanAndDuplicate builds plans in a temp repo; PlanLibraryTests covers Finished."
+  ],
+  "phases": [
+    {
+      "name": "Server-side rejection",
+      "goal": "Finished plans cannot be started through the hub, using one shared finished rule.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Shared finished rule and hub rejection",
+          "description": "In CodeAssistant.WebApp/Services/PlanLibrary.cs, add \u0060public static bool IsFinished(FeaturePlan? plan, string? worktreePath)\u0060 returning true when worktreePath is null, the plan has at least one task and every task\u0027s Status is Done or Skipped. Use it in Summarize instead of the inline expression (keep behaviour identical). In CodeAssistant.WebApp/Hubs/AssistantHub.cs StartImplementation, after the \u0027Plan has no valid tasks.\u0027 check, throw \u0060new HubException(\u0022Plan is already finished.\u0022)\u0060 when \u0060PlanLibrary.IsFinished(plan.Plan, plan.WorktreePath)\u0060. Update the StartImplementation XML summary if needed. In CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs, add a finished plan (finished.plan.md \u002B finished.plan.json with tasks Done and Skipped) in the constructor and a test asserting StartImplementation throws HubException with message \u0027Plan is already finished.\u0027 and that no run is registered. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubRunTests|FullyQualifiedName~PlanLibraryTests\u0022\u0060.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+            "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+            "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-02",
+            "AC-03"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Hide Implement button for finished plans",
+          "description": "In CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx, compute \u0060const canImplement = !!selectedPlan \u0026\u0026 !selectedPlan.finished;\u0060. Render the Implement / Resume implementation button only when \u0060canImplement\u0060, keeping its disabled rule (\u0060!connected || !selectedPlan.hasTasks\u0060). Render the \u0060plans-detail-toolbar\u0060 only when \u0060canImplement || hasCosts\u0060. In startImplementation, also return early when \u0060selectedPlan.finished\u0060. In CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs, add a test using \u0060loadPlansView(finishedRepositories)\u0060: turn the switch on and open \u0027Done plan\u0027. Assert no button with children \u0027Implement\u0027 or \u0027Resume implementation\u0027 and no \u0060plans-detail-toolbar\u0060 (no costs). Then open \u0027Open plan\u0027 and assert the Implement button is present. Optionally add a case where a finished plan with costs still shows the Costs button but no Implement button. Verify with \u0060npm test\u0060 in CodeAssistant.WebApp/ClientApp (or \u0060node --test tests/plans.test.mjs\u0060).",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+            "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T1.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Docs and verification",
+      "goal": "Document the behaviour and run the full suites.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "Update README and run full test suites",
+          "description": "In README.md, \u0027Implementation runs\u0027 section (line 36), add that the Implement action is hidden for finished plans (every task Done or Skipped and no worktree) and that the app refuses to start them. Then run the full suites: \u0060dotnet test\u0060 at the repository root and \u0060npm test\u0060 plus \u0060npm run build\u0060 in CodeAssistant.WebApp/ClientApp.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md"
+          ],
+          "dependsOn": [
+            "T1.1",
+            "T1.2"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02",
+            "AC-03"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a finished plan is selected in the Plans tab (with \u0027Show finished plans\u0027 on), when its details render, then no Implement or Resume implementation button is shown; the Costs button remains if the plan has costs, and an empty toolbar is not rendered.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "unit",
+          "description": "plans.test.mjs: open \u0027Done plan\u0027 from finishedRepositories and look for the Implement / Resume implementation buttons and the detail toolbar.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/plans.test.mjs",
+          "expectedResult": "Neither button is found and no plans-detail-toolbar is rendered; the test passes."
+        },
+        {
+          "id": "AT-01.2",
+          "kind": "manual",
+          "description": "Run the web app, open the Plans tab, turn on \u0027Show finished plans\u0027, select a finished plan.",
+          "howToRun": "dotnet run --project CodeAssistant.WebApp, open http://localhost:5080, Plans tab.",
+          "expectedResult": "No Implement button is visible for the finished plan; it is visible for unfinished plans."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given a finished plan, when StartImplementation is invoked for it, then the hub throws HubException \u0027Plan is already finished.\u0027 and no run is started.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "unit",
+          "description": "AssistantHubRunTests: invoke StartImplementation on a plan whose tasks are Done and Skipped.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubRunTests\u0022",
+          "expectedResult": "HubException with message \u0027Plan is already finished.\u0027 and the registry has no runs."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given an unfinished plan (tasks remaining, or a worktree exists), when it is selected, then the Implement / Resume implementation button is still shown and starting it still works; the finished flag in the plan list is unchanged.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "Existing plans.test.mjs tests (\u0027starts implementation and navigates\u0027, \u0027shows worktree state\u0027) plus the new test asserting \u0027Open plan\u0027 shows Implement.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test",
+          "expectedResult": "All plans view tests pass."
+        },
+        {
+          "id": "AT-03.2",
+          "kind": "unit",
+          "description": "Existing AssistantHubRunTests start tests and PlanLibraryTests finished tests keep passing with the shared helper.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubRunTests|FullyQualifiedName~PlanLibraryTests\u0022",
+          "expectedResult": "All tests pass."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+      "change": "modify",
+      "purpose": "Hide the Implement button for finished plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs",
+      "change": "modify",
+      "purpose": "Frontend test for the hidden button."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+      "change": "modify",
+      "purpose": "Extract shared IsFinished rule."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+      "change": "modify",
+      "purpose": "Reject StartImplementation for finished plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs",
+      "change": "modify",
+      "purpose": "Hub rejection test."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Document the behaviour."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/types.ts",
+      "change": "reference",
+      "purpose": "PlanSummary.finished type."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlanLibraryTests.cs",
+      "change": "reference",
+      "purpose": "Existing finished-flag tests guarding the refactor."
+    }
+  ],
+  "decisions": [
+    "Hide the button (not disable it) when the selected plan is finished; no replacement note.",
+    "The server also rejects StartImplementation for finished plans with HubException \u0027Plan is already finished.\u0027.",
+    "The finished rule is extracted into a public static helper \u0060PlanLibrary.IsFinished(FeaturePlan? plan, string? worktreePath)\u0060 reused by Summarize and the hub.",
+    "The Costs button stays visible for finished plans with costs, and the details toolbar is not rendered when it would be empty.",
+    "The client uses \u0060selectedPlan.finished\u0060 from ListPlans, matching the existing switch."
+  ],
+  "outOfScope": [
+    "Changing the definition of a finished plan.",
+    "Showing a replacement note or badge in place of the button.",
+    "Changes to the Runs tab resume flow."
+  ],
+  "furtherConsiderations": [
+    "A plan could become finished while it is selected, without a list refresh. The button then shows until the next refresh, and the server check covers that window."
+  ],
+  "costs": {
+    "planning": {
+      "total": 0.5058066,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.2930266
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.0549918
+        },
+        {
+          "phase": "design",
+          "cost": 0.1577882
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-07T10:53:05.4877168+01:00",
+      "sessionId": "83ebdb80-a5e3-4a8f-ae7b-96a80767bc2a"
+    },
+    "implementation": []
+  }
+}
