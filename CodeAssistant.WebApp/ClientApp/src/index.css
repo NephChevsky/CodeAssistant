@@ -826,6 +826,90 @@ main {
 .agent-reviewer { color: #e6b867; }
 .agent-reporter { color: #5fd3c0; }
 
+.run-agent-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.run-agent-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.run-agent-tab:hover {
+  background: var(--panel);
+}
+
+.run-agent-tab.active {
+  border-bottom-color: currentColor;
+  font-weight: 600;
+}
+
+.run-agent-tab.finished {
+  opacity: 0.6;
+}
+
+.run-agent-running-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: reasoning-pulse 1.2s ease-in-out infinite;
+}
+
+.run-agent-attention {
+  display: inline-block;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--error);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+}
+
+.run-running-agents {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.run-running-agents button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  padding: 3px 4px;
+  cursor: pointer;
+}
+
+.run-running-agents button:hover {
+  background: var(--bg);
+}
+
+.run-running-agents .run-agent-activity {
+  color: var(--muted);
+  font-size: 12px;
+}
+
 .report-card .report-path {
   font-size: 12px;
   color: var(--muted);
