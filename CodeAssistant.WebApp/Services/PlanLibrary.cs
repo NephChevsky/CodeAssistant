@@ -120,8 +120,19 @@ namespace CodeAssistant.WebApp.Services
             FeaturePlan? plan = LoadPlan(markdownPath, repositoryName, out _, out string? worktreePath);
             string title = !string.IsNullOrWhiteSpace(plan?.Title) ? plan.Title : ReadMarkdownTitle(markdownPath) ?? fileName[..^MarkdownExtension.Length];
             List<PlanTask> tasks = plan?.Phases.SelectMany(p => p.Tasks).ToList() ?? [];
-            bool finished = worktreePath is null && tasks.Count > 0 && tasks.All(t => t.Status is PlanTaskStatus.Done or PlanTaskStatus.Skipped);
-            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null, worktreePath is not null, PlanCosts.Total(plan?.Costs), finished);
+            return new PlanSummary(fileName, title, ParseDate(fileName), tasks.Count, tasks.Count(t => t.Status == PlanTaskStatus.Done), plan is not null, worktreePath is not null, PlanCosts.Total(plan?.Costs), IsFinished(plan, worktreePath));
+        }
+
+        /// <summary>A plan is finished when it has no worktree and every task is Done or Skipped.</summary>
+        public static bool IsFinished(FeaturePlan? plan, string? worktreePath)
+        {
+            if (worktreePath is not null || plan is null)
+            {
+                return false;
+            }
+
+            List<PlanTask> tasks = plan.Phases.SelectMany(p => p.Tasks).ToList();
+            return tasks.Count > 0 && tasks.All(t => t.Status is PlanTaskStatus.Done or PlanTaskStatus.Skipped);
         }
 
         private FeaturePlan? LoadPlan(string markdownPath, string repositoryName, out string? error, out string? worktreePath)

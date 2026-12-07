@@ -19,7 +19,7 @@
           "title": "Shared finished rule and hub rejection",
           "description": "In CodeAssistant.WebApp/Services/PlanLibrary.cs, add \u0060public static bool IsFinished(FeaturePlan? plan, string? worktreePath)\u0060 returning true when worktreePath is null, the plan has at least one task and every task\u0027s Status is Done or Skipped. Use it in Summarize instead of the inline expression (keep behaviour identical). In CodeAssistant.WebApp/Hubs/AssistantHub.cs StartImplementation, after the \u0027Plan has no valid tasks.\u0027 check, throw \u0060new HubException(\u0022Plan is already finished.\u0022)\u0060 when \u0060PlanLibrary.IsFinished(plan.Plan, plan.WorktreePath)\u0060. Update the StartImplementation XML summary if needed. In CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs, add a finished plan (finished.plan.md \u002B finished.plan.json with tasks Done and Skipped) in the constructor and a test asserting StartImplementation throws HubException with message \u0027Plan is already finished.\u0027 and that no run is registered. Verify with \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~AssistantHubRunTests|FullyQualifiedName~PlanLibraryTests\u0022\u0060.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/Services/PlanLibrary.cs",
             "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
@@ -227,7 +227,7 @@
         "startedAt": "2026-12-07T09:53:20.1288322+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2947659,
+        "total": 0.2993542,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -268,7 +268,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0306915,
+            "cost": 0.0352798,
             "sessionId": "9fc598ed-8446-4e2e-b589-f55fc00f6d79"
           },
           {

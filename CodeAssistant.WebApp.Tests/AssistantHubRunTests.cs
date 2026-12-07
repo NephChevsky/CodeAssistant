@@ -31,6 +31,12 @@ namespace CodeAssistant.WebApp.Tests
             {
                 Title = "Example", Phases = [new PlanPhase { Tasks = [new PlanTask { Id = "T1" }] }],
             }));
+            File.WriteAllText(Path.Combine(plans, "finished.plan.md"), "# Plan: Finished");
+            File.WriteAllText(Path.Combine(plans, "finished.plan.json"), FeaturePlanJson.Serialize(new FeaturePlan
+            {
+                Title = "Finished",
+                Phases = [new PlanPhase { Tasks = [new PlanTask { Id = "T1", Status = PlanTaskStatus.Done }, new PlanTask { Id = "T2", Status = PlanTaskStatus.Skipped }] }],
+            }));
             File.WriteAllText(Path.Combine(plans, "empty.plan.md"), "# Plan: Empty");
             File.WriteAllText(Path.Combine(plans, "empty.plan.json"), FeaturePlanJson.Serialize(new FeaturePlan()));
             File.WriteAllText(Path.Combine(plans, "missing-tasks.plan.md"), "# Plan: Missing tasks");
@@ -65,6 +71,14 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Same(_registry.Get(id), _registry.Get(Assert.Single(_hub.ListRuns()).RunId!));
             HubException duplicate = await Assert.ThrowsAsync<HubException>(() => _hub.StartImplementation(new ImplementationSettings("repo", "example.plan.md")));
             Assert.Equal("A run is already active for this plan", duplicate.Message);
+        }
+
+        [Fact]
+        public async Task Start_RejectsFinishedPlan()
+        {
+            HubException ex = await Assert.ThrowsAsync<HubException>(() => _hub.StartImplementation(new ImplementationSettings("repo", "finished.plan.md")));
+            Assert.Equal("Plan is already finished.", ex.Message);
+            Assert.Empty(_registry.List());
         }
 
         [Fact]
