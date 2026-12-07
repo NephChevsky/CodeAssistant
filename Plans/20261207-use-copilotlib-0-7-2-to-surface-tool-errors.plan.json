@@ -20,7 +20,7 @@
           "title": "Update CopilotLib references and README",
           "description": "Depends on the GenericLibs.Net plan, task T2.1: Neph.GenericLibs.Net.CopilotLib.0.7.2.nupkg must exist in D:\\dev\\GenericLibs.Net\\local-nuget-feed.\n- In CodeAssistant.WebApp/CodeAssistant.WebApp.csproj and CodeAssistant.TUI/CodeAssistant.TUI.csproj, change the Neph.GenericLibs.Net.CopilotLib PackageReference Version from 0.7.1 to 0.7.2.\n- In README.md, change \u0022CopilotLib 0.7.1 or later\u0022 to \u0022CopilotLib 0.7.2 or later\u0022 and add one sentence: when a tool throws, the exception (tool name, session id, stack trace) is logged and the model receives \u0060Error: tool \u0027\u003Cname\u003E\u0027 failed: \u003CType\u003E: \u003Cmessage\u003E\u0060 instead of the SDK\u0027s generic \u0022Tool execution failed\u0022.\n- Verify with \u0060dotnet build CodeAssistant.slnx\u0060.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/CodeAssistant.WebApp.csproj",
             "CodeAssistant.TUI/CodeAssistant.TUI.csproj",
@@ -39,7 +39,7 @@
           "title": "Full verification",
           "description": "Run the full suite once with \u0060dotnet test CodeAssistant.slnx\u0060 and confirm that every test passes. Then do the manual check AT-02.1: run the web app, provoke a tool failure, and confirm the console log entry and the \u0060Error: tool ...\u0060 text in the session\u0027s events.jsonl.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T1.1"
@@ -172,6 +172,99 @@
       "completedAt": "2026-12-07T12:07:20.7633279+01:00",
       "sessionId": "86c0a411-d336-4997-9b4b-2471a2c1d80c"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-07T11:32:57.2719151+00:00",
+        "finishedAt": "2026-12-07T13:10:41.2185603+01:00",
+        "outcome": "completed",
+        "total": 1.7631678,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.2951640,
+            "sessionId": "cd469f93-17aa-4c67-95c3-7da481e6faf4"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0791541,
+            "sessionId": "39b19de6-3175-4c60-8523-ef2469ef6887"
+          },
+          {
+            "agentId": "review-2",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0433674,
+            "sessionId": "c8a6c54a-8e61-45d3-b978-62f4b99e92f8"
+          },
+          {
+            "agentId": "impl-3",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0577054,
+            "sessionId": "672c7c3d-30bd-4c50-a5ae-292d79bfd58d"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0221606,
+            "sessionId": "4c67f1aa-ecab-49a7-91e0-393339e637f9"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.2605536,
+            "sessionId": "82906eeb-9c0d-4602-92bf-0c6f516de450"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0333985,
+            "sessionId": "4ffd49b4-51b7-41c0-8677-43be945cc231"
+          },
+          {
+            "agentId": "report-7",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.9716642,
+            "sessionId": "bea06697-a4ae-40b6-a474-a6ef2d98b081"
+          }
+        ]
+      }
+    ]
   }
 }
