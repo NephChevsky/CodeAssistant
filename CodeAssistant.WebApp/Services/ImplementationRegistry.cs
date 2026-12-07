@@ -1,6 +1,7 @@
 using System.Text.Json;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.WebApp.Hubs;
 using CodeAssistant.WebApp.Models;
 using Microsoft.AspNetCore.SignalR;
@@ -17,15 +18,17 @@ namespace CodeAssistant.WebApp.Services
         private readonly IHubContext<AssistantHub> _hub;
         private readonly IImplementationRunner _runner;
         private readonly ImplementationOptions _options;
+        private readonly PlannerOptions _plannerOptions;
         private readonly ILoggerFactory _loggerFactory;
         private Task? _disposeTask;
         private readonly List<Task> _evictedDisposals = [];
 
-        public ImplementationRegistry(IHubContext<AssistantHub> hub, IImplementationRunner runner, ImplementationOptions options, ILoggerFactory loggerFactory)
+        public ImplementationRegistry(IHubContext<AssistantHub> hub, IImplementationRunner runner, ImplementationOptions options, PlannerOptions plannerOptions, ILoggerFactory loggerFactory)
         {
             _hub = hub;
             _runner = runner;
             _options = options;
+            _plannerOptions = plannerOptions;
             _loggerFactory = loggerFactory;
         }
 
@@ -38,7 +41,11 @@ namespace CodeAssistant.WebApp.Services
                 || planFileName[..^MarkdownSuffix.Length] is "." or "..")
                 throw new ArgumentException("Invalid plan file name.", nameof(planFileName));
 
-            ImplementationRequest request = new() { RepositoryRoot = repo.Path, PlanMarkdownPath = Path.Combine(repo.Path, "Plans", planFileName) };
+            if (string.IsNullOrWhiteSpace(repo.Name) || repo.Name is "." or ".." || repo.Name.IndexOfAny(['/', '\\']) >= 0
+                || repo.Name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || Path.IsPathRooted(repo.Name))
+                throw new ArgumentException("Invalid repository name.", nameof(repo));
+
+            ImplementationRequest request = new() { RepositoryRoot = repo.Path, PlanMarkdownPath = Path.Combine(Path.GetFullPath(_plannerOptions.PlansRoot), repo.Name, planFileName) };
             string repositoryPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(repo.Path));
             lock (_gate)
             {
@@ -53,9 +60,8 @@ namespace CodeAssistant.WebApp.Services
                 if (_runs.Values.Count(entry => entry.Run.Summary().Active) >= maxActive)
                     throw new InvalidOperationException($"Too many active runs (max {maxActive})");
 
-                string worktreeJson = Path.Combine(_options.WorktreesRoot, request.PlanId, repo.Name, "Plans", request.PlanId + ".plan.json");
-                string originalJson = Path.Combine(repo.Path, "Plans", request.PlanId + ".plan.json");
-                FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(File.Exists(worktreeJson) ? worktreeJson : originalJson));
+                string jsonPath = Path.Combine(Path.GetFullPath(_plannerOptions.PlansRoot), repo.Name, request.PlanId + ".plan.json");
+                FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(jsonPath));
                 List<PlanTask> tasks = plan.Phases.SelectMany(phase => phase.Tasks).ToList();
                 ImplementationRun run = new(_hub, _loggerFactory.CreateLogger<ImplementationRun>(), request.PlanId, repo.Name, planFileName, plan.Title, tasks, _options, OnRunFinished, sourceBranch, _options.BranchPrefix + request.PlanId);
                 _runs.Add(run.RunId, (run, repositoryPath));
@@ -64,7 +70,7 @@ namespace CodeAssistant.WebApp.Services
             }
         }
 
-        /// <summary>Lists active runs first, then finished runs, newest first. Disk-only worktrees use the stopped state.</summary>
+        /// <summary>Lists active runs first, then finished runs, newest first. Disk-only worktrees use central plan data and the stopped state.</summary>
         public IReadOnlyList<RunSummary> List()
         {
             lock (_gate)
@@ -92,7 +98,7 @@ namespace CodeAssistant.WebApp.Services
                             continue;
                         }
 
-                        string jsonPath = Path.Combine(repositoryDirectory, "Plans", planId + ".plan.json");
+                        string jsonPath = Path.Combine(Path.GetFullPath(_plannerOptions.PlansRoot), repository, planId + ".plan.json");
                         FeaturePlan? plan = TryLoadPlan(jsonPath);
                         if (plan is null) continue;
                         List<PlanTask> tasks = plan.Phases.SelectMany(phase => phase.Tasks).ToList();

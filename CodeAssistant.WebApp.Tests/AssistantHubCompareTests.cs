@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.WebApp.Hubs;
 using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
@@ -19,9 +20,10 @@ namespace CodeAssistant.WebApp.Tests
 
         public AssistantHubCompareTests()
         {
-            _registry = new ImplementationRegistry(new RecordingHub(), new BlockingRunner(), _fixture.Options, NullLoggerFactory.Instance);
+            string plansRoot = Path.Combine(Path.GetDirectoryName(_fixture.Root)!, "Plans");
+            _registry = new ImplementationRegistry(new RecordingHub(), new BlockingRunner(), _fixture.Options, new PlannerOptions { PlansRoot = plansRoot }, NullLoggerFactory.Instance);
             _hub = new AssistantHub(null!, null!, null!, null!, null!, null!, null!,
-                new PlanLibrary(Path.GetDirectoryName(_fixture.Root)), _registry, new BranchComparer(_fixture.Options))
+                new PlanLibrary(Path.GetDirectoryName(_fixture.Root), plansRoot: plansRoot), _registry, new BranchComparer(_fixture.Options))
             {
                 Context = new TestContext(), Groups = new NoopGroups(),
             };

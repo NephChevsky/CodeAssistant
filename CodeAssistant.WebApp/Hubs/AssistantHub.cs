@@ -14,7 +14,7 @@ namespace CodeAssistant.WebApp.Hubs
     /// Planning: <see cref="StartPlan"/>, then answer the PlanQuestion events and the PhaseReview(phase, markdown) / PlanReview(markdown, plans) events (with <see cref="ReviewPlan"/>)
     /// PlanReasoning(text) events stream the model's reasoning and PlanToolStarted(toolName) events report a tool that is starting.
     /// PlanUsage events report current turn and session costs until PlanCompleted, PlanFailed or PlanCancelled.
-    /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read the plans saved in the DevFolder repositories.
+    /// Plans browser: <see cref="ListPlans"/> then <see cref="GetPlan"/> read central plans for DevFolder repositories.
     /// Implementation: <see cref="StartImplementation"/> starts a connection-independent run; <see cref="AttachRun"/> joins its live event group and replays its snapshot.
     /// A run report starts automatically at a run's first final review (reportStarted, then report or reportFailed events).
     /// Branches: <see cref="ListBranches"/> and <see cref="CompareBranches"/> compare local branches; <see cref="GetRunBranches"/> returns a run's source branch, run branch and whether it exists.
@@ -69,7 +69,7 @@ namespace CodeAssistant.WebApp.Hubs
         /// <summary>Git repositories directly under the configured DevFolder (empty when it is not set or does not exist).</summary>
         public IReadOnlyList<RepositoryInfo> GetRepositories() => _plans.GetRepositories();
 
-        /// <summary>Saved plans (Plans/*.plan.md) of every git repository under DevFolder, grouped by repository.</summary>
+        /// <summary>Central saved plans of git repositories directly under DevFolder, grouped by repository.</summary>
         public IReadOnlyList<RepositoryPlans> ListPlans() => _plans.ListPlans();
 
         /// <summary>The markdown and tasks of a saved plan, identified by its repository name and bare .plan.md file name.</summary>

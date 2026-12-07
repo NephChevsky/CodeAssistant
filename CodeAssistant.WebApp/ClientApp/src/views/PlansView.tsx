@@ -13,7 +13,7 @@ function isSame(a: Selection | null, b: Selection | null) {
   return !!a && !!b && a.repository === b.repository && a.fileName === b.fileName;
 }
 
-/** Browses the plans saved in Plans/ by the git repositories under DevFolder. */
+/** Browses central plans grouped by git repositories under DevFolder. */
 export function PlansView({ connected, active }: { connected: boolean; active: boolean }) {
   const [repositories, setRepositories] = useState<RepositoryPlans[]>([]);
   const [selected, setSelected] = useState<Selection | null>(null);

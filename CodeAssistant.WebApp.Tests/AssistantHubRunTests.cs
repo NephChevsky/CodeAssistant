@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.WebApp.Hubs;
 using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
@@ -23,7 +24,8 @@ namespace CodeAssistant.WebApp.Tests
         public AssistantHubRunTests()
         {
             string repository = Path.Combine(_root, "repo");
-            string plans = Path.Combine(repository, "Plans");
+            string plansRoot = Path.Combine(_root, "plans");
+            string plans = Path.Combine(plansRoot, "repo");
             Directory.CreateDirectory(Path.Combine(repository, ".git"));
             Directory.CreateDirectory(plans);
             File.WriteAllText(Path.Combine(plans, "example.plan.md"), "# Plan: Example");
@@ -41,8 +43,8 @@ namespace CodeAssistant.WebApp.Tests
             File.WriteAllText(Path.Combine(plans, "empty.plan.json"), FeaturePlanJson.Serialize(new FeaturePlan()));
             File.WriteAllText(Path.Combine(plans, "missing-tasks.plan.md"), "# Plan: Missing tasks");
             _registry = new ImplementationRegistry(_events, _runner,
-                new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") }, NullLoggerFactory.Instance);
-            _hub = new AssistantHub(null!, null!, null!, null!, null!, null!, null!, new PlanLibrary(_root), _registry, new BranchComparer(new ImplementationOptions()))
+                new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") }, new PlannerOptions { PlansRoot = plansRoot }, NullLoggerFactory.Instance);
+            _hub = new AssistantHub(null!, null!, null!, null!, null!, null!, null!, new PlanLibrary(_root, plansRoot: plansRoot), _registry, new BranchComparer(new ImplementationOptions()))
             {
                 Context = new TestContext(), Groups = _groups,
             };

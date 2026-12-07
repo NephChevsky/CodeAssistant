@@ -2,14 +2,14 @@ using System.Globalization;
 using System.Text.Json;
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.WebApp.Models;
 
 namespace CodeAssistant.WebApp.Services
 {
-    /// <summary>Lists and reads the plans saved in Plans/*.plan.md (with their sibling .plan.json) by the git repositories under DevFolder.</summary>
+    /// <summary>Lists central plans grouped by git repositories directly under DevFolder.</summary>
     public sealed class PlanLibrary
     {
-        private const string PlansFolder = "Plans";
         private const string MarkdownExtension = ".plan.md";
         private const string MarkdownTitlePrefix = "# Plan: ";
 
@@ -17,17 +17,20 @@ namespace CodeAssistant.WebApp.Services
 
         private readonly Func<string?> _devFolder;
         private readonly string? _worktreesRoot;
+        private readonly string _plansRoot;
 
-        public PlanLibrary(IConfiguration configuration, ImplementationOptions options)
+        public PlanLibrary(IConfiguration configuration, ImplementationOptions options, PlannerOptions plannerOptions)
         {
             _devFolder = () => configuration["DevFolder"];
             _worktreesRoot = options.WorktreesRoot;
+            _plansRoot = plannerOptions.PlansRoot;
         }
 
-        internal PlanLibrary(string? devFolder, string? worktreesRoot = null)
+        internal PlanLibrary(string? devFolder, string? worktreesRoot = null, string? plansRoot = null)
         {
             _devFolder = () => devFolder;
             _worktreesRoot = worktreesRoot;
+            _plansRoot = plansRoot ?? new PlannerOptions().PlansRoot;
         }
 
         /// <summary>Git repositories directly under the configured DevFolder (empty when it is not set or does not exist).</summary>
@@ -52,7 +55,7 @@ namespace CodeAssistant.WebApp.Services
             List<RepositoryPlans> result = [];
             foreach (RepositoryInfo repository in GetRepositories())
             {
-                string plansDir = Path.Combine(repository.Path, PlansFolder);
+                string plansDir = Path.Combine(_plansRoot, repository.Name);
                 List<PlanSummary> plans;
                 try
                 {
@@ -81,7 +84,7 @@ namespace CodeAssistant.WebApp.Services
             return result;
         }
 
-        /// <summary>Reads a saved plan. Only a repository listed by <see cref="GetRepositories"/> and a bare .plan.md file name of its Plans folder are accepted.</summary>
+        /// <summary>Reads a saved plan. Only a repository listed by <see cref="GetRepositories"/> and a bare .plan.md file name in its central plans folder are accepted.</summary>
         /// <exception cref="ArgumentException">The repository is unknown or the file name is not a bare .plan.md file name.</exception>
         /// <exception cref="FileNotFoundException">The plan does not exist.</exception>
         public PlanDocument GetPlan(string repository, string fileName)
@@ -91,13 +94,14 @@ namespace CodeAssistant.WebApp.Services
 
             if (string.IsNullOrWhiteSpace(fileName)
                 || fileName != Path.GetFileName(fileName)
+                || fileName.IndexOfAny(['/', '\\']) >= 0
                 || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
                 || !fileName.EndsWith(MarkdownExtension, StringComparison.OrdinalIgnoreCase))
             {
                 throw new ArgumentException("Invalid plan file name.");
             }
 
-            string plansDir = Path.GetFullPath(Path.Combine(repo.Path, PlansFolder));
+            string plansDir = Path.GetFullPath(Path.Combine(_plansRoot, repo.Name));
             string path = Path.GetFullPath(Path.Combine(plansDir, fileName));
             if (!string.Equals(Path.GetDirectoryName(path), plansDir, PathComparison))
             {
@@ -137,36 +141,12 @@ namespace CodeAssistant.WebApp.Services
 
         private FeaturePlan? LoadPlan(string markdownPath, string repositoryName, out string? error, out string? worktreePath)
         {
-            FeaturePlan? plan = TryLoadWorktreePlan(markdownPath, repositoryName, out worktreePath);
-            if (plan is not null)
-            {
-                error = null;
-                return plan;
-            }
-
-            worktreePath = null;
-            return TryLoadPlan(markdownPath, out error);
-        }
-
-        private FeaturePlan? TryLoadWorktreePlan(string markdownPath, string repositoryName, out string? worktreePath)
-        {
-            worktreePath = null;
-            if (string.IsNullOrWhiteSpace(_worktreesRoot))
-            {
-                return null;
-            }
-
             string fileName = Path.GetFileName(markdownPath);
             string planId = fileName[..^MarkdownExtension.Length];
-            string candidatePath = Path.Combine(_worktreesRoot, planId, repositoryName);
-            string jsonPath = Path.Combine(candidatePath, PlansFolder, planId + ".plan.json");
-            FeaturePlan? plan = TryLoadPlanJson(jsonPath, out _);
-            if (plan is not null)
-            {
-                worktreePath = candidatePath;
-            }
-
-            return plan;
+            string? candidatePath = string.IsNullOrWhiteSpace(_worktreesRoot) || planId is "" or "." or ".." || planId.IndexOfAny(['/', '\\']) >= 0
+                ? null : Path.Combine(_worktreesRoot, planId, repositoryName);
+            worktreePath = candidatePath is not null && Directory.Exists(candidatePath) ? candidatePath : null;
+            return TryLoadPlan(markdownPath, out error);
         }
 
         private static FeaturePlan? TryLoadPlan(string markdownPath, out string? error)

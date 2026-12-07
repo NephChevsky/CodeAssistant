@@ -1,5 +1,6 @@
 using CodeAssistant.Lib.Implementation;
 using CodeAssistant.Lib.Models;
+using CodeAssistant.Lib.Planning;
 using CodeAssistant.WebApp.Models;
 using CodeAssistant.WebApp.Services;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -15,16 +16,18 @@ namespace CodeAssistant.WebApp.Tests
         private readonly ImplementationRegistry _registry;
         private readonly ImplementationOptions _options;
         private readonly RepositoryInfo _repository;
+        private string PlansRoot => Path.Combine(_root, "Plans");
+        private string Plans => Path.Combine(PlansRoot, "repo");
 
         public ImplementationRegistryTests()
         {
             string repository = Path.Combine(_root, "repo");
-            string plans = Path.Combine(repository, "Plans");
+            string plans = Plans;
             Directory.CreateDirectory(plans);
             File.WriteAllText(Path.Combine(plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Original", 1, 0)));
             _repository = new RepositoryInfo("repo", repository);
             _options = new ImplementationOptions { WorktreesRoot = Path.Combine(_root, "worktrees") };
-            _registry = new ImplementationRegistry(new RecordingHub(), _runner, _options, NullLoggerFactory.Instance);
+            _registry = new ImplementationRegistry(new RecordingHub(), _runner, _options, new PlannerOptions { PlansRoot = PlansRoot }, NullLoggerFactory.Instance);
         }
 
         [Fact]
@@ -41,21 +44,69 @@ namespace CodeAssistant.WebApp.Tests
         }
 
         [Fact]
-        public void List_IncludesResumableWorktreeWithTaskCountsFromItsPlan()
+        public void List_IncludesResumableWorktreeWithTaskCountsFromCentralPlan()
         {
             string plans = Path.Combine(_root, "worktrees", PlanId, _repository.Name, "Plans");
             Directory.CreateDirectory(plans);
-            File.WriteAllText(Path.Combine(plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Worktree plan", 3, 2)));
+            File.WriteAllText(Path.Combine(plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Ignored worktree plan", 1, 0)));
+            File.WriteAllText(Path.Combine(Plans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Central plan", 3, 2)));
 
             RunSummary summary = Assert.Single(_registry.List());
             Assert.Equal(PlanId, summary.PlanId);
             Assert.Equal(_repository.Name, summary.Repository);
-            Assert.Equal("Worktree plan", summary.Title);
+            Assert.Equal("Central plan", summary.Title);
             Assert.Equal(3, summary.TaskCount);
             Assert.Equal(2, summary.DoneCount);
             Assert.True(summary.Resumable);
             Assert.False(summary.Active);
             Assert.Null(summary.RunId);
+        }
+
+        [Fact]
+        public void List_DiskOnlyWorktreeUsesSavedPlanWithoutWorktreeJson()
+        {
+            Directory.CreateDirectory(Path.Combine(_options.WorktreesRoot, PlanId, _repository.Name));
+            RunSummary summary = Assert.Single(_registry.List());
+            Assert.Equal("Original", summary.Title);
+            Assert.Equal("stopped", summary.State);
+            Assert.Equal(1, summary.TaskCount);
+            Assert.Equal(0, summary.DoneCount);
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void List_DiskOnlyWorktreeSkipsMissingOrInvalidCentralPlan(bool invalid)
+        {
+            string worktreePlans = Path.Combine(_options.WorktreesRoot, PlanId, _repository.Name, "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Ignored", 2, 1)));
+            string centralJson = Path.Combine(Plans, PlanId + ".plan.json");
+            if (invalid) File.WriteAllText(centralJson, "{ invalid");
+            else File.Delete(centralJson);
+            Assert.Empty(_registry.List());
+        }
+
+        [Theory]
+        [InlineData("..")]
+        [InlineData("../other")]
+        [InlineData(@"..\other")]
+        public void Start_RejectsUnsafeRepositoryName(string name)
+        {
+            Assert.Throws<ArgumentException>(() => _registry.Start(new RepositoryInfo(name, _repository.Path), PlanId + ".plan.md"));
+        }
+
+        [Fact]
+        public async Task Start_UsesCentralPlanAndPassesItsAbsoluteMarkdownPath()
+        {
+            string worktreePlans = Path.Combine(_options.WorktreesRoot, PlanId, _repository.Name, "Plans");
+            Directory.CreateDirectory(worktreePlans);
+            File.WriteAllText(Path.Combine(worktreePlans, PlanId + ".plan.json"), FeaturePlanJson.Serialize(Plan("Ignored", 3, 2)));
+            ImplementationRun run = _registry.Start(_repository, PlanId + ".plan.md");
+            await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(Path.GetFullPath(Path.Combine(Plans, PlanId + ".plan.md")), _runner.Request!.PlanMarkdownPath);
+            Assert.Equal("Original", run.Summary().Title);
+            Assert.Equal(1, run.Summary().TaskCount);
         }
 
         [Fact]
@@ -73,7 +124,7 @@ namespace CodeAssistant.WebApp.Tests
 
             RunSummary summary = Assert.Single(_registry.List());
             Assert.Equal(_repository.Name, summary.Repository);
-            Assert.Equal("Worktree plan", summary.Title);
+            Assert.Equal("Original", summary.Title);
         }
 
         [Fact]
@@ -97,7 +148,7 @@ namespace CodeAssistant.WebApp.Tests
         public async Task ActiveRunLimit_RejectsAdditionalDistinctPlan()
         {
             _options.MaxActiveRuns = 1;
-            File.WriteAllText(Path.Combine(_repository.Path, "Plans", "other.plan.json"), FeaturePlanJson.Serialize(Plan("Other", 0, 0)));
+            File.WriteAllText(Path.Combine(Plans, "other.plan.json"), FeaturePlanJson.Serialize(Plan("Other", 0, 0)));
             _registry.Start(_repository, PlanId + ".plan.md");
             await _runner.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
             InvalidOperationException error = Assert.Throws<InvalidOperationException>(() => _registry.Start(_repository, "other.plan.md"));
@@ -175,9 +226,11 @@ namespace CodeAssistant.WebApp.Tests
         {
             public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
             public bool Cancelled { get; private set; }
+            public ImplementationRequest? Request { get; private set; }
 
             public async Task<ImplementationResult> RunAsync(ImplementationRequest request, IImplementationInteraction interaction, CancellationToken cancellationToken)
             {
+                Request = request;
                 Started.TrySetResult();
                 try
                 {
