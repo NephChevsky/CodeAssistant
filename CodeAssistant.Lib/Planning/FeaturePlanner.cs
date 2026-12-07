@@ -14,24 +14,17 @@ namespace CodeAssistant.Lib.Planning
     /// A phase ends only when the agent declares it complete (completion tool or submit_plan) and the user agrees.
     /// Approved plans are saved as .plan.md/.plan.json under the central plans root, grouped by repository; they are not committed.
     /// </summary>
-    public sealed class FeaturePlanner : IFeaturePlanner
+    public sealed class FeaturePlanner(ILLMService llm, PlannerOptions options, PromptLibrary promptLibrary) : IFeaturePlanner
     {
         private const int MaxSlugLength = 60;
         private const string MarkdownExtension = ".plan.md";
         private const string JsonExtension = ".plan.json";
 
-        private readonly ILLMService _llm;
-        private readonly PlannerOptions _options;
-        private readonly PromptLibrary _promptLibrary;
+        private readonly ILLMService _llm = llm;
+        private readonly PlannerOptions _options = options;
+        private readonly PromptLibrary _promptLibrary = promptLibrary;
 
-        public FeaturePlanner(ILLMService llm, PlannerOptions options, PromptLibrary promptLibrary)
-        {
-            _llm = llm;
-            _options = options;
-            _promptLibrary = promptLibrary;
-        }
-
-        public async Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
+		public async Task<FeaturePlanResult> PlanAsync(FeatureRequest request, IPlanningInteraction interaction, CancellationToken cancellationToken = default)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(request.Description);
 

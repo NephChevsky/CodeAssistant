@@ -12,7 +12,7 @@ namespace CodeAssistant.Lib.Tools
 
         private readonly string _taskId;
         private readonly Action<string, string>? _onInvoked;
-        private readonly object _reviewLock = new();
+        private readonly Lock _reviewLock = new();
         private ReviewReport? _review;
 
         public ReviewerTools(string taskId, Action<string, string>? onInvoked = null)
@@ -67,7 +67,7 @@ namespace CodeAssistant.Lib.Tools
                 parsedVerdict = default;
             }
 
-            string[] meaningfulFindings = (findings ?? []).Where(finding => !string.IsNullOrWhiteSpace(finding)).Select(finding => finding.Trim()).ToArray();
+            string[] meaningfulFindings = [.. (findings ?? []).Where(finding => !string.IsNullOrWhiteSpace(finding)).Select(finding => finding.Trim())];
             if (parsedVerdict == ReviewVerdict.Reject && meaningfulFindings.Length == 0)
             {
                 errors.Add("a rejected review must include at least one non-empty finding.");

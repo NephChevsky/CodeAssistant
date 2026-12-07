@@ -30,7 +30,7 @@ namespace CodeAssistant.Lib.Tools
         private readonly ImplementationOptions _options;
         private readonly Action<string, string>? _onInvoked;
         private readonly CancellationToken _runCancellationToken;
-        private readonly object _lock = new();
+        private readonly Lock _lock = new();
         private readonly SemaphoreSlim _transition = new(1, 1);
         private readonly Dictionary<string, TaskState> _states = new(StringComparer.Ordinal);
         private readonly Dictionary<string, int> _phaseIndex = new(StringComparer.Ordinal);
@@ -76,7 +76,7 @@ namespace CodeAssistant.Lib.Tools
             await _transition.WaitAsync(cancellationToken);
             List<PlanTask> selected = [];
             AgentModel selectedModel;
-            IReadOnlyDictionary<string, TaskWorktree> taskWorktrees;
+            Dictionary<string, TaskWorktree> taskWorktrees;
             try
             {
                 List<string> errors = [];
