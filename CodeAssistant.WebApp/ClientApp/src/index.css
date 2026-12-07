@@ -1037,3 +1037,5 @@ main {
   padding: 16px;
   overflow: auto;
 }
+
+.plans-detail-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }

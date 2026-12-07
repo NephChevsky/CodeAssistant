@@ -3,7 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { connection, errorMessage } from '../hub';
 import type { PlanDocument, RepositoryPlans } from '../types';
 import { Markdown } from '../components/Markdown';
-import { PlanCosts } from '../components/PlanCosts';
+import { Modal } from '../components/Modal';
+import { hasPlanCosts, planCostTotal, PlanCosts } from '../components/PlanCosts';
 import { PlanTasks } from '../components/PlanTasks';
 
 type Selection = { repository: string; fileName: string };
@@ -23,6 +24,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   // Only the latest GetPlan response is shown, whatever order the responses arrive in.
   const latestRequest = useRef(0);
   const [showFinished, setShowFinished] = useState(false);
+  const [costsOpen, setCostsOpen] = useState(false);
 
   useEffect(() => {
     if (connected && active) {
@@ -44,6 +46,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
         } else {
           latestRequest.current++;
           setSelected(null);
+          setCostsOpen(false);
           setDocument(null);
         }
       }
@@ -57,6 +60,7 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   async function open(selection: Selection) {
     const request = ++latestRequest.current;
     setSelected(selection);
+    setCostsOpen(false);
     setError(null);
     try {
       const found = await connection.invoke<PlanDocument>('GetPlan', selection.repository, selection.fileName);
@@ -73,6 +77,8 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
 
   const shown = document && isSame(selected, { repository: document.repository, fileName: document.fileName }) ? document : null;
   const selectedPlan = selected && repositories.find((repository) => repository.name === selected.repository)?.plans.find((plan) => plan.fileName === selected.fileName);
+  const costs = shown?.plan?.costs;
+  const hasCosts = hasPlanCosts(costs);
   const inWorktree = !!selectedPlan?.inWorktree || shown?.worktreePath != null;
   const finishedCount = repositories.reduce((sum, repository) => sum + repository.plans.filter((plan) => plan.finished).length, 0);
   const visibleRepositories = repositories
@@ -140,18 +146,25 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
           <p className="hint">Select a plan.</p>
         ) : shown ? (
           <>
-            {selectedPlan && (
+            {(selectedPlan || hasCosts) && (
               <div className="plans-detail-toolbar">
-                <button onClick={startImplementation} disabled={!connected || !selectedPlan.hasTasks}>
-                  {inWorktree ? 'Resume implementation' : 'Implement'}
-                </button>
+                {selectedPlan && (
+                  <button onClick={startImplementation} disabled={!connected || !selectedPlan.hasTasks}>
+                    {inWorktree ? 'Resume implementation' : 'Implement'}
+                  </button>
+                )}
+                {hasCosts && <button onClick={() => setCostsOpen(true)}>Costs (${planCostTotal(costs!).toFixed(4)})</button>}
               </div>
             )}
             <div className="plan-document">
               <Markdown text={shown.markdown} />
             </div>
-            {shown.plan?.costs && <PlanCosts costs={shown.plan.costs} />}
             {shown.plan ? <PlanTasks plan={shown.plan} /> : <p className="hint">{shown.planError}</p>}
+            {costsOpen && hasCosts && (
+              <Modal title="Plan costs" onClose={() => setCostsOpen(false)}>
+                <PlanCosts costs={costs} />
+              </Modal>
+            )}
           </>
         ) : (
           !error && <p className="hint">Loading...</p>

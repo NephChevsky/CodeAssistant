@@ -78,9 +78,10 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
     '../components/ModelPicker': { ModelPicker: function ModelPicker() {}, defaultModelSettings: {}, defaultPlanModelSettings: {} },
     '../components/SessionCost': { SessionCost: function SessionCost() {} },
     '../components/PlanTasks': { PlanTasks: function PlanTasks() {} },
-    '../components/PlanCosts': { PlanCosts: function PlanCosts() {} },
   };
   const componentPaths = {
+    '../components/Modal': '../src/components/Modal.tsx',
+    '../components/PlanCosts': '../src/components/PlanCosts.tsx',
     '../components/QuestionCard': '../src/components/QuestionCard.tsx',
     '../components/ReviewCard': '../src/components/ReviewCard.tsx',
   };

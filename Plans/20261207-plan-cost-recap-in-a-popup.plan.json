@@ -64,7 +64,7 @@
           "title": "Wire the Costs button and popup into PlansView",
           "description": "In ClientApp/src/views/PlansView.tsx:\n- Import \u0060hasPlanCosts\u0060, \u0060planCostTotal\u0060 and \u0060PlanCosts\u0060 from \u0027../components/PlanCosts\u0027, and \u0060Modal\u0060 from \u0027../components/Modal\u0027.\n- Add \u0060const [costsOpen, setCostsOpen] = useState(false);\u0060 after the existing hooks (after showFinished) to keep the harness slot order stable.\n- In \u0060open(selection)\u0060, call \u0060setCostsOpen(false)\u0060 so that selecting a plan, or a refresh reopening or clearing it, closes the popup. Also call \u0060setCostsOpen(false)\u0060 in refresh() where the selection is cleared.\n- Compute \u0060const costs = shown?.plan?.costs; const hasCosts = hasPlanCosts(costs);\u0060.\n- Remove the inline \u0060{shown.plan?.costs \u0026\u0026 \u003CPlanCosts .../\u003E}\u0060 line.\n- Render the toolbar when \u0060selectedPlan || hasCosts\u0060. Keep the Implement button conditional on selectedPlan. When hasCosts, add \u0060\u003Cbutton onClick={() =\u003E setCostsOpen(true)}\u003ECosts (${planCostTotal(costs).toFixed(4)})\u003C/button\u003E\u0060, giving the label \u0027Costs ($1.2346)\u0027.\n- After the fragment\u0027s existing content, render \u0060{costsOpen \u0026\u0026 hasCosts \u0026\u0026 \u003CModal title=\u0022Plan costs\u0022 onClose={() =\u003E setCostsOpen(false)}\u003E\u003CPlanCosts costs={costs} /\u003E\u003C/Modal\u003E}\u0060.\nIf needed, add \u0060.plans-detail-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }\u0060 to index.css so that the two buttons sit side by side.",
           "complexity": "medium",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
             "CodeAssistant.WebApp/ClientApp/src/index.css"
@@ -334,7 +334,7 @@
         "startedAt": "2026-12-07T09:29:58.5885966+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.4641823,
+        "total": 0.4691609,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -419,7 +419,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0314807,
+            "cost": 0.0364593,
             "sessionId": "a2f4fed2-e816-4acc-862f-06dce595a0d1"
           },
           {
