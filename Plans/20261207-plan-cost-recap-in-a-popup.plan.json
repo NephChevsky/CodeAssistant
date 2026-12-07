@@ -39,7 +39,7 @@
           "title": "Create the Modal component and its styles",
           "description": "Create ClientApp/src/components/Modal.tsx exporting \u0060function Modal({ title, onClose, children }: { title: string; onClose: () =\u003E void; children: ReactNode })\u0060. Use no hooks so the component stays pure. It renders \u0060\u003Cdiv className=\u0022modal-backdrop\u0022\u003E\u0060 with no onClick, so clicking outside does not close it. Inside goes \u0060\u003Cdiv className=\u0022modal\u0022 role=\u0022dialog\u0022 aria-modal=\u0022true\u0022 aria-label={title} tabIndex={-1} onKeyDown={(e) =\u003E { if (e.key === \u0027Escape\u0027) { e.stopPropagation(); onClose(); } }}\u003E\u0060. That div contains a \u0060\u003Cheader className=\u0022modal-header\u0022\u003E\u0060 with \u0060\u003Ch2\u003E{title}\u003C/h2\u003E\u0060 and a close button \u0060\u003Cbutton type=\u0022button\u0022 className=\u0022modal-close\u0022 aria-label=\u0022Close\u0022 autoFocus onClick={onClose}\u003E\u00D7\u003C/button\u003E\u0060, followed by \u0060\u003Cdiv className=\u0022modal-body\u0022\u003E{children}\u003C/div\u003E\u0060. Add CSS to ClientApp/src/index.css:\n- \u0060.modal-backdrop\u0060: position fixed, inset 0, rgba(0,0,0,0.6) background, flex centered, z-index 100, padding 24px.\n- \u0060.modal\u0060: var(--bg) or var(--panel) background, 1px var(--border) border, 8px radius, width min(960px, 100%), max-height 85vh, flex column, outline none.\n- \u0060.modal-header\u0060: flex, space-between, align center, padding 12px 16px, bottom border.\n- \u0060.modal-header h2\u0060: margin 0, 16px.\n- \u0060.modal-close\u0060: no border or background, muted colour, larger font, with a hover colour.\n- \u0060.modal-body\u0060: padding 16px, overflow auto.\nUse the existing CSS variables. Verify that \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npx tsc --noEmit\u0060 passes.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/components/Modal.tsx",
             "CodeAssistant.WebApp/ClientApp/src/index.css"
@@ -334,7 +334,7 @@
         "startedAt": "2026-12-07T09:29:58.5885966+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2447131,
+        "total": 0.2590214,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -386,7 +386,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0170198,
+            "cost": 0.0313281,
             "sessionId": "2f4dc2c3-dc74-4e0d-bfba-46ab933d5ed9"
           }
         ]
