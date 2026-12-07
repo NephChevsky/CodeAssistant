@@ -124,8 +124,7 @@ namespace CodeAssistant.WebApp.Tests
 
             string prompt = prompts.ImplementerSystem();
 
-            Assert.Contains("Approved plan files are stored centrally, outside this task worktree.", prompt);
-            Assert.Contains("Do not create or modify a Plans/ directory in the task worktree.", prompt);
+            Assert.Contains("Approved plan files are stored centrally, outside this task worktree, and are managed by the app.", prompt);
             Assert.DoesNotContain("Plans/ is read-only", prompt);
         }
 
