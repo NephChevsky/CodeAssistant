@@ -93,16 +93,21 @@ export function PlansView({ connected, active }: { connected: boolean; active: b
   return (
     <div className="plans">
       <aside className="plans-list">
-        <div className="plans-toolbar">
-          <button onClick={refresh} disabled={!connected || loading}>
-            Refresh
-          </button>
-          {finishedCount > 0 && (
+        {finishedCount > 0 && (
+          <div className="plans-toolbar">
             <label className="plans-show-finished">
-              <input type="checkbox" checked={showFinished} onChange={(e) => setShowFinished(e.target.checked)} /> Show finished plans ({finishedCount})
+              <input
+                type="checkbox"
+                role="switch"
+                className="toggle-switch"
+                checked={showFinished}
+                aria-checked={showFinished}
+                onChange={(e) => setShowFinished(e.target.checked)}
+              />
+              <span>Show finished plans ({finishedCount})</span>
             </label>
-          )}
-        </div>
+          </div>
+        )}
         {!loading && repositories.length === 0 && <p className="hint">No plans found in DevFolder repositories.</p>}
         {!loading && repositories.length > 0 && visibleRepositories.length === 0 && <p className="hint">All plans are finished.</p>}
         {visibleRepositories.map((repository) => (
