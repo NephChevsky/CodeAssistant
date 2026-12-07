@@ -133,7 +133,7 @@
           "title": "Full front-end verification",
           "description": "Run the full front-end suite and the type-checked build: \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test \u0026\u0026 npm run build\u0060. Then run \u0060dotnet build CodeAssistant.slnx\u0060 from the repository root to confirm that the web app still builds with the React app. Fix any failure.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T2.1",
@@ -334,7 +334,7 @@
         "startedAt": "2026-12-07T09:29:58.5885966+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.5996522,
+        "total": 0.6640755,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -342,7 +342,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.1205820,
+            "cost": 0.1345230,
             "sessionId": "5458a5b0-4148-4ae5-aa12-bafdfaeda186"
           },
           {
@@ -454,6 +454,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0251825,
             "sessionId": "7ce0b43b-c3ea-4f5f-953b-904de02fbf8e"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0275972,
+            "sessionId": "47afb9da-ab5c-492d-9b31-bf114f264c0a"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0228851,
+            "sessionId": "5b9cabeb-6d42-4879-b41e-bd528e198157"
           }
         ]
       }
