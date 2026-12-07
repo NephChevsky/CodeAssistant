@@ -5,6 +5,7 @@ import type { AgentInfo, FeaturePlan, PlanDocument, PlanTaskStatus, RunBranches,
 import { openCompareWindow } from '../compare';
 import { Markdown } from '../components/Markdown';
 import { PlanTasks } from '../components/PlanTasks';
+import { RunProgress, buildTaskProgress } from '../components/RunProgress';
 import { QuestionCard } from '../components/QuestionCard';
 import { ReviewCard } from '../components/ReviewCard';
 import { SessionCost } from '../components/SessionCost';
@@ -283,6 +284,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
   };
   const shownTasks = livePlan?.phases.flatMap((phase) => phase.tasks);
   const runActive = !!shown && !finished;
+  const progress = shownTasks ? buildTaskProgress(shownTasks, events, runActive) : null;
   useEffect(() => { setBranches(null); }, [shown?.runId]);
   useEffect(() => { setSelectedAgent('orchestrator'); }, [shown?.runId]);
   useEffect(() => {
@@ -347,6 +349,7 @@ export function RunsView({ connected, active, epoch }: { connected: boolean; act
                 try { await connection.invoke('CancelRun', shown.runId); } catch (err) { setError(errorMessage(err)); }
               }}>Cancel</button>}
             </header>
+            {progress && <RunProgress progress={progress} />}
             <details className="run-tasks">
               <summary>Tasks</summary>
               {livePlan ? <PlanTasks plan={livePlan} /> : <p className="hint">Plan tasks are unavailable.</p>}
