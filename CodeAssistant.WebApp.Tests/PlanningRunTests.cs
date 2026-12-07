@@ -103,6 +103,7 @@ namespace CodeAssistant.WebApp.Tests
                 Assert.Equal(
                     [new SavedPlan("a.md", "a.json"), new SavedPlan("b.md", "b.json")],
                     saved);
+                Assert.Equal(new[] { "MarkdownPath", "JsonPath" }, typeof(SavedPlan).GetProperties().Select(property => property.Name));
             }
             finally
             {

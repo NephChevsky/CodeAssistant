@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createHarness, find, loadComponent, text } from './harness.mjs';
 
-test('plan completed lists commit hash or commit warning per plan', async () => {
+test('plan completed lists saved paths without commit information', async () => {
   globalThis.localStorage = { getItem: () => '', setItem() {} };
   try {
     const harness = createHarness();
@@ -13,14 +13,13 @@ test('plan completed lists commit hash or commit warning per plan', async () => 
     tree = harness.render(PlanView);
     await find(tree, (node) => node.type === 'button' && node.props.children === 'Start planning').props.onClick();
     harness.handlers.get('PlanCompleted')([
-      { markdownPath: 'a.plan.md', jsonPath: 'a.plan.json', commitHash: 'abc1234', commitError: null },
-      { markdownPath: 'b.plan.md', jsonPath: 'b.plan.json', commitHash: null, commitError: 'Not committed: x' },
+      { markdownPath: 'a.plan.md', jsonPath: 'a.plan.json' },
+      { markdownPath: 'b.plan.md', jsonPath: 'b.plan.json' },
     ]);
     tree = harness.render(PlanView);
     const status = find(tree, (node) => /message-status-/.test(node.props?.className ?? ''));
-    assert.equal(status.props.className, 'message message-status-info');
-    assert.ok(text(status).includes('a.plan.md and a.plan.json — committed abc1234'));
-    assert.ok(text(status).includes('b.plan.md and b.plan.json — Not committed: x'));
+    assert.equal(status.props.className, 'message message-status-success');
+    assert.equal(text(status), 'Saved 2 plans:\na.plan.md and a.plan.json\nb.plan.md and b.plan.json');
   } finally {
     delete globalThis.localStorage;
   }

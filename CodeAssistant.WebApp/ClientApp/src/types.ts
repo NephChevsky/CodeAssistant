@@ -18,8 +18,6 @@ export type PendingQuestion = {
 export type SavedPlan = {
   markdownPath: string;
   jsonPath: string;
-  commitHash?: string | null;
-  commitError?: string | null;
 };
 
 export type RepositoryInfo = {

@@ -364,13 +364,13 @@ test('plan review card renders plan tasks and invokes the review callback', asyn
   const card = find(tree, byComponent('ReviewCard'));
   assert.equal(card.props.title, 'Plan for review');
   assert.equal(card.props.markdown, '# Plan');
-  assert.equal(card.props.approveLabel, 'Approve, save and commit');
+  assert.equal(card.props.approveLabel, 'Approve and save');
 
   const cardTree = card.type({ ...card.props, active: true });
   assert.equal(find(cardTree, byComponent('Markdown'))?.props.text, '# Plan');
   assert.deepEqual(findAll(cardTree, byComponent('PlanTasks')).map((node) => node.props.plan), [plan, second]);
   assert.ok(text(cardTree).includes('Second plan'));
-  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'Approve, save and commit').props.onClick();
+  await find(cardTree, (node) => node.type === 'button' && node.props.children === 'Approve and save').props.onClick();
   assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', true, null]);
   await card.props.onReview(false, 'Please clarify');
   assert.deepEqual(harness.invocations.at(-1), ['ReviewPlan', false, 'Please clarify']);
