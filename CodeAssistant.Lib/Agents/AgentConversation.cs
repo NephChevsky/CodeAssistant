@@ -71,38 +71,46 @@ namespace CodeAssistant.Lib.Agents
 
         public async Task AskAsync(string prompt, CancellationToken cancellationToken)
         {
-            await foreach (LLMStreamItem item in _session.AskStreamingAsync(prompt, cancellationToken: cancellationToken))
+            try
             {
-                switch (item)
+                await foreach (LLMStreamItem item in _session.AskStreamingAsync(prompt, cancellationToken: cancellationToken))
                 {
-                    case LLMTextChunk t:
-                        lock (_lock)
-                        {
-                            _pending.Append(t.Text);
-                        }
-                        break;
-                    case LLMReasoningChunk r:
-                        bool due;
-                        lock (_lock)
-                        {
-                            _pendingReasoning.Append(r.Text);
-                            due = _reasoningFlushInterval <= TimeSpan.Zero
-                                || Stopwatch.GetElapsedTime(_lastReasoningFlush) >= _reasoningFlushInterval;
-                        }
-
-                        if (due)
-                        {
-                            FlushReasoning();
-                        }
-                        break;
-                    case LLMToolCallStarted t:
-                        Flush();
-                        _onToolStarted?.Invoke(t.ToolName);
-                        break;
-                    case LLMUsageUpdate u:
-                        _onUsage(u.ResponseCost, u.SessionCost);
-                        break;
+                    switch (item)
+                    {
+                        case LLMTextChunk t:
+                            lock (_lock)
+                            {
+                                _pending.Append(t.Text);
+                            }
+                            break;
+                        case LLMReasoningChunk r:
+                            bool due;
+                            lock (_lock)
+                            {
+                                _pendingReasoning.Append(r.Text);
+                                due = _reasoningFlushInterval <= TimeSpan.Zero
+                                    || Stopwatch.GetElapsedTime(_lastReasoningFlush) >= _reasoningFlushInterval;
+                            }
+    
+                            if (due)
+                            {
+                                FlushReasoning();
+                            }
+                            break;
+                        case LLMToolCallStarted t:
+                            Flush();
+                            _onToolStarted?.Invoke(t.ToolName);
+                            break;
+                        case LLMUsageUpdate u:
+                            _onUsage(u.ResponseCost, u.SessionCost);
+                            break;
+                    }
                 }
+            }
+            catch
+            {
+                FlushReasoning();
+                throw;
             }
 
             Flush();

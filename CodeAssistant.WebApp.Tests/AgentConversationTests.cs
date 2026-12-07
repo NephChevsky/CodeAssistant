@@ -58,7 +58,26 @@ namespace CodeAssistant.WebApp.Tests
             Assert.Equal(["one ", " two", "\nthree"], reasoning);
         }
 
-        private sealed class ScriptedSession(IReadOnlyList<LLMStreamItem> items) : ILLMSession
+        [Fact]
+        public async Task AskAsync_FlushesPendingReasoningAndRethrows_WhenStreamFails()
+        {
+            ScriptedSession session = new(
+                [new LLMReasoningChunk("a"), new LLMReasoningChunk("b")],
+                throwAtEnd: new InvalidOperationException("boom"));
+            List<string> reasoning = [];
+            AgentConversation conversation = new(
+                session,
+                onMessage: _ => { },
+                onUsage: (_, _) => { },
+                onReasoning: reasoning.Add,
+                reasoningFlushInterval: TimeSpan.MaxValue);
+
+            await Assert.ThrowsAsync<InvalidOperationException>(() => conversation.AskAsync("go", CancellationToken.None));
+
+            Assert.Equal(["ab"], reasoning);
+        }
+
+        private sealed class ScriptedSession(IReadOnlyList<LLMStreamItem> items, Exception? throwAtEnd = null) : ILLMSession
         {
             public string SessionId => "test-session";
             public decimal SessionCost => 0m;
@@ -70,6 +89,11 @@ namespace CodeAssistant.WebApp.Tests
                     await Task.Yield();
                     cancellationToken.ThrowIfCancellationRequested();
                     yield return item;
+                }
+
+                if (throwAtEnd is not null)
+                {
+                    throw throwAtEnd;
                 }
             }
 
