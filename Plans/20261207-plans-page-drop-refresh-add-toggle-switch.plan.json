@@ -60,7 +60,7 @@
           "title": "Update README wording",
           "description": "In README.md line 15, replace \u0027unless **Show finished plans** is checked; the checkbox starts unchecked on each page load\u0027 with wording about the toggle switch, e.g. \u0027unless the **Show finished plans** switch is on; the switch starts off on each page load\u0027. Add that the list reloads each time the Plans tab is opened.",
           "complexity": "low",
-          "status": "inProgress",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -252,7 +252,7 @@
         "startedAt": "2026-12-07T09:01:52.4060963+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2174504,
+        "total": 0.2274751,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -304,7 +304,7 @@
             ],
             "model": "claude-sonnet-5.5",
             "reasoningEffort": "medium",
-            "cost": 0.0185052,
+            "cost": 0.0285299,
             "sessionId": "204f076a-e714-48aa-9f14-aae64f1c3d27"
           }
         ]
