@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createHarness, findAll, flush, loadComponent, text } from './harness.mjs';
+import { byComponent, createHarness, find, findAll, flush, loadComponent, require, text } from './harness.mjs';
 
 const summary = { runId: 'r1', planId: 'feature', planFileName: 'feature.plan.md', repository: 'Repo', title: 'Feature', state: 'running', active: true, resumable: false, taskCount: 1, doneCount: 0, cost: 0 };
 const worktreePath = 'D:\\worktrees\\feature\\.tasks\\Repo\\T1';
@@ -149,14 +149,15 @@ const tabs = (tree) => findAll(tree, (n) => n.props?.role === 'tab');
 const tabByName = (tree, name) => tabs(tree).find((n) => text(n).includes(name));
 const classOf = (node) => node.props.className.split(' ');
 
-async function mountRun(events, { runs = [summary], active = true } = {}) {
+async function mountRun(events, { runs = [summary], active = true, plan = null } = {}) {
   const run = { ...summary, active };
-  const invoke = async (method, id) => (method === 'ListRuns' ? runs : method === 'AttachRun' ? { summary: { ...run, runId: id }, events } : method === 'GetRunBranches' ? null : { plan: null });
+  const invoke = async (method, id) => (method === 'ListRuns' ? runs : method === 'AttachRun' ? { summary: { ...run, runId: id }, events } : method === 'GetRunBranches' ? null : { plan });
   const harness = createHarness({ invoke, state: { runId: 'r1' } });
   const { RunsView } = await loadComponent('src/views/RunsView.tsx', harness.requireModule);
   const render = () => harness.render(RunsView, props);
   render(); render();
   await flush();
+  if (plan) { render(); await flush(); }
   return { harness, render, tree: render() };
 }
 
@@ -236,4 +237,67 @@ test('selecting another run resets to the orchestrator tab', async () => {
   const after = render();
   assert.ok(classOf(tabByName(after, 'Orchestrator')).includes('active'));
   assert.ok(!classOf(tabByName(after, 'impl-1')).includes('active'));
+});
+
+const React = require('react');
+const { renderToStaticMarkup } = require('react-dom/server');
+const progressTask = (id, status) => ({ id, title: `Title ${id}`, description: '', status, files: [], dependsOn: [], parallelWith: [], acceptanceCriterionIds: [] });
+const started = (seq, id, role, taskIds) => ({ seq, type: 'agentStarted', data: { id, role, taskIds, model: 'm', reasoningEffort: 'high' } });
+const finished = (seq, agentId) => ({ seq, type: 'agentFinished', data: { agentId } });
+const loadProgress = () => loadComponent('src/components/RunProgress.tsx');
+
+test('buildTaskProgress counts every status', async () => {
+  const { buildTaskProgress } = await loadProgress();
+  const tasks = [progressTask('T1', 'done'), progressTask('T2', 'done'), progressTask('T3', 'inProgress'), progressTask('T4', 'failed'), progressTask('T5', 'skipped'), progressTask('T6', 'todo')];
+  const p = buildTaskProgress(tasks, [], true);
+  assert.deepEqual([p.total, p.done, p.inProgress, p.failed, p.skipped, p.todo], [6, 2, 1, 1, 1, 1]);
+});
+
+test('buildTaskProgress derives activity from agent events', async () => {
+  const { buildTaskProgress } = await loadProgress();
+  const tasks = [progressTask('T1', 'inProgress')];
+  const activity = (events) => buildTaskProgress(tasks, events, true).active.map((a) => a.activity);
+  assert.deepEqual(activity([started(1, 'i1', 'implementer', ['T1'])]), ['implementing']);
+  assert.deepEqual(activity([started(1, 'i1', 'implementer', ['T1']), started(2, 'r1', 'reviewer', ['T1'])]), ['inReview']);
+  assert.deepEqual(activity([started(1, 'i1', 'implementer', ['T1']), started(2, 'r1', 'reviewer', ['T1']), finished(3, 'r1'), finished(4, 'i1')]), ['inProgress']);
+});
+
+test('buildTaskProgress has no active tasks when the run is not active', async () => {
+  const { buildTaskProgress } = await loadProgress();
+  const p = buildTaskProgress([progressTask('T1', 'inProgress')], [started(1, 'i1', 'implementer', ['T1'])], false);
+  assert.deepEqual(p.active, []);
+});
+
+test('RunsView renders RunProgress from the plan and taskStatus events, keeping Tasks collapsed', async () => {
+  const plan = { phases: [{ tasks: [progressTask('T1', 'todo'), progressTask('T2', 'todo')] }] };
+  const { tree } = await mountRun([
+    agentStarted(1, 'impl-1', 'implementer', { taskIds: ['T2'] }),
+    ev(2, 'taskStatus', { taskId: 'T1', status: 'done' }),
+    ev(3, 'taskStatus', { taskId: 'T2', status: 'inProgress' }),
+  ], { plan });
+  const node = find(tree, byComponent('RunProgress'));
+  assert.ok(node);
+  assert.equal(node.props.progress.done, 1);
+  assert.equal(node.props.progress.total, 2);
+  assert.deepEqual(node.props.progress.active, [{ taskId: 'T2', title: 'Title T2', activity: 'implementing' }]);
+  const details = find(tree, (n) => n.props?.className === 'run-tasks');
+  assert.equal(details.props.open, undefined);
+});
+
+test('RunsView does not render RunProgress without a plan', async () => {
+  const { tree } = await mountRun([agentStarted(1, 'orchestrator', 'orchestrator')]);
+  assert.equal(find(tree, byComponent('RunProgress')), undefined);
+});
+
+test('RunProgress renders counts and the active line', async () => {
+  const { RunProgress, buildTaskProgress } = await loadProgress();
+  const tasks = [progressTask('T1', 'done'), progressTask('T2', 'done'), progressTask('T3', 'inProgress'), progressTask('T4', 'failed'), progressTask('T5', 'todo')];
+  const markup = renderToStaticMarkup(React.createElement(RunProgress, { progress: buildTaskProgress(tasks, [started(1, 'i1', 'implementer', ['T3'])], true) }));
+  assert.ok(markup.includes('2/5 done · 1 in progress · 1 failed'), markup);
+  assert.ok(!markup.includes('skipped'));
+  assert.ok(markup.includes('T3 implementing'), markup);
+
+  const idle = renderToStaticMarkup(React.createElement(RunProgress, { progress: buildTaskProgress(tasks, [], false) }));
+  assert.ok(!idle.includes('run-progress-active'));
+  assert.equal(renderToStaticMarkup(React.createElement(RunProgress, { progress: buildTaskProgress([], [], true) })), '');
 });

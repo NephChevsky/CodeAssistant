@@ -84,6 +84,7 @@ export function createHarness({ invoke = async (method) => (method === 'GetRepos
     '../components/PlanCosts': '../src/components/PlanCosts.tsx',
     '../components/QuestionCard': '../src/components/QuestionCard.tsx',
     '../components/ReviewCard': '../src/components/ReviewCard.tsx',
+    '../components/RunProgress': '../src/components/RunProgress.tsx',
   };
   const loadedComponents = new Map();
   const requireModule = (name) => {
