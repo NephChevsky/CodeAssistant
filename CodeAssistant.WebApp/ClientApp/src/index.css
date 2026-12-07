@@ -243,8 +243,6 @@ main {
 .message-reasoning .reasoning-body {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  max-height: 200px;
-  overflow-y: auto;
   margin-top: 4px;
 }
 
