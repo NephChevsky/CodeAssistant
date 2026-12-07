@@ -122,13 +122,21 @@ function RunBlock({ run }: { run: ImplementationRunCost }) {
   );
 }
 
+export function hasPlanCosts(costs: PlanCostReport | null | undefined): boolean {
+  return !!costs && (!!costs.planning || (costs.implementation ?? []).length > 0);
+}
+
+export function planCostTotal(costs: PlanCostReport): number {
+  return (costs.planning?.total ?? 0) + (costs.implementation ?? []).reduce((sum, run) => sum + (run.total ?? 0), 0);
+}
+
 /** Read-only cost breakdown of a plan: planning phases and implementation runs, in US dollars. */
 export function PlanCosts({ costs }: { costs: PlanCostReport | null | undefined }) {
-  const runs = costs?.implementation ?? [];
-  if (!costs || (!costs.planning && runs.length === 0)) {
+  if (!costs || !hasPlanCosts(costs)) {
     return null;
   }
-  const total = (costs.planning?.total ?? 0) + runs.reduce((sum, run) => sum + (run.total ?? 0), 0);
+  const runs = costs.implementation ?? [];
+  const total = planCostTotal(costs);
   return (
     <div className="plan-costs">
       <p className="plan-costs-total">

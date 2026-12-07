@@ -21,7 +21,7 @@
           "title": "Export cost helpers from PlanCosts",
           "description": "In ClientApp/src/components/PlanCosts.tsx, export \u0060hasPlanCosts(costs: PlanCostReport | null | undefined): boolean\u0060, which returns true when costs exist and have a planning section or at least one implementation run. Also export \u0060planCostTotal(costs: PlanCostReport): number\u0060, which returns planning.total (?? 0) plus the sum of run.total (?? 0). Refactor the PlanCosts component to use both helpers so that its behaviour and output stay unchanged: it still returns null when there is no data and shows \u0027Total cost: $x.xxxx\u0027. Keep the file free of runtime imports other than types, because tests load it with Node\u0027s require. Verify with \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/plans.test.mjs\u0060; the existing PlanCosts markup tests must still pass.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/components/PlanCosts.tsx"
           ],
@@ -39,7 +39,7 @@
           "title": "Create the Modal component and its styles",
           "description": "Create ClientApp/src/components/Modal.tsx exporting \u0060function Modal({ title, onClose, children }: { title: string; onClose: () =\u003E void; children: ReactNode })\u0060. Use no hooks so the component stays pure. It renders \u0060\u003Cdiv className=\u0022modal-backdrop\u0022\u003E\u0060 with no onClick, so clicking outside does not close it. Inside goes \u0060\u003Cdiv className=\u0022modal\u0022 role=\u0022dialog\u0022 aria-modal=\u0022true\u0022 aria-label={title} tabIndex={-1} onKeyDown={(e) =\u003E { if (e.key === \u0027Escape\u0027) { e.stopPropagation(); onClose(); } }}\u003E\u0060. That div contains a \u0060\u003Cheader className=\u0022modal-header\u0022\u003E\u0060 with \u0060\u003Ch2\u003E{title}\u003C/h2\u003E\u0060 and a close button \u0060\u003Cbutton type=\u0022button\u0022 className=\u0022modal-close\u0022 aria-label=\u0022Close\u0022 autoFocus onClick={onClose}\u003E\u00D7\u003C/button\u003E\u0060, followed by \u0060\u003Cdiv className=\u0022modal-body\u0022\u003E{children}\u003C/div\u003E\u0060. Add CSS to ClientApp/src/index.css:\n- \u0060.modal-backdrop\u0060: position fixed, inset 0, rgba(0,0,0,0.6) background, flex centered, z-index 100, padding 24px.\n- \u0060.modal\u0060: var(--bg) or var(--panel) background, 1px var(--border) border, 8px radius, width min(960px, 100%), max-height 85vh, flex column, outline none.\n- \u0060.modal-header\u0060: flex, space-between, align center, padding 12px 16px, bottom border.\n- \u0060.modal-header h2\u0060: margin 0, 16px.\n- \u0060.modal-close\u0060: no border or background, muted colour, larger font, with a hover colour.\n- \u0060.modal-body\u0060: padding 16px, overflow auto.\nUse the existing CSS variables. Verify that \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npx tsc --noEmit\u0060 passes.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/components/Modal.tsx",
             "CodeAssistant.WebApp/ClientApp/src/index.css"
@@ -64,7 +64,7 @@
           "title": "Wire the Costs button and popup into PlansView",
           "description": "In ClientApp/src/views/PlansView.tsx:\n- Import \u0060hasPlanCosts\u0060, \u0060planCostTotal\u0060 and \u0060PlanCosts\u0060 from \u0027../components/PlanCosts\u0027, and \u0060Modal\u0060 from \u0027../components/Modal\u0027.\n- Add \u0060const [costsOpen, setCostsOpen] = useState(false);\u0060 after the existing hooks (after showFinished) to keep the harness slot order stable.\n- In \u0060open(selection)\u0060, call \u0060setCostsOpen(false)\u0060 so that selecting a plan, or a refresh reopening or clearing it, closes the popup. Also call \u0060setCostsOpen(false)\u0060 in refresh() where the selection is cleared.\n- Compute \u0060const costs = shown?.plan?.costs; const hasCosts = hasPlanCosts(costs);\u0060.\n- Remove the inline \u0060{shown.plan?.costs \u0026\u0026 \u003CPlanCosts .../\u003E}\u0060 line.\n- Render the toolbar when \u0060selectedPlan || hasCosts\u0060. Keep the Implement button conditional on selectedPlan. When hasCosts, add \u0060\u003Cbutton onClick={() =\u003E setCostsOpen(true)}\u003ECosts (${planCostTotal(costs).toFixed(4)})\u003C/button\u003E\u0060, giving the label \u0027Costs ($1.2346)\u0027.\n- After the fragment\u0027s existing content, render \u0060{costsOpen \u0026\u0026 hasCosts \u0026\u0026 \u003CModal title=\u0022Plan costs\u0022 onClose={() =\u003E setCostsOpen(false)}\u003E\u003CPlanCosts costs={costs} /\u003E\u003C/Modal\u003E}\u0060.\nIf needed, add \u0060.plans-detail-toolbar { display: flex; gap: 8px; flex-wrap: wrap; }\u0060 to index.css so that the two buttons sit side by side.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
             "CodeAssistant.WebApp/ClientApp/src/index.css"
@@ -88,7 +88,7 @@
           "title": "Update harness and front-end tests",
           "description": "In ClientApp/tests/harness.mjs, remove the \u0060\u0027../components/PlanCosts\u0027\u0060 stub from \u0060modules\u0060 and add \u0060\u0027../components/PlanCosts\u0027: \u0027../src/components/PlanCosts.tsx\u0027\u0060 and \u0060\u0027../components/Modal\u0027: \u0027../src/components/Modal.tsx\u0027\u0060 to \u0060componentPaths\u0060. Both load for real; they are shallow-rendered, so byComponent(\u0027PlanCosts\u0027) and byComponent(\u0027Modal\u0027) still work.\n\nIn ClientApp/tests/plans.test.mjs, rewrite the test \u0027plans view shows the total cost in the list and the cost breakdown in the detail\u0027, renamed for example to \u0027... and the cost breakdown in a popup\u0027:\n- After opening \u0027Costed plan\u0027, the detail children are [\u0027plans-detail-toolbar\u0027,\u0027plan-document\u0027,\u0027PlanTasks\u0027] and no PlanCosts or Modal is in the tree.\n- The toolbar contains a button whose text is \u0027Costs ($0.5000)\u0027. Call its onClick and re-render: a Modal with props.title \u0027Plan costs\u0027 is present, and the PlanCosts inside it has props.costs === costs.\n- The Modal\u0027s onClose removes it after a re-render.\n- Reopen the popup, then open \u0027Free plan\u0027: no Modal and no \u0027Costs\u0027 button, while PlanTasks is still present.\n\nAdd a test for Modal: load src/components/Modal.tsx with a harness\u0027s requireModule and call Modal({ title: \u0027T\u0027, onClose, children: \u0027X\u0027 }).\n- The backdrop node (className \u0027modal-backdrop\u0027) has no onClick.\n- The role=\u0027dialog\u0027 node has aria-modal \u0027true\u0027.\n- Calling its onKeyDown with { key: \u0027Escape\u0027, stopPropagation() {} } calls onClose once, while { key: \u0027Enter\u0027 } does not.\n- The close button (aria-label \u0027Close\u0027) onClick calls onClose.\n\nRun \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 node --test tests/plans.test.mjs\u0060.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/harness.mjs",
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
@@ -110,7 +110,7 @@
           "title": "Update README",
           "description": "In README.md (line 21), replace the sentence about the Plans tab showing the breakdown \u0027in the detail\u0027. The new text says that the Plans tab shows each plan\u0027s total in the list, and that the plan detail has a **Costs ($total)** button that opens a popup. The popup shows the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals. The button is hidden for plans without cost data, and the popup closes with its close button or Escape.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -133,7 +133,7 @@
           "title": "Full front-end verification",
           "description": "Run the full front-end suite and the type-checked build: \u0060cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test \u0026\u0026 npm run build\u0060. Then run \u0060dotnet build CodeAssistant.slnx\u0060 from the repository root to confirm that the web app still builds with the React app. Fix any failure.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [],
           "dependsOn": [
             "T2.1",
@@ -329,6 +329,165 @@
       "completedAt": "2026-12-07T10:29:43.2031055+01:00",
       "sessionId": "abf71cb5-9a1a-4944-b36d-a2e6503027d1"
     },
-    "implementation": []
+    "implementation": [
+      {
+        "startedAt": "2026-12-07T09:29:58.5885966+00:00",
+        "finishedAt": "2026-12-07T10:48:34.3765704+01:00",
+        "outcome": "completed",
+        "total": 1.7772677,
+        "sessions": [
+          {
+            "agentId": "orchestrator",
+            "role": "orchestrator",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 0.1572648,
+            "sessionId": "5458a5b0-4148-4ae5-aa12-bafdfaeda186"
+          },
+          {
+            "agentId": "impl-1",
+            "role": "implementer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0636099,
+            "sessionId": "60e8f939-bbe6-49e6-9520-ce3f18ab8d42"
+          },
+          {
+            "agentId": "impl-2",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0514362,
+            "sessionId": "964e411c-7282-48ac-9c41-d7b2a94db66d"
+          },
+          {
+            "agentId": "review-3",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0267946,
+            "sessionId": "a22cad10-5028-46c2-94dc-d118afb3e50d"
+          },
+          {
+            "agentId": "review-4",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0313281,
+            "sessionId": "2f4dc2c3-dc74-4e0d-bfba-46ab933d5ed9"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.1023360,
+            "sessionId": "928840bd-275c-4482-bb74-4d926ca0bf9a"
+          },
+          {
+            "agentId": "impl-6",
+            "role": "implementer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0329426,
+            "sessionId": "5e1537fc-9fe5-49cc-97a6-0c72acc514b7"
+          },
+          {
+            "agentId": "review-7",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0364593,
+            "sessionId": "a2f4fed2-e816-4acc-862f-06dce595a0d1"
+          },
+          {
+            "agentId": "review-8",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.3"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0208596,
+            "sessionId": "a04b14d1-7f0c-4253-9f3b-cc958cfbf408"
+          },
+          {
+            "agentId": "impl-9",
+            "role": "implementer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0881214,
+            "sessionId": "aff3dc13-6ef4-4c1b-aa26-a45b5252bfad"
+          },
+          {
+            "agentId": "review-10",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0251825,
+            "sessionId": "7ce0b43b-c3ea-4f5f-953b-904de02fbf8e"
+          },
+          {
+            "agentId": "impl-11",
+            "role": "implementer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0275972,
+            "sessionId": "47afb9da-ab5c-492d-9b31-bf114f264c0a"
+          },
+          {
+            "agentId": "review-12",
+            "role": "reviewer",
+            "taskIds": [
+              "T3.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0228851,
+            "sessionId": "5b9cabeb-6d42-4879-b41e-bd528e198157"
+          },
+          {
+            "agentId": "report-13",
+            "role": "reporter",
+            "taskIds": [],
+            "model": "claude-opus-5.5",
+            "reasoningEffort": "high",
+            "cost": 1.0904504,
+            "sessionId": "8682507d-cc87-4774-939e-a8330cd62032"
+          }
+        ]
+      }
+    ]
   }
 }
