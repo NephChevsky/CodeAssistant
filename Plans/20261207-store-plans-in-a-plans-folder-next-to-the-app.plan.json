@@ -1,0 +1,563 @@
+{
+  "title": "Store plans in a Plans folder next to the app",
+  "repositoryRoot": "D:\\dev\\CodeAssistant",
+  "summary": "Approved plans are saved to \u0060{AppContext.BaseDirectory}/Plans/{RepoName}/\u0060 instead of the target repository, and are never committed. The Plans tab and the run registry read plans from that folder. Implementation runs read and write task statuses and costs directly in the central \u0060.plan.json\u0060. As a result, plan files are no longer copied into worktrees, committed on run branches, protected, or checked and backed up during the merge. Old plans in repositories are ignored. \u0060Plans/\u0060 is added to .gitignore, and the existing tracked plans stay in git.",
+  "findings": [
+    "FeaturePlanner writes plans to \u0060PlannerOptions.GetPlansOutputDirectory\u0060 (\u0060{gitRoot}/Plans\u0060) and commits them through \u0060CommitPlanAsync\u0060. \u0060PlanFile.CommitHash\u0060/\u0060CommitError\u0060 reach PlanView.tsx through PlanningRun/SavedPlan.",
+    "PlannerOptions is already a DI singleton. \u0060WorktreesRoot\u0060 and \u0060ReportsDirectory\u0060 already default to \u0060AppContext.BaseDirectory\u0060.",
+    "PlanLibrary and ImplementationRegistry read \u0060{repo}/Plans\u0060 and the worktree copy \u0060worktrees/{PlanId}/{Repo}/Plans/{PlanId}.plan.json\u0060.",
+    "ImplementationWorkspace copies the plan into the worktree, commits it (\u0060Add plan\u0060, an empty commit is allowed) and uses \u0060PlanJsonRelativePath\u0060/\u0060ProtectedPaths\u0060 in task commits, integration, change filters and agent tool protection. \u0060MergeAsync\u0060 holds extensive plan-file guards and backup/restore logic.",
+    "\u0060CommitPlanAsync\u0060 is called from OrchestratorTools (failed/skipped) and from ImplementationRunner (\u0060Finalize plan statuses\u0060). \u0060SetStatusAsync\u0060/\u0060SaveCostsAsync\u0060 already persist the plan atomically.",
+    "Without the \u0060Add plan\u0060 empty commit, a run with no code changes leaves its branch at the base. MergeAsync currently reports \u0027did not create a merge commit\u0027 as a failure in that case.",
+    "Many backend tests and the client tests \u0060plan-completed.test.mjs\u0060/\u0060plans.test.mjs\u0060 assume plans in the repo or plan commits."
+  ],
+  "phases": [
+    {
+      "name": "Phase 1 - Save plans next to the app",
+      "goal": "The planner saves approved plans to the central folder without committing them, and the Plan view reflects that.",
+      "tasks": [
+        {
+          "id": "T1.1",
+          "title": "Central plans folder in PlannerOptions and FeaturePlanner without commit",
+          "description": "PlannerOptions:\n- Replace \u0060PlansOutputDirectory\u0060 with \u0060public string PlansRoot { get; set; } = Path.Combine(AppContext.BaseDirectory, \u0022Plans\u0022);\u0060. The doc comment says it is not bound from configuration.\n- Replace \u0060GetPlansOutputDirectory\u0060 with \u0060GetPlansDirectory(string planRepositoryRoot)\u0060, which returns \u0060Path.Combine(Path.GetFullPath(PlansRoot), repoName)\u0060. Compute repoName as \u0060Path.GetFileName(Path.TrimEndingDirectorySeparator(GitRepository.FindRoot(root) ?? Path.GetFullPath(root)))\u0060. Throw InvalidOperationException when the name is empty or unsafe.\n\nFeaturePlanner: use it, delete \u0060CommitPlanAsync\u0060 and the GitClient usage, create \u0060new PlanFile(plan, markdownPath, jsonPath)\u0060 and update the class doc comment.\n\nPlanningModels: remove \u0060CommitHash\u0060/\u0060CommitError\u0060 from PlanFile.\n\nFeaturePlannerTests:\n- Use \u0060PlansRoot\u0060 pointing to a temp folder.\n- Remove the commit tests (hash, detached, index.lock, not a git repo, \u0027Add plan:\u0027 log).\n- Add tests for these cases:\n  - (a) A single-repo plan lands in \u0060{PlansRoot}/{RepoName}/\u0060, HEAD is unchanged and no \u0060{repo}/Plans\u0060 folder exists.\n  - (b) A multi-repo session saves each plan in its own subfolder.\n  - (c) A RepositoryRoot that is a subfolder uses the git root name.\n- Fix the assertion at line ~200.\n\nVerify: \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022\u0060.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Planning/PlannerOptions.cs",
+            "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
+            "CodeAssistant.Lib/Models/PlanningModels.cs",
+            "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-01",
+            "AC-02"
+          ]
+        },
+        {
+          "id": "T1.2",
+          "title": "Drop commit info from the planning result and the Plan view",
+          "description": "Server side:\n- HubModels: \u0060SavedPlan(string MarkdownPath, string JsonPath)\u0060.\n- PlanningRun.RunAsync: remove the \u0027not committed\u0027 warning loop and send \u0060new SavedPlan(p.MarkdownPath, p.JsonPath)\u0060.\n\nClient side:\n- types.ts: remove \u0060commitHash\u0060/\u0060commitError\u0060.\n- PlanView.tsx: the approve label becomes \u0027Approve and save\u0027. PlanCompleted always finishes with \u0027success\u0027 and the text \u0060Saved N plan(s):\u0060 followed by \u0060\u003Cmd\u003E and \u003Cjson\u003E\u0060 lines.\n\nTests:\n- PlanningRunTests: replace \u0060PlanCompleted_ForwardsCommitHashAndError\u0060 with a paths test.\n- Update ClientApp/tests/plan-completed.test.mjs (no commit text) and plans.test.mjs (the new label).\n\nVerify:\n- \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanningRunTests\u0022\u0060\n- in CodeAssistant.WebApp/ClientApp: \u0060npm test\u0060 and \u0060npm run build\u0060.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/Models/HubModels.cs",
+            "CodeAssistant.WebApp/Services/PlanningRun.cs",
+            "CodeAssistant.WebApp/ClientApp/src/types.ts",
+            "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
+            "CodeAssistant.WebApp.Tests/PlanningRunTests.cs",
+            "CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs",
+            "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
+          ],
+          "dependsOn": [
+            "T1.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-03"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 2 - Read and update plans in the central folder",
+      "goal": "The Plans tab, the run registry and implementation runs use the central plan files, and nothing about the plan goes through git.",
+      "tasks": [
+        {
+          "id": "T2.1",
+          "title": "ImplementationWorkspace works on the central plan file",
+          "description": "ImplementationModels: document \u0060PlanMarkdownPath\u0060 as the absolute path in the central Plans folder.\n\nImplementationWorkspace:\n- Remove \u0060PlanJsonRelativePath\u0060, \u0060ProtectedPaths\u0060, \u0060ValidatePlanDestinations\u0060, \u0060ResetProtectedPathsAsync\u0060, \u0060IsProtected\u0060, \u0060PlanFileBackup\u0060 and \u0060CommitPlanAsync\u0060. Add \u0060PlanId\u0060 and \u0060PlanJsonPath\u0060, the absolute sibling \u0060.plan.json\u0060 of the request markdown.\n- OpenAsync:\n  - Validate that the md/json files exist and call \u0060RejectLinks(jsonPath)\u0060.\n  - Create the worktree with \u0060AddWorktreeAsync\u0060, without copying files or creating the \u0060Add plan\u0060 commit.\n  - On new and resumed runs, read the plan from \u0060PlanJsonPath\u0060 and reset InProgress tasks to Todo with an atomic temp\u002Bmove write.\n- \u0060WritePlanAsync\u0060: write to \u0060PlanJsonPath\u0060 (keep \u0060RejectLinks\u0060).\n- \u0060CommitTaskAsync\u0060: commit only the given files.\n- Rename \u0060UnprotectedOutstandingChangesAsync\u0060 to \u0060OutstandingChangeListAsync\u0060, which uses an empty exclusion list.\n- \u0060TaskChangedFilesAsync\u0060/\u0060TaskDiffAsync\u0060: no exclusions.\n- \u0060IntegrateTaskAsync\u0060: no reset, \u0060CommitAllAsync(path, [], message)\u0060, and commit only the staged files.\n- \u0060MergeAsync\u0060: remove the plan markdown/JSON/index checks and the backup/restore. Keep the current-branch check and the overlapping-changes check over all changed paths. If \u0060git merge-base --is-ancestor refs/heads/{Branch} HEAD\u0060 succeeds, skip the merge, run the normal cleanup and return success with \u0027Nothing to merge: the run branch has no new commits.\u0027. Otherwise \u0060MergeNoFfAsync\u0060 and the existing cleanup.\n\nCallers:\n- OrchestratorTools: remove both \u0060CommitPlanAsync\u0060 calls and use the renamed method in \u0060CompleteRunAsync\u0060.\n- ImplementationRunner: remove \u0027Finalize plan statuses\u0027 and always call \u0060SaveCostsBestEffortAsync\u0060 in \u0060finally\u0060.\n- SubAgentRunner: pass \u0060[]\u0060 as protected paths and use \u0060_workspace.PlanId\u0060 in \u0060WriteReportAsync\u0060.\n\nTests:\n- ImplementationGitFixture: remove \u0060commitPlan\u0060, write the plan to \u0060{_parent}/Plans/Repo/feature.plan.*\u0060 outside the repo, point the request there, and add \u0060PlanJsonPath\u0060. \u0060ReadPlan\u0060 uses \u0060workspace.PlanJsonPath\u0060.\n- Adapt the workspace tests (including TaskWorktree and the MergeGuard/Conflict/Success tests), the OrchestratorTools tests, the completion tests, and both runner test classes:\n  - delete the plan guard, backup, link-in-worktree and plan-in-commit cases;\n  - replace the \u0060CommitPlanAsync\u0060 setup with \u0060SetStatusAsync\u0060.\n- Add these cases:\n  - (a) After open, there is no Plans folder in the worktree and no new branch commit.\n  - (b) \u0060SetStatusAsync\u0060 updates the central JSON.\n  - (c) The task commit contains only task files.\n  - (d) Resume reads the central statuses and resets InProgress.\n  - (e) Merge leaves the repo\u0027s Plans folder untouched.\n  - (f) A no-commit run merges as a no-op success and removes the worktree and branch.\n\nVerify: \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationWorkspace|FullyQualifiedName~OrchestratorTools|FullyQualifiedName~ImplementationRunner\u0022\u0060.",
+          "complexity": "high",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.Lib/Implementation/ImplementationModels.cs",
+            "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+            "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+            "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
+            "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTaskWorktreeTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeConflictTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeSuccessTests.cs",
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+            "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T2.2"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-05",
+            "AC-06",
+            "AC-07"
+          ]
+        },
+        {
+          "id": "T2.2",
+          "title": "Plans tab and run registry read the central folder",
+          "description": "PlanLibrary:\n- Inject \u0060PlannerOptions\u0060. The internal test constructor becomes \u0060(devFolder, worktreesRoot = null, plansRoot = null)\u0060.\n- \u0060ListPlans\u0060/\u0060GetPlan\u0060 use \u0060Path.Combine(plansRoot, repository.Name)\u0060 and keep the path-escape checks.\n- Load the plan only from the central \u0060.plan.json\u0060. Remove \u0060TryLoadWorktreePlan\u0060.\n- \u0060worktreePath\u0060 is \u0060worktreesRoot/{planId}/{repo}\u0060 when that directory exists, otherwise null.\n- Update the doc comments.\n\nImplementationRegistry:\n- Inject \u0060PlannerOptions\u0060.\n- \u0060Start\u0060 uses \u0060PlanMarkdownPath = Path.Combine(plansRoot, repo.Name, planFileName)\u0060 and reads the central JSON.\n- \u0060List()\u0060: disk-only worktrees load \u0060plansRoot/{repo}/{planId}.plan.json\u0060 and are skipped when it is missing or invalid.\n\nUpdate the doc comments in AssistantHub and PlansView.tsx. DI is unchanged.\n\nTests:\n- PlanLibraryTests: use a temp plansRoot. Add a case where a repo\u0027s own Plans folder is ignored, and a case where an existing worktree sets InWorktree with statuses from the central file.\n- ImplementationRegistryTests and AssistantHubRunTests: put the plans in the central folder and pass PlannerOptions. Add a case where a disk-only worktree is listed from the central plan.\n\nVerify: \u0060dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanLibraryTests|FullyQualifiedName~ImplementationRegistryTests|FullyQualifiedName~AssistantHubRunTests\u0022\u0060.",
+          "complexity": "medium",
+          "status": "todo",
+          "files": [
+            "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+            "CodeAssistant.WebApp/Services/ImplementationRegistry.cs",
+            "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+            "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+            "CodeAssistant.WebApp.Tests/PlanLibraryTests.cs",
+            "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs",
+            "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs"
+          ],
+          "dependsOn": [],
+          "parallelWith": [
+            "T2.1"
+          ],
+          "acceptanceCriterionIds": [
+            "AC-04",
+            "AC-06",
+            "AC-08"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Phase 3 - Documentation and verification",
+      "goal": "Docs and ignore rules match the new behaviour, and the whole suite passes.",
+      "tasks": [
+        {
+          "id": "T3.1",
+          "title": "Update README and .gitignore",
+          "description": ".gitignore: add a \u0060## Plans\u0060 section with \u0060Plans/\u0060.\n\nREADME:\n- Line 15: the Plans tab reads \u0060Plans/{Repository}\u0060 beside the executable.\n- Line 17: replace the auto-commit paragraph. Plans are saved beside the executable and never committed, and plans inside repositories are ignored.\n- Line 54: task commits no longer include the plan JSON.\n- Line 58: remove the plan merge checks and backup, state that statuses and costs are written to the central plan, and note that a run without code commits completes without a merge commit.\n- Line 60: resume reads the central plan.\n- Line 100: adjust the symlinked \u0060Plans\u0060 note if it no longer applies.\n\nThis task needs no test run.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [
+            "README.md",
+            ".gitignore"
+          ],
+          "dependsOn": [],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-09"
+          ]
+        },
+        {
+          "id": "T3.2",
+          "title": "Full verification",
+          "description": "Run \u0060dotnet test CodeAssistant.slnx\u0060, then \u0060npm test\u0060 and \u0060npm run build\u0060 in CodeAssistant.WebApp/ClientApp. Fix any remaining references to \u0060CommitPlanAsync\u0060, \u0060ProtectedPaths\u0060, \u0060PlanJsonRelativePath\u0060, \u0060PlansOutputDirectory\u0060, \u0060CommitHash\u0060 or the in-repo Plans folder.",
+          "complexity": "low",
+          "status": "todo",
+          "files": [],
+          "dependsOn": [
+            "T3.1"
+          ],
+          "parallelWith": [],
+          "acceptanceCriterionIds": [
+            "AC-10"
+          ]
+        }
+      ]
+    }
+  ],
+  "acceptanceCriteria": [
+    {
+      "id": "AC-01",
+      "description": "Given a plan approved for repository R, when planning completes, then the files are written to \u0060{app folder}/Plans/R/yyyyMMdd-slug.*\u0060, no commit is created in R, and no Plans folder is created in R.",
+      "tests": [
+        {
+          "id": "AT-01.1",
+          "kind": "integration",
+          "description": "FeaturePlannerTests against a temp git repo with a temp PlansRoot.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022",
+          "expectedResult": "The files are under \u0060{PlansRoot}/{RepoName}/\u0060, HEAD is unchanged, and \u0060{repo}/Plans\u0060 is absent."
+        }
+      ]
+    },
+    {
+      "id": "AC-02",
+      "description": "Given a multi-repository session, when plans are approved, then each plan is saved in the subfolder named after its repository\u0027s git root.",
+      "tests": [
+        {
+          "id": "AT-02.1",
+          "kind": "integration",
+          "description": "FeaturePlannerTests: a multi-repo session, one repository planned from a subfolder.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~FeaturePlannerTests\u0022",
+          "expectedResult": "Each plan is under its git root\u0027s folder name."
+        }
+      ]
+    },
+    {
+      "id": "AC-03",
+      "description": "Given planning completes, when the Plan view shows the result, then it lists the saved paths without commit info, and the approve button reads \u0027Approve and save\u0027.",
+      "tests": [
+        {
+          "id": "AT-03.1",
+          "kind": "unit",
+          "description": "PlanningRunTests: the PlanCompleted payload.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanningRunTests\u0022",
+          "expectedResult": "SavedPlan contains only the paths."
+        },
+        {
+          "id": "AT-03.2",
+          "kind": "unit",
+          "description": "Client tests plan-completed and plans.",
+          "howToRun": "cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test",
+          "expectedResult": "The paths are listed without commit text, and the label is \u0027Approve and save\u0027."
+        }
+      ]
+    },
+    {
+      "id": "AC-04",
+      "description": "Given central plans and old plans inside a repository\u0027s Plans folder, when the Plans tab is opened, then only the central plans are listed, grouped by repository.",
+      "tests": [
+        {
+          "id": "AT-04.1",
+          "kind": "unit",
+          "description": "PlanLibraryTests with a temp DevFolder and plansRoot.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanLibraryTests\u0022",
+          "expectedResult": "Only the central plans are returned."
+        }
+      ]
+    },
+    {
+      "id": "AC-05",
+      "description": "Given an implementation run, when the worktree is created and tasks are integrated, then no plan files are in the worktree, no plan commits exist, and task commits contain only code.",
+      "tests": [
+        {
+          "id": "AT-05.1",
+          "kind": "integration",
+          "description": "ImplementationWorkspace tests: open, then integrate.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationWorkspace\u0022",
+          "expectedResult": "There is no Plans folder in the worktree, no commit after opening, and the task commit lists only the task files."
+        }
+      ]
+    },
+    {
+      "id": "AC-06",
+      "description": "Given a running or resumed run, when statuses or costs change, then they are written to the central \u0060.plan.json\u0060 and shown in the Plans tab, and on resume InProgress tasks become Todo.",
+      "tests": [
+        {
+          "id": "AT-06.1",
+          "kind": "integration",
+          "description": "Workspace, orchestrator and runner tests against the central plan.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationWorkspace|FullyQualifiedName~OrchestratorTools|FullyQualifiedName~ImplementationRunner\u0022",
+          "expectedResult": "The central JSON reflects the statuses and costs, and resume resets InProgress."
+        },
+        {
+          "id": "AT-06.2",
+          "kind": "unit",
+          "description": "PlanLibraryTests: a plan with a worktree directory.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~PlanLibraryTests\u0022",
+          "expectedResult": "InWorktree is true and the counts come from the central JSON."
+        }
+      ]
+    },
+    {
+      "id": "AC-07",
+      "description": "Given an approved run, when it merges, then only code is merged, the original repo\u0027s Plans folder is untouched, and a run with no code commits succeeds and cleans up.",
+      "tests": [
+        {
+          "id": "AT-07.1",
+          "kind": "integration",
+          "description": "ImplementationWorkspaceMerge tests: a normal merge and a no-change merge.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationWorkspaceMerge\u0022",
+          "expectedResult": "Both succeed, the repo Plans folder is unchanged, and the worktree and branch are removed."
+        }
+      ]
+    },
+    {
+      "id": "AC-08",
+      "description": "Given a worktree on disk without an active run, when runs are listed, then it appears as stopped with the title and progress from the central plan.",
+      "tests": [
+        {
+          "id": "AT-08.1",
+          "kind": "unit",
+          "description": "ImplementationRegistryTests: a disk-only worktree.",
+          "howToRun": "dotnet test CodeAssistant.WebApp.Tests --filter \u0022FullyQualifiedName~ImplementationRegistryTests\u0022",
+          "expectedResult": "The summary uses the central plan, and a missing plan skips the entry."
+        }
+      ]
+    },
+    {
+      "id": "AC-09",
+      "description": "Given this repository, when new files appear in \u0060Plans/\u0060, then git ignores them, and the README describes the central Plans folder without plan commits.",
+      "tests": [
+        {
+          "id": "AT-09.1",
+          "kind": "manual",
+          "description": "Inspect .gitignore and README.",
+          "howToRun": "Run \u0060git check-ignore Plans/new.plan.md\u0060 at the repo root and read the README.",
+          "expectedResult": "The path is ignored, and the README describes \u0060Plans/{Repository}\u0060 beside the executable."
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "Given all changes, when the full suites and the client build run, then they pass.",
+      "tests": [
+        {
+          "id": "AT-10.1",
+          "kind": "integration",
+          "description": "Full backend and client verification.",
+          "howToRun": "dotnet test CodeAssistant.slnx; cd CodeAssistant.WebApp/ClientApp \u0026\u0026 npm test \u0026\u0026 npm run build",
+          "expectedResult": "Everything passes."
+        }
+      ]
+    }
+  ],
+  "relevantFiles": [
+    {
+      "path": "CodeAssistant.Lib/Planning/PlannerOptions.cs",
+      "change": "modify",
+      "purpose": "Add PlansRoot and the per-repo directory."
+    },
+    {
+      "path": "CodeAssistant.Lib/Planning/FeaturePlanner.cs",
+      "change": "modify",
+      "purpose": "Save centrally without a commit."
+    },
+    {
+      "path": "CodeAssistant.Lib/Models/PlanningModels.cs",
+      "change": "modify",
+      "purpose": "Remove the PlanFile commit fields."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationWorkspace.cs",
+      "change": "modify",
+      "purpose": "Use the central plan JSON and remove the plan git handling."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationModels.cs",
+      "change": "modify",
+      "purpose": "Update the PlanMarkdownPath doc."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/ImplementationRunner.cs",
+      "change": "modify",
+      "purpose": "Remove the final plan commit."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/SubAgentRunner.cs",
+      "change": "modify",
+      "purpose": "Pass no protected paths and use PlanId."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/OrchestratorTools.cs",
+      "change": "modify",
+      "purpose": "Remove the plan commits."
+    },
+    {
+      "path": "CodeAssistant.Lib/Tools/WritableRepositoryTools.cs",
+      "change": "reference",
+      "purpose": "Generic protection, unchanged."
+    },
+    {
+      "path": "CodeAssistant.Lib/Implementation/GitClient.cs",
+      "change": "reference",
+      "purpose": "Git helpers."
+    },
+    {
+      "path": "CodeAssistant.Lib/CodeAssistantServiceCollectionExtensions.cs",
+      "change": "reference",
+      "purpose": "PlannerOptions DI."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanLibrary.cs",
+      "change": "modify",
+      "purpose": "Read the central plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/ImplementationRegistry.cs",
+      "change": "modify",
+      "purpose": "Start and list runs from the central plans."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Services/PlanningRun.cs",
+      "change": "modify",
+      "purpose": "Remove the commit fields."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Models/HubModels.cs",
+      "change": "modify",
+      "purpose": "SavedPlan."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Hubs/AssistantHub.cs",
+      "change": "modify",
+      "purpose": "Doc comments."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/types.ts",
+      "change": "modify",
+      "purpose": "SavedPlan type."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlanView.tsx",
+      "change": "modify",
+      "purpose": "Label and completion message."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/src/views/PlansView.tsx",
+      "change": "modify",
+      "purpose": "Doc comment."
+    },
+    {
+      "path": "CodeAssistant.WebApp/Program.cs",
+      "change": "reference",
+      "purpose": "Configuration pattern."
+    },
+    {
+      "path": "README.md",
+      "change": "modify",
+      "purpose": "Docs."
+    },
+    {
+      "path": ".gitignore",
+      "change": "modify",
+      "purpose": "Ignore Plans/."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/FeaturePlannerTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlanningRunTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/PlanLibraryTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRegistryTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/AssistantHubRunTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationGitFixture.cs",
+      "change": "modify",
+      "purpose": "Fixture."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceTaskWorktreeTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeGuardTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeConflictTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationWorkspaceMergeSuccessTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/OrchestratorToolsCompletionTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp.Tests/ImplementationRunnerAgentTests.cs",
+      "change": "modify",
+      "purpose": "Tests."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plan-completed.test.mjs",
+      "change": "modify",
+      "purpose": "Client test."
+    },
+    {
+      "path": "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs",
+      "change": "modify",
+      "purpose": "Client test."
+    }
+  ],
+  "decisions": [
+    "Plans are stored in \u0060{AppContext.BaseDirectory}/Plans/{RepoName}/\u0060. RepoName is the folder name of the plan repository\u0027s git root.",
+    "The location is not configurable from settings. \u0060PlannerOptions.PlansRoot\u0060 is a code-level property that only tests override.",
+    "Approved plans are never committed. The commit fields are removed and the approve button reads \u0027Approve and save\u0027.",
+    "Plans stored inside repositories are ignored, with no migration.",
+    "Implementation reads and writes statuses and costs in the central \u0060.plan.json\u0060. Nothing about the plan goes into git.",
+    "The plan protection and the merge plan guards and backup are removed.",
+    "A merge whose run branch has no new commits is a successful no-op and still cleans up.",
+    "Costs are always saved to the central plan at the end of a run.",
+    "WritableRepositoryTools keeps its generic protected-paths parameter. SubAgentRunner passes an empty list.",
+    "\u0060Plans/\u0060 is added to .gitignore, and the tracked plans stay in git.",
+    "Pre-existing worktrees get no special handling."
+  ],
+  "outOfScope": [
+    "Migrating or listing plans stored inside repositories.",
+    "Removing this repository\u0027s tracked Plans files from git.",
+    "A configuration setting for the Plans folder.",
+    "Special handling for worktrees created before this change.",
+    "TUI changes."
+  ],
+  "furtherConsiderations": [
+    "In development, plans live under bin/Debug/net10.0/Plans. A full clean or a move of the install folder loses them, so consider backing up that folder.",
+    "Repositories planned from outside DevFolder are saved but not shown in the Plans tab.",
+    "Removing the now-unused protected-paths parameter from WritableRepositoryTools could be a follow-up."
+  ],
+  "costs": {
+    "planning": {
+      "total": 2.2345700,
+      "phases": [
+        {
+          "phase": "discovery",
+          "cost": 0.9097168
+        },
+        {
+          "phase": "alignment",
+          "cost": 0.2293970
+        },
+        {
+          "phase": "design",
+          "cost": 1.0954562
+        },
+        {
+          "phase": "refinement",
+          "cost": 0
+        }
+      ],
+      "model": "claude-opus-5.5",
+      "reasoningEffort": "high",
+      "shared": false,
+      "sharedWith": [],
+      "completedAt": "2026-12-07T11:13:35.9504453+01:00",
+      "sessionId": "01543622-f0c3-4ef7-8f43-d260d44d5ed3"
+    },
+    "implementation": []
+  }
+}
