@@ -168,6 +168,14 @@ test('default tab shows only orchestrator messages', async () => {
   assert.ok(classOf(tabByName(tree, 'Orchestrator')).includes('active'));
 });
 
+test('clicking the impl-1 tab shows its messages and not the orchestrator ones', async () => {
+  const { tree, render } = await mountRun([agentStarted(1, 'orchestrator', 'orchestrator'), agentStarted(2, 'impl-1', 'implementer', { taskIds: ['T1'] }), msg(3, 'orchestrator', 'orch says'), msg(4, 'impl-1', 'impl says')]);
+  tabByName(tree, 'impl-1').props.onClick();
+  const shown = markdowns(render());
+  assert.ok(shown.includes('impl says'));
+  assert.ok(!shown.includes('orch says'));
+});
+
 test('running agents panel selects an agent tab and finished tabs are marked', async () => {
   const { tree, render } = await mountRun([
     agentStarted(1, 'orchestrator', 'orchestrator'),
