@@ -41,7 +41,7 @@
           "title": "Update plans view tests",
           "description": "In tests/plans.test.mjs:\n(1) \u0027plans view clears the selection when the plan disappears on refresh\u0027: instead of clicking Refresh, set listed = [], render with { connected: true, active: false }, then { connected: true, active: true }, await flush(), and render again. Keep the assertions and rename the test to mention reopening the tab.\n(2) \u0027a plan opened while the list refreshes stays selected\u0027: after deferList = true, render with active:false, then active:true (this starts the deferred ListPlans), await flush(), open \u0027Cost reporting\u0027, call releaseList(), await flush() twice, then render and keep the assertions.\n(3) In \u0027plans view lists plans by repository and shows the selected plan\u0027, assert that no button whose text is \u0027Refresh\u0027 exists.\n(4) In \u0027plans view hides finished plans until the checkbox is checked\u0027, rename \u0027checkbox\u0027 to \u0027switch\u0027 and assert box.input.props.role === \u0027switch\u0027. Rename the finishedCheckbox helper to finishedSwitch, still matching the input by type checkbox.\n(5) In the \u0027no checkbox without finished plans\u0027 test, also assert that no element with className \u0027plans-toolbar\u0027 exists.\n\nRun: cd CodeAssistant.WebApp/ClientApp; node --test tests/plans.test.mjs.",
           "complexity": "medium",
-          "status": "todo",
+          "status": "done",
           "files": [
             "CodeAssistant.WebApp/ClientApp/tests/plans.test.mjs"
           ],
@@ -252,7 +252,7 @@
         "startedAt": "2026-12-07T09:01:52.4060963+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2274751,
+        "total": 0.3607106,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -260,7 +260,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0696208,
+            "cost": 0.0796828,
             "sessionId": "4c39dbde-e204-4764-8ae4-2d8cc80296b0"
           },
           {
@@ -306,6 +306,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0285299,
             "sessionId": "204f076a-e714-48aa-9f14-aae64f1c3d27"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0978538,
+            "sessionId": "efed5803-a4d4-40bd-8ae2-3f810805c51a"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T1.2"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0253197,
+            "sessionId": "833e68d1-6286-4837-93d7-d996b325ef58"
           }
         ]
       }
