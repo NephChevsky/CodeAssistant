@@ -64,7 +64,7 @@
           "title": "Update README and run full test suites",
           "description": "In README.md, \u0027Implementation runs\u0027 section (line 36), add that the Implement action is hidden for finished plans (every task Done or Skipped and no worktree) and that the app refuses to start them. Then run the full suites: \u0060dotnet test\u0060 at the repository root and \u0060npm test\u0060 plus \u0060npm run build\u0060 in CodeAssistant.WebApp/ClientApp.",
           "complexity": "low",
-          "status": "todo",
+          "status": "done",
           "files": [
             "README.md"
           ],
@@ -227,7 +227,7 @@
         "startedAt": "2026-12-07T09:53:20.1288322+00:00",
         "finishedAt": null,
         "outcome": "inProgress",
-        "total": 0.2993542,
+        "total": 0.3613612,
         "sessions": [
           {
             "agentId": "orchestrator",
@@ -235,7 +235,7 @@
             "taskIds": [],
             "model": "claude-opus-5.5",
             "reasoningEffort": "high",
-            "cost": 0.0645234,
+            "cost": 0.0742036,
             "sessionId": "e661ab69-bad3-4fec-a4c1-595cfe954a69"
           },
           {
@@ -281,6 +281,28 @@
             "reasoningEffort": "medium",
             "cost": 0.0312371,
             "sessionId": "9f99b799-54a4-4282-b5db-35f0a712246d"
+          },
+          {
+            "agentId": "impl-5",
+            "role": "implementer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0301659,
+            "sessionId": "e5f6dd61-8406-468f-80ca-667147faf738"
+          },
+          {
+            "agentId": "review-6",
+            "role": "reviewer",
+            "taskIds": [
+              "T2.1"
+            ],
+            "model": "claude-sonnet-5.5",
+            "reasoningEffort": "medium",
+            "cost": 0.0221609,
+            "sessionId": "82b135f7-7490-47d8-a7a0-ffd1af208c37"
           }
         ]
       }

@@ -33,7 +33,7 @@ Plan validation enforces the phase order: `dependsOn` may only reference tasks o
 
 ## Implementation runs
 
-In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events. It also shows a live, collapsible Thinking block per agent turn and the tool each agent is currently running. Reasoning and tool-start events are display-only and count against the replay budget described below.
+In the Plans tab, select a saved plan with tasks and choose **Implement**. When its worktree already exists, the action is **Resume implementation**. The action is hidden for finished plans (every task Done or Skipped and no worktree), and the app refuses to start them with "Plan is already finished." The **Runs** tab lists implementation runs and shows run state, task progress, agent activity, and review events. It also shows a live, collapsible Thinking block per agent turn and the tool each agent is currently running. Reasoning and tool-start events are display-only and count against the replay budget described below.
 
 The run header has a **View diff** button that opens the Compare page in a new window, comparing the run branch `codeassistant/{PlanId}` with the source branch. The source branch is the original repository's checked-out branch when the run started or resumed; it is kept in memory only. The button is hidden when that branch was detached or when the run branch no longer exists (for example after the merge cleanup). Work in task worktrees that has not been approved and squashed into the run branch is not shown.
 
