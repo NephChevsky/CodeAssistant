@@ -18,13 +18,17 @@ test('runs view shows the worktree path on implementer agent lines only', async 
   harness.render(RunsView, { connected: true, active: true, epoch: 0 });
   harness.render(RunsView, { connected: true, active: true, epoch: 0 });
   await flush();
-  const tree = harness.render(RunsView, { connected: true, active: true, epoch: 0 });
+  let tree = harness.render(RunsView, { connected: true, active: true, epoch: 0 });
 
-  const lines = findAll(tree, (node) => typeof node.props?.className === 'string' && node.props.className.startsWith('agent-label')).map(text);
-  const implementer = lines.find((line) => line.includes('impl-1'));
-  const orchestrator = lines.find((line) => line.includes('orchestrator'));
-  assert.ok(implementer?.includes(worktreePath), implementer);
+  const agentLines = (root) => findAll(root, (node) => typeof node.props?.className === 'string' && node.props.className.startsWith('agent-label')).map(text);
+  const orchestrator = agentLines(tree).find((line) => line.includes('orchestrator'));
   assert.ok(orchestrator && !orchestrator.includes('.tasks'), orchestrator);
+
+  const tab = findAll(tree, (node) => node.props?.role === 'tab').find((node) => text(node).includes('impl-1'));
+  tab.props.onClick();
+  tree = harness.render(RunsView, { connected: true, active: true, epoch: 0 });
+  const implementer = agentLines(tree).find((line) => line.includes('impl-1'));
+  assert.ok(implementer?.includes(worktreePath), implementer);
 });
 
 test('final review with a generating report has no report button and blocks approval', async () => {
@@ -136,4 +140,92 @@ test('buildAgentTabs always has an orchestrator tab', async () => {
   assert.deepEqual(tabs.map((t) => t.id), ['orchestrator']);
   assert.deepEqual(timelines.get('orchestrator'), []);
   assert.equal(attention, false);
+});
+
+const msg = (seq, agentId, markdown) => ev(seq, 'message', { agentId, markdown });
+const props = { connected: true, active: true, epoch: 0 };
+const markdowns = (tree) => findAll(tree, (n) => n.type?.name === 'Markdown').map((n) => n.props.text);
+const tabs = (tree) => findAll(tree, (n) => n.props?.role === 'tab');
+const tabByName = (tree, name) => tabs(tree).find((n) => text(n).includes(name));
+const classOf = (node) => node.props.className.split(' ');
+
+async function mountRun(events, { runs = [summary], active = true } = {}) {
+  const run = { ...summary, active };
+  const invoke = async (method, id) => (method === 'ListRuns' ? runs : method === 'AttachRun' ? { summary: { ...run, runId: id }, events } : method === 'GetRunBranches' ? null : { plan: null });
+  const harness = createHarness({ invoke, state: { runId: 'r1' } });
+  const { RunsView } = await loadComponent('src/views/RunsView.tsx', harness.requireModule);
+  const render = () => harness.render(RunsView, props);
+  render(); render();
+  await flush();
+  return { harness, render, tree: render() };
+}
+
+test('default tab shows only orchestrator messages', async () => {
+  const { tree } = await mountRun([agentStarted(1, 'orchestrator', 'orchestrator'), agentStarted(2, 'impl-1', 'implementer', { taskIds: ['T1'] }), msg(3, 'orchestrator', 'orch says'), msg(4, 'impl-1', 'impl says')]);
+  const shown = markdowns(tree);
+  assert.ok(shown.includes('orch says'));
+  assert.ok(!shown.includes('impl says'));
+  assert.ok(classOf(tabByName(tree, 'Orchestrator')).includes('active'));
+});
+
+test('running agents panel selects an agent tab and finished tabs are marked', async () => {
+  const { tree, render } = await mountRun([
+    agentStarted(1, 'orchestrator', 'orchestrator'),
+    agentStarted(2, 'impl-1', 'implementer', { taskIds: ['T1'] }),
+    agentStarted(3, 'rev-1', 'reviewer', { taskIds: ['T1'] }),
+    msg(4, 'impl-1', 'impl says'),
+    ev(5, 'agentFinished', { agentId: 'rev-1', summary: 'ok' }),
+    ev(6, 'toolStarted', { agentId: 'impl-1', toolName: 'run_command' }),
+  ]);
+  const panel = findAll(tree, (n) => n.props?.className === 'run-running-agents')[0];
+  assert.ok(panel, 'panel rendered');
+  const entry = findAll(panel, (n) => n.type === 'button').find((n) => text(n).includes('impl-1'));
+  assert.ok(text(entry).includes('Running run_command…'), text(entry));
+  assert.ok(!findAll(panel, (n) => n.type === 'button').some((n) => text(n).includes('rev-1')));
+
+  const reviewerTab = tabByName(tree, 'rev-1');
+  assert.ok(classOf(reviewerTab).includes('finished'));
+  assert.equal(findAll(reviewerTab, (n) => n.props?.className === 'run-agent-running-dot').length, 0);
+  assert.equal(findAll(tabByName(tree, 'impl-1'), (n) => n.props?.className === 'run-agent-running-dot').length, 1);
+
+  entry.props.onClick();
+  const next = render();
+  assert.ok(classOf(tabByName(next, 'impl-1')).includes('active'));
+  assert.ok(markdowns(next).includes('impl says'));
+  assert.equal(findAll(next, (n) => n.props?.className === 'run-running-agents').length, 0);
+});
+
+test('report card renders only in the reporter tab', async () => {
+  const { tree, render } = await mountRun([
+    agentStarted(1, 'orchestrator', 'orchestrator'),
+    agentStarted(2, 'reporter-1', 'reporter'),
+    ev(3, 'report', { verdict: 'acceptable', markdown: 'rep', filePath: 'f.md' }),
+  ]);
+  const cards = (t) => findAll(t, (n) => typeof n.props?.className === 'string' && n.props.className.includes('report-card'));
+  assert.equal(cards(tree).length, 0);
+  tabByName(tree, 'reporter-1').props.onClick();
+  assert.equal(cards(render()).length, 1);
+});
+
+test('orchestrator tab shows the attention badge for an unanswered question', async () => {
+  const { tree } = await mountRun([agentStarted(1, 'orchestrator', 'orchestrator'), ev(2, 'question', { id: 'q1', question: 'Q?', options: [] })]);
+  const badge = findAll(tabByName(tree, 'Orchestrator'), (n) => n.props?.className === 'run-agent-attention');
+  assert.equal(badge.length, 1);
+  assert.equal(text(badge[0]), '!');
+});
+
+test('selecting another run resets to the orchestrator tab', async () => {
+  const other = { ...summary, runId: 'r2', title: 'Other' };
+  const { tree, render, harness } = await mountRun([agentStarted(1, 'orchestrator', 'orchestrator'), agentStarted(2, 'impl-1', 'implementer', { taskIds: ['T1'] })], { runs: [summary, other] });
+  tabByName(tree, 'impl-1').props.onClick();
+  const picked = render();
+  assert.ok(classOf(tabByName(picked, 'impl-1')).includes('active'));
+  const select = findAll(picked, (n) => n.props?.className === 'run-select')[1];
+  select.props.onClick();
+  render();
+  await flush();
+  render();
+  const after = render();
+  assert.ok(classOf(tabByName(after, 'Orchestrator')).includes('active'));
+  assert.ok(!classOf(tabByName(after, 'impl-1')).includes('active'));
 });
