@@ -248,7 +248,6 @@ namespace CodeAssistant.Lib.Tools
             if (attempts >= _options.MaxAttemptsPerTask)
             {
                 await SetStatusAsync(task, PlanTaskStatus.Failed, cancellationToken);
-                await _workspace.CommitPlanAsync($"{task.Id}: failed after {attempts} attempts", cancellationToken);
                 return $"{findings}\nTask failed after {attempts} attempts: ask the user with ask_user whether to Skip, Retry or Stop.";
             }
             return $"{findings}\nattempt {attempts}/{_options.MaxAttemptsPerTask}, re-spawn the implementer with these findings";
@@ -269,7 +268,6 @@ namespace CodeAssistant.Lib.Tools
                 {
                     await _workspace.DiscardTaskAsync(task, cancellationToken);
                     await SetStatusAsync(task, PlanTaskStatus.Skipped, cancellationToken);
-                    await _workspace.CommitPlanAsync($"{task.Id}: skipped", cancellationToken);
                     return $"Skipped {taskId}: {reason}";
                 }
                 finally { lock (_lock) _states[taskId].Running = false; }
@@ -308,7 +306,7 @@ namespace CodeAssistant.Lib.Tools
                 }
 
                 IReadOnlyList<string> changes;
-                try { changes = await _workspace.UnprotectedOutstandingChangesAsync(cancellationToken); }
+                try { changes = await _workspace.OutstandingChangeListAsync(cancellationToken); }
                 catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException)
                 {
                     return "Rejected: could not inspect the run worktree: " + Truncate(((ex as GitException)?.Output ?? ex.Message).Trim(), _options.MaxCommandOutputChars);

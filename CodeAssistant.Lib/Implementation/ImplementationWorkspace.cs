@@ -14,7 +14,7 @@ namespace CodeAssistant.Lib.Implementation
         private int _runCostIndex = -1;
 
         private ImplementationWorkspace(string repositoryRoot, string worktreePath, string branch, string baseCommit,
-            string planId, FeaturePlan plan, bool isResumed, GitClient git)
+            string planId, string planJsonPath, FeaturePlan plan, bool isResumed, GitClient git)
         {
             RepositoryRoot = repositoryRoot;
             WorktreePath = worktreePath;
@@ -25,8 +25,8 @@ namespace CodeAssistant.Lib.Implementation
             _git = git;
             _planDirectory = Path.GetDirectoryName(worktreePath)!;
             RepositoryName = Path.GetFileName(worktreePath);
-            PlanJsonRelativePath = $"Plans/{planId}.plan.json";
-            ProtectedPaths = Array.AsReadOnly(new[] { $"Plans/{planId}.plan.md", PlanJsonRelativePath });
+            PlanId = planId;
+            PlanJsonPath = planJsonPath;
         }
 
         public string RepositoryRoot { get; }
@@ -35,8 +35,8 @@ namespace CodeAssistant.Lib.Implementation
         public string Branch { get; }
         public string BaseCommit { get; }
         public FeaturePlan Plan { get; }
-        public string PlanJsonRelativePath { get; }
-        public IReadOnlyCollection<string> ProtectedPaths { get; }
+        public string PlanId { get; }
+        public string PlanJsonPath { get; }
         public bool IsResumed { get; }
 
         public static async Task<ImplementationWorkspace> OpenAsync(ImplementationRequest request, ImplementationOptions options,
@@ -57,6 +57,7 @@ namespace CodeAssistant.Lib.Implementation
             string jsonPath = markdownPath[..^".md".Length] + ".json";
             if (!File.Exists(markdownPath) || !File.Exists(jsonPath))
                 throw new ArgumentException("The plan markdown and its sibling .plan.json must exist.", nameof(request));
+            RejectLinks(jsonPath);
             await ReadPlanAsync(jsonPath, cancellationToken);
             ValidatePathComponent(request.PlanId, "PlanId");
             ValidatePathComponent(request.RepositoryName, "RepositoryName");
@@ -80,19 +81,10 @@ namespace CodeAssistant.Lib.Implementation
                     throw new InvalidOperationException($"Worktree path '{worktreePath}' already exists and is not a directory.");
                 Directory.CreateDirectory(Path.GetDirectoryName(worktreePath)!);
                 await git.AddWorktreeAsync(repositoryRoot, worktreePath, branch, originalHead);
-                string targetPlans = Path.Combine(worktreePath, "Plans");
-                ValidatePlanDestinations(worktreePath, request.PlanId);
-                Directory.CreateDirectory(targetPlans);
-                ValidatePlanDestinations(worktreePath, request.PlanId);
-                File.Copy(markdownPath, Path.Combine(targetPlans, $"{request.PlanId}.plan.md"), true);
-                File.Copy(jsonPath, Path.Combine(targetPlans, $"{request.PlanId}.plan.json"), true);
-                await git.CommitAsync(worktreePath, [$"Plans/{request.PlanId}.plan.md", $"Plans/{request.PlanId}.plan.json"], $"Add plan {request.PlanId}", allowEmpty: true);
             }
 
-            ValidatePlanDestinations(worktreePath, request.PlanId);
-            if (!File.Exists(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.md")) || !File.Exists(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.json")))
-                throw new InvalidOperationException("The worktree must contain both plan files.");
-            FeaturePlan plan = await ReadPlanAsync(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.json"), cancellationToken);
+            RejectLinks(jsonPath);
+            FeaturePlan plan = await ReadPlanAsync(jsonPath, cancellationToken);
             bool reset = false;
             foreach (PlanTask task in plan.Phases.SelectMany(phase => phase.Tasks))
             {
@@ -100,10 +92,10 @@ namespace CodeAssistant.Lib.Implementation
                 task.Status = PlanTaskStatus.Todo;
                 reset = true;
             }
-            if (reset)
-                await File.WriteAllTextAsync(Path.Combine(worktreePath, "Plans", $"{request.PlanId}.plan.json"), FeaturePlanJson.Serialize(plan), cancellationToken);
             string baseCommit = await git.MergeBaseAsync(repositoryRoot, branch, originalHead);
-            var workspace = new ImplementationWorkspace(repositoryRoot, worktreePath, branch, baseCommit, request.PlanId, plan, resumed, git);
+            var workspace = new ImplementationWorkspace(repositoryRoot, worktreePath, branch, baseCommit, request.PlanId, jsonPath, plan, resumed, git);
+            if (reset)
+                await workspace.WritePlanAsync(cancellationToken);
             foreach (PlanTask task in plan.Phases.SelectMany(phase => phase.Tasks))
             {
                 if (task.Status is not (PlanTaskStatus.Done or PlanTaskStatus.Skipped) || !IsSafeTaskId(task.Id)) continue;
@@ -167,15 +159,8 @@ namespace CodeAssistant.Lib.Implementation
             await _gate.WaitAsync(cancellationToken);
             try
             {
-                return await _git.CommitAsync(WorktreePath, files.Append(PlanJsonRelativePath).Distinct(StringComparer.Ordinal).ToArray(), $"{task.Id}: {task.Title}");
+                return await _git.CommitAsync(WorktreePath, files, $"{task.Id}: {task.Title}");
             }
-            finally { _gate.Release(); }
-        }
-
-        public async Task CommitPlanAsync(string message, CancellationToken cancellationToken = default)
-        {
-            await _gate.WaitAsync(cancellationToken);
-            try { await _git.CommitAsync(WorktreePath, [PlanJsonRelativePath], message); }
             finally { _gate.Release(); }
         }
 
@@ -193,10 +178,10 @@ namespace CodeAssistant.Lib.Implementation
             finally { _gate.Release(); }
         }
 
-        public async Task<IReadOnlyList<string>> UnprotectedOutstandingChangesAsync(CancellationToken cancellationToken = default)
+        public async Task<IReadOnlyList<string>> OutstandingChangeListAsync(CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);
-            try { return await _git.OutstandingChangesAsync(WorktreePath, ProtectedPaths); }
+            try { return await _git.OutstandingChangesAsync(WorktreePath, []); }
             finally { _gate.Release(); }
         }
 
@@ -259,7 +244,7 @@ namespace CodeAssistant.Lib.Implementation
             try
             {
                 EnsureTaskWorktreeExists(path);
-                return await _git.ChangedFilesAsync(path, await TaskBaseCommitAsync(path, branch), ProtectedPaths);
+                return await _git.ChangedFilesAsync(path, await TaskBaseCommitAsync(path, branch), []);
             }
             finally { _gate.Release(); }
         }
@@ -274,8 +259,8 @@ namespace CodeAssistant.Lib.Implementation
                 EnsureTaskWorktreeExists(path);
                 string baseCommit = await TaskBaseCommitAsync(path, branch);
                 IReadOnlyCollection<string> selection = paths is null
-                    ? await _git.ChangedFilesAsync(path, baseCommit, ProtectedPaths)
-                    : paths.Where(candidate => !IsProtected(candidate)).ToArray();
+                    ? await _git.ChangedFilesAsync(path, baseCommit, [])
+                    : paths;
                 return await _git.DiffFromAsync(path, baseCommit, selection);
             }
             finally { _gate.Release(); }
@@ -292,9 +277,7 @@ namespace CodeAssistant.Lib.Implementation
                 RejectLinks(path);
                 await ValidateExistingWorktreeAsync(_git, RepositoryRoot, path, branch);
                 string message = $"{task.Id}: {task.Title}";
-                // CommitAllAsync commits the whole index, so protected plan files must not carry staged task changes.
-                await ResetProtectedPathsAsync(path);
-                await _git.CommitAllAsync(path, ProtectedPaths, message);
+                await _git.CommitAllAsync(path, [], message);
 
                 MergeResult squash = await _git.MergeSquashAsync(WorktreePath, branch);
                 if (!squash.Succeeded)
@@ -310,8 +293,7 @@ namespace CodeAssistant.Lib.Implementation
                 }
 
                 string staged = await _git.OutputAsync(WorktreePath, ["diff", "--cached", "--name-only", "--no-renames", "-z"]);
-                string[] files = staged.Split('\0', StringSplitOptions.RemoveEmptyEntries)
-                    .Append(PlanJsonRelativePath).Distinct(StringComparer.Ordinal).ToArray();
+                string[] files = staged.Split('\0', StringSplitOptions.RemoveEmptyEntries);
                 string? sha = await _git.CommitAsync(WorktreePath, files, message);
                 string cleanup = string.Empty;
                 try { await DiscardTaskCoreAsync(path, branch); }
@@ -435,27 +417,6 @@ namespace CodeAssistant.Lib.Implementation
             catch (GitException) { return false; }
         }
 
-        /// <summary>Resets the protected plan files in a task worktree to the committed (or merged-in run) version.</summary>
-        private async Task ResetProtectedPathsAsync(string dir)
-        {
-            string source = await HasMergeHeadAsync(dir) ? "MERGE_HEAD" : "HEAD";
-            foreach (string path in ProtectedPaths)
-            {
-                RejectLinks(Path.Combine(dir, path));
-                if ((await _git.OutputAsync(dir, ["ls-tree", "-z", "--name-only", source, "--", path])).Length > 0)
-                    await _git.OutputAsync(dir, ["checkout", source, "--", path]);
-                else
-                    await _git.OutputAsync(dir, ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--", path]);
-            }
-        }
-
-        private bool IsProtected(string path)
-        {
-            string normalized = path.Replace('\\', '/');
-            return ProtectedPaths.Any(candidate => string.Equals(candidate, normalized,
-                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
-        }
-
         public async Task<MergeResult> MergeAsync(CancellationToken cancellationToken = default)
         {
             await _gate.WaitAsync(cancellationToken);
@@ -469,172 +430,33 @@ namespace CodeAssistant.Lib.Implementation
                 string mergeBase = await _git.MergeBaseAsync(RepositoryRoot, Branch, originalHead);
                 string changed = await _git.OutputAsync(RepositoryRoot, ["diff", "--name-only", "--no-renames", "-z", mergeBase, "refs/heads/" + Branch, "--"]);
                 string[] paths = changed.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-                string markdown = ProtectedPaths.First();
-                string markdownPath = Path.Combine(RepositoryRoot, markdown);
-                if (File.Exists(markdownPath))
+                if (await _git.HasConflictingChangesAsync(RepositoryRoot, paths))
                 {
-                    string originalBlob = (await _git.OutputAsync(RepositoryRoot, ["hash-object", "--path=" + markdown, "--", markdown])).Trim();
-                    string branchBlob = (await _git.OutputAsync(RepositoryRoot, ["rev-parse", "--verify", "refs/heads/" + Branch + ":" + markdown])).Trim();
-                    if (originalBlob != branchBlob)
-                        return new MergeResult(false, $"Cannot merge: the original plan markdown '{markdown}' differs from the committed plan.");
-                }
-                else
-                {
-                    return new MergeResult(false, $"Cannot merge: the original plan markdown '{markdown}' is missing or not a file.");
-                }
-
-                // The initial plan commit is immutable even as task statuses change later.
-                string planId = Path.GetFileNameWithoutExtension(Path.GetFileNameWithoutExtension(PlanJsonRelativePath));
-                string history = await _git.OutputAsync(WorktreePath, ["log", "--first-parent", "--reverse", "--format=%H%x00%s", BaseCommit + "..refs/heads/" + Branch]);
-                string? initialCommit = history.Split('\n', StringSplitOptions.RemoveEmptyEntries)
-                    .Select(line => line.TrimEnd('\r').Split('\0', 2))
-                    .Where(parts => parts.Length == 2 && parts[1] == "Add plan " + planId)
-                    .Select(parts => parts[0]).FirstOrDefault();
-                initialCommit ??= BaseCommit; // Compatibility with worktrees created before empty initial commits were recorded.
-                string captured = await _git.OutputAsync(WorktreePath, ["show", initialCommit + ":" + PlanJsonRelativePath]);
-                string expected;
-                try { expected = NormalizePlan(captured); }
-                catch (Exception ex) when (ex is JsonException or NullReferenceException)
-                {
-                    return new MergeResult(false, $"Cannot merge: captured plan JSON '{PlanJsonRelativePath}' is invalid.");
-                }
-                string originalJson = Path.Combine(RepositoryRoot, PlanJsonRelativePath);
-                try
-                {
-                    if (File.Exists(originalJson) && NormalizePlan(await File.ReadAllTextAsync(originalJson, cancellationToken)) != expected)
-                        return new MergeResult(false, $"Cannot merge: the original plan JSON '{PlanJsonRelativePath}' has substantive changes.");
-                    string index = await _git.OutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", PlanJsonRelativePath]);
-                    string[] entries = index.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-                    if (entries.Length > 1 || (entries.Length == 1 && !entries[0].Split('\t')[0].EndsWith(" 0", StringComparison.Ordinal)))
-                        return new MergeResult(false, $"Cannot merge: plan file '{PlanJsonRelativePath}' has unresolved index entries.");
-                    if (entries.Length == 1)
-                    {
-                        string[] metadata = entries[0].Split('\t')[0].Split(' ');
-                        string headEntry = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", PlanJsonRelativePath]);
-                        string indexTreeEntry = metadata[0] + " blob " + metadata[1] + "\t";
-                        // An index entry identical to HEAD is not a staged user change.
-                        if (!headEntry.StartsWith(indexTreeEntry, StringComparison.Ordinal))
-                        {
-                            string indexed = await _git.OutputAsync(RepositoryRoot, ["cat-file", "blob", metadata[1]]);
-                            if (NormalizePlan(indexed) != expected)
-                                return new MergeResult(false, $"Cannot merge: the staged plan JSON '{PlanJsonRelativePath}' has substantive changes.");
-                        }
-                    }
-                }
-                catch (Exception ex) when (ex is JsonException or NullReferenceException)
-                {
-                    return new MergeResult(false, $"Cannot merge: plan JSON '{PlanJsonRelativePath}' is invalid.");
-                }
-
-                string[] otherPaths = paths.Except(ProtectedPaths, StringComparer.Ordinal).ToArray();
-                if (await _git.HasConflictingChangesAsync(RepositoryRoot, otherPaths))
-                {
-                    string status = await _git.OutputAsync(RepositoryRoot, new[] { "status", "--porcelain", "--" }.Concat(otherPaths));
+                    string status = await _git.OutputAsync(RepositoryRoot, new[] { "status", "--porcelain", "--" }.Concat(paths));
                     return new MergeResult(false, "Cannot merge: the original repository has overlapping uncommitted changes.\n" + status);
                 }
 
-                var planChanges = new List<PlanFileBackup>();
-                foreach (string path in ProtectedPaths)
-                {
-                    string status = await _git.OutputAsync(RepositoryRoot, ["status", "--porcelain", "--ignored", "--untracked-files=all", "--", path]);
-                    if (status.Length == 0) continue;
-                    string index = await _git.OutputAsync(RepositoryRoot, ["ls-files", "--stage", "-z", "--", path]);
-                    string[] entries = index.Split('\0', StringSplitOptions.RemoveEmptyEntries);
-                    if (entries.Length > 1 || (entries.Length == 1 && !entries[0].Split('\t')[0].EndsWith(" 0", StringComparison.Ordinal)))
-                        return new MergeResult(false, $"Cannot merge: plan file '{path}' has unresolved index entries.");
-                    string? indexMetadata = entries.Length == 0 ? null : entries[0].Split('\t')[0];
-                    if (path == markdown)
-                    {
-                        string headIndex = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", path]);
-                        if (indexMetadata is null && headIndex.Length > 0)
-                            return new MergeResult(false, $"Cannot merge: the plan markdown '{path}' has a staged deletion.");
-                        if (indexMetadata is not null)
-                        {
-                            string[] indexParts = indexMetadata.Split(' ');
-                            string treeEntry = indexParts[0] + " blob " + indexParts[1] + "\t";
-                            string branchIndex = await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "refs/heads/" + Branch, "--", path]);
-                            if (!headIndex.StartsWith(treeEntry, StringComparison.Ordinal) && !branchIndex.StartsWith(treeEntry, StringComparison.Ordinal))
-                                return new MergeResult(false, $"Cannot merge: the staged plan markdown '{path}' differs from the committed plan.");
-                        }
-                    }
-                    planChanges.Add(new PlanFileBackup(path, indexMetadata));
-                }
+                // The run branch is an ancestor of HEAD exactly when it is their merge base.
+                bool alreadyMerged = mergeBase == await _git.ResolveRefAsync(RepositoryRoot, "refs/heads/" + Branch);
+                MergeResult result = alreadyMerged
+                    ? new MergeResult(true, "Nothing to merge: the run branch has no new commits.")
+                    : await _git.MergeNoFfAsync(RepositoryRoot, Branch, $"Implement plan: {Plan.Title}");
+                if (!result.Succeeded) return result;
+                if (!alreadyMerged && await _git.GetHeadAsync(RepositoryRoot) == originalHead)
+                    return new MergeResult(false, "Merge did not create a merge commit.\n" + result.Output);
 
-                string backupDirectory = Path.Combine(RepositoryRoot, "Plans", ".codeassistant-backup-" + Guid.NewGuid().ToString("N"));
-                bool merged = false;
-                try
-                {
-                    if (planChanges.Count > 0) Directory.CreateDirectory(backupDirectory);
-                    foreach (PlanFileBackup planFile in planChanges)
-                    {
-                        string originalPath = Path.Combine(RepositoryRoot, planFile.Path);
-                        string backupPath = Path.Combine(backupDirectory, Path.GetFileName(planFile.Path));
-                        if (File.Exists(originalPath))
-                        {
-                            File.Move(originalPath, backupPath);
-                            planFile.Moved = true;
-                        }
-                        planFile.Prepared = true;
-                        if (planFile.IndexMetadata is not null || (await _git.OutputAsync(RepositoryRoot, ["ls-tree", "-z", "HEAD", "--", planFile.Path])).Length > 0)
-                            await _git.OutputAsync(RepositoryRoot, ["restore", "--source=HEAD", "--staged", "--worktree", "--", planFile.Path]);
-                    }
-                    MergeResult result = await _git.MergeNoFfAsync(RepositoryRoot, Branch, $"Implement plan: {Plan.Title}");
-                    if (!result.Succeeded) return result;
-                    if (await _git.GetHeadAsync(RepositoryRoot) == originalHead)
-                        return new MergeResult(false, "Merge did not create a merge commit.\n" + result.Output);
-                    merged = true;
-
-                    string outstanding = await _git.OutstandingChangesAsync(WorktreePath);
-                    if (outstanding.Length > 0)
-                        return new MergeResult(true, result.Output + $"\nMerge succeeded; worktree kept at {WorktreePath} because of uncommitted changes:\n" + outstanding);
-                    // A clean porcelain status excludes only ignored, disposable build output.
-                    string keptTasks = await CleanupTaskWorktreesAsync();
-                    await _git.RemoveWorktreeAsync(RepositoryRoot, WorktreePath);
-                    await _git.DeleteBranchAsync(RepositoryRoot, Branch);
-                    if (Directory.Exists(_planDirectory) && !Directory.EnumerateFileSystemEntries(_planDirectory).Any())
-                        Directory.Delete(_planDirectory);
-                    return keptTasks.Length == 0 ? result : result with { Output = result.Output + keptTasks };
-                }
-                finally
-                {
-                    if (!merged)
-                    {
-                        foreach (PlanFileBackup planFile in planChanges.AsEnumerable().Reverse())
-                        {
-                            string originalPath = Path.Combine(RepositoryRoot, planFile.Path);
-                            string backupPath = Path.Combine(backupDirectory, Path.GetFileName(planFile.Path));
-                            if (planFile.Prepared || planFile.Moved)
-                            {
-                                if (planFile.IndexMetadata is null)
-                                    await _git.OutputAsync(RepositoryRoot, ["update-index", "--force-remove", "--", planFile.Path]);
-                                else
-                                {
-                                    string[] metadata = planFile.IndexMetadata.Split(' ');
-                                    await _git.OutputAsync(RepositoryRoot, ["update-index", "--add", "--cacheinfo", metadata[0], metadata[1], planFile.Path]);
-                                }
-                                if (planFile.Moved)
-                                    File.Move(backupPath, originalPath, true);
-                                else if (planFile.Prepared && File.Exists(originalPath))
-                                    File.Delete(originalPath);
-                            }
-                        }
-                    }
-                    if (Directory.Exists(backupDirectory))
-                    {
-                        foreach (string file in Directory.EnumerateFiles(backupDirectory)) File.SetAttributes(file, FileAttributes.Normal);
-                        Directory.Delete(backupDirectory, true);
-                    }
-                }
+                string outstanding = await _git.OutstandingChangesAsync(WorktreePath);
+                if (outstanding.Length > 0)
+                    return new MergeResult(true, result.Output + $"\nMerge succeeded; worktree kept at {WorktreePath} because of uncommitted changes:\n" + outstanding);
+                // A clean porcelain status excludes only ignored, disposable build output.
+                string keptTasks = await CleanupTaskWorktreesAsync();
+                await _git.RemoveWorktreeAsync(RepositoryRoot, WorktreePath);
+                await _git.DeleteBranchAsync(RepositoryRoot, Branch);
+                if (Directory.Exists(_planDirectory) && !Directory.EnumerateFileSystemEntries(_planDirectory).Any())
+                    Directory.Delete(_planDirectory);
+                return keptTasks.Length == 0 ? result : result with { Output = result.Output + keptTasks };
             }
             finally { _gate.Release(); }
-        }
-
-        private sealed class PlanFileBackup(string path, string? indexMetadata)
-        {
-            public string Path { get; } = path;
-            public string? IndexMetadata { get; } = indexMetadata;
-            public bool Moved { get; set; }
-            public bool Prepared { get; set; }
         }
 
         private async Task WritePlanAsync(CancellationToken cancellationToken)
@@ -646,7 +468,7 @@ namespace CodeAssistant.Lib.Implementation
                 runs[_runCostIndex] = _runCosts();
                 Plan.Costs = new PlanCostReport { Planning = costs.Planning, Implementation = runs };
             }
-            string path = Path.Combine(WorktreePath, PlanJsonRelativePath);
+            string path = PlanJsonPath;
             RejectLinks(path);
             string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
@@ -715,12 +537,6 @@ namespace CodeAssistant.Lib.Implementation
             }
         }
 
-        private static void ValidatePlanDestinations(string worktreePath, string planId)
-        {
-            RejectLinks(Path.Combine(worktreePath, "Plans", planId + ".plan.md"));
-            RejectLinks(Path.Combine(worktreePath, "Plans", planId + ".plan.json"));
-        }
-
         private static void RejectLinks(string path)
         {
             string? current = Path.GetFullPath(path);
@@ -735,14 +551,6 @@ namespace CodeAssistant.Lib.Implementation
                 catch (DirectoryNotFoundException) { }
                 current = Path.GetDirectoryName(current);
             }
-        }
-
-        private static string NormalizePlan(string json)
-        {
-            FeaturePlan plan = FeaturePlanJson.Deserialize(json);
-            plan.Costs = null;
-            foreach (PlanTask task in plan.Phases.SelectMany(phase => phase.Tasks)) task.Status = PlanTaskStatus.Todo;
-            return FeaturePlanJson.Serialize(plan);
         }
 
         private static bool SamePath(string a, string b) => string.Equals(

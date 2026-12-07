@@ -42,46 +42,74 @@ public sealed class ImplementationWorkspaceMergeSuccessTests
 
 
     [Fact]
-    public async Task Merge_FreshUntrackedSavedPlanSucceeds()
+    public async Task Merge_NoCommitsSucceedsAndCleansUp()
     {
-        using var repo = new ImplementationGitFixture(false);
+        using var repo = new ImplementationGitFixture();
         var workspace = await repo.OpenAsync();
         await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
-        await workspace.CommitPlanAsync("Save completed task");
+        string head = repo.Git(repo.Root, "rev-parse", "HEAD").Trim();
         var result = await workspace.MergeAsync();
         Assert.True(result.Succeeded, result.Output);
-        Assert.Equal(PlanTaskStatus.Done, FeaturePlanJson.Deserialize(File.ReadAllText(Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json"))).Phases[0].Tasks[0].Status);
+        Assert.Contains("Nothing to merge: the run branch has no new commits.", result.Output);
+        Assert.Equal(head, repo.Git(repo.Root, "rev-parse", "HEAD").Trim());
+        Assert.Equal(PlanTaskStatus.Done, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
         Assert.False(Directory.Exists(workspace.WorktreePath));
-        Assert.Equal(3, repo.Git(repo.Root, "rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(' ').Length);
         Assert.Equal("", repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
     }
 
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Merge_UncommittedPlanVersionsAreReplacedOnSuccess(bool commitPlan, bool stagePlan)
+    [Fact]
+    public async Task Merge_RunBranchAncestorOfAdvancedOriginalIsNoOp()
     {
-        using var repo = new ImplementationGitFixture(commitPlan);
+        using var repo = new ImplementationGitFixture();
         var workspace = await repo.OpenAsync();
-        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
-        await workspace.CommitPlanAsync("Save completed task");
-        string json = Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json");
-        File.AppendAllText(json, "  \n");
-        if (stagePlan) repo.Git(repo.Root, "add", "Plans/feature.plan.md", "Plans/feature.plan.json");
-        File.AppendAllText(json, "\n");
-
+        File.WriteAllText(Path.Combine(repo.Root, "other.txt"), "advanced\n");
+        repo.Git(repo.Root, "add", "other.txt");
+        repo.Git(repo.Root, "commit", "-m", "Advance original");
+        string head = repo.Git(repo.Root, "rev-parse", "HEAD").Trim();
         var result = await workspace.MergeAsync();
-
         Assert.True(result.Succeeded, result.Output);
-        Assert.Equal(PlanTaskStatus.Done, FeaturePlanJson.Deserialize(File.ReadAllText(json)).Phases[0].Tasks[0].Status);
-        Assert.Equal("", repo.Git(repo.Root, "status", "--porcelain", "--", "Plans").Trim());
+        Assert.Contains("Nothing to merge", result.Output);
+        Assert.Equal(head, repo.Git(repo.Root, "rev-parse", "HEAD").Trim());
         Assert.False(Directory.Exists(workspace.WorktreePath));
-        Assert.Empty(Directory.GetDirectories(Path.Combine(repo.Root, "Plans"), ".codeassistant-backup-*"));
+        Assert.Empty(repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
     }
 
+    [Fact]
+    public async Task Merge_NoCommitsKeepsDirtyRunWorktree()
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "notes.txt"), "preserve\n");
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        Assert.Contains("Nothing to merge", result.Output);
+        Assert.Contains("worktree kept", result.Output);
+        Assert.True(Directory.Exists(workspace.WorktreePath));
+        Assert.NotEmpty(repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
+    }
+
+    [Fact]
+    public async Task Merge_LeavesRepositoryPlansUntouched()
+    {
+        using var repo = new ImplementationGitFixture();
+        string plans = Path.Combine(repo.Root, "Plans");
+        Directory.CreateDirectory(plans);
+        string json = Path.Combine(plans, "feature.plan.json");
+        string md = Path.Combine(plans, "feature.plan.md");
+        File.WriteAllText(json, "repository json sentinel");
+        File.WriteAllText(md, "repository markdown sentinel");
+        string status = repo.Git(repo.Root, "status", "--porcelain", "--untracked-files=all", "--", "Plans");
+        var workspace = await repo.OpenAsync();
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "task.txt"), "branch change\n");
+        await workspace.CommitTaskAsync(workspace.Plan.Phases[0].Tasks[0], ["task.txt"]);
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        var result = await workspace.MergeAsync();
+        Assert.True(result.Succeeded, result.Output);
+        Assert.Equal("branch change\n", File.ReadAllText(Path.Combine(repo.Root, "task.txt")));
+        Assert.Equal("repository json sentinel", File.ReadAllText(json));
+        Assert.Equal("repository markdown sentinel", File.ReadAllText(md));
+        Assert.Equal(status, repo.Git(repo.Root, "status", "--porcelain", "--untracked-files=all", "--", "Plans"));
+    }
 
     [Fact]
     public async Task Merge_RemovesRemainingTaskWorktreesAndPlanDirectory()

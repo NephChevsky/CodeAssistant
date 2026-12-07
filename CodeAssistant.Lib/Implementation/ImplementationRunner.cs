@@ -19,16 +19,15 @@ namespace CodeAssistant.Lib.Implementation
             RunCostTracker costs = new(interaction.OnUsage, DateTimeOffset.UtcNow);
             workspace.AttachRunCosts(costs.Snapshot);
             ImplementationRunOutcome outcome = ImplementationRunOutcome.Failed;
-            bool merged = false;
             try
             {
                 ImplementationResult result = await OrchestrateAsync(request, interaction, git, workspace, costs, cancellationToken);
-                (outcome, merged) = result.Outcome switch
+                outcome = result.Outcome switch
                 {
-                    RunState.Completed => (ImplementationRunOutcome.Completed, true),
-                    RunState.Stopped => (ImplementationRunOutcome.Stopped, false),
-                    RunState.MergeFailed => (ImplementationRunOutcome.MergeFailed, false),
-                    _ => (ImplementationRunOutcome.Failed, false),
+                    RunState.Completed => ImplementationRunOutcome.Completed,
+                    RunState.Stopped => ImplementationRunOutcome.Stopped,
+                    RunState.MergeFailed => ImplementationRunOutcome.MergeFailed,
+                    _ => ImplementationRunOutcome.Failed,
                 };
                 return result;
             }
@@ -39,9 +38,7 @@ namespace CodeAssistant.Lib.Implementation
             }
             finally
             {
-                // After a merge the worktree may be gone; every other exit keeps its costs uncommitted in the worktree.
-                if (!merged)
-                    await SaveCostsBestEffortAsync(workspace, costs, outcome);
+                await SaveCostsBestEffortAsync(workspace, costs, outcome);
             }
         }
 
@@ -122,9 +119,6 @@ namespace CodeAssistant.Lib.Implementation
                     }
 
                     interaction.OnStateChanged(RunState.Merging);
-                    costs.SetOutcome(ImplementationRunOutcome.Completed);
-                    await workspace.SaveCostsAsync(cancellationToken);
-                    await workspace.CommitPlanAsync("Finalize plan statuses", cancellationToken);
                     string? targetBranch = await git.GetCurrentBranchAsync(workspace.RepositoryRoot);
                     MergeResult merge = await workspace.MergeAsync(cancellationToken);
                     return merge.Succeeded

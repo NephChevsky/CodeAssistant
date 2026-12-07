@@ -32,7 +32,7 @@ public sealed class ImplementationWorkspaceTaskWorktreeTests
     }
 
     [Fact]
-    public async Task IntegrateTask_CreatesSingleCommitWithFileAndPlanAndRemovesTaskWorktreeAndBranch()
+    public async Task IntegrateTask_CreatesSingleCommitWithOnlyTaskFileAndRemovesTaskWorktreeAndBranch()
     {
         using var repo = new ImplementationGitFixture();
         var workspace = await repo.OpenAsync();
@@ -49,11 +49,33 @@ public sealed class ImplementationWorkspaceTaskWorktreeTests
         Assert.Equal("T1: One", repo.Git(workspace.WorktreePath, "log", "-1", "--format=%s").Trim());
         Assert.StartsWith(result.Commit!, repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim());
         string names = repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD");
-        Assert.Contains("task.txt", names);
-        Assert.Contains(workspace.PlanJsonRelativePath, names);
+        Assert.Equal("task.txt", names.Trim());
         Assert.Equal("task change\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
         Assert.False(Directory.Exists(worktree.Path));
         Assert.Equal("", repo.Git(repo.Root, "branch", "--list", worktree.Branch).Trim());
+    }
+
+    [Fact]
+    public async Task TaskDiffAndIntegration_DoNotExcludeRepositoryPlanPaths()
+    {
+        using var repo = new ImplementationGitFixture();
+        Directory.CreateDirectory(Path.Combine(repo.Root, "Plans"));
+        File.WriteAllText(Path.Combine(repo.Root, "Plans", "feature.plan.json"), "repository version\n");
+        repo.Git(repo.Root, "add", "Plans/feature.plan.json");
+        repo.Git(repo.Root, "commit", "-m", "Add existing repository file");
+        var workspace = await repo.OpenAsync();
+        var task = workspace.Plan.Phases[0].Tasks[0];
+        var tree = await workspace.GetOrCreateTaskWorktreeAsync(task);
+        File.WriteAllText(Path.Combine(tree.Path, "Plans", "feature.plan.json"), "task version\n");
+        repo.Git(tree.Path, "add", "Plans/feature.plan.json");
+        Assert.Contains("Plans/feature.plan.json", await workspace.TaskChangedFilesAsync(task));
+        Assert.Contains("+task version", await workspace.TaskDiffAsync(task, null));
+        Assert.Contains("+task version", await workspace.TaskDiffAsync(task, ["Plans/feature.plan.json"]));
+        var result = await workspace.IntegrateTaskAsync(task);
+        Assert.True(result.Succeeded, result.Output);
+        Assert.Equal("Plans/feature.plan.json", repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD").Trim());
+        Assert.Equal("task version\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "Plans", "feature.plan.json")));
+        Assert.Equal(PlanTaskStatus.Todo, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
     }
 
     [Fact]
@@ -81,8 +103,7 @@ public sealed class ImplementationWorkspaceTaskWorktreeTests
         Assert.True(Directory.Exists(wt2.Path));
         Assert.Equal(head, repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim());
         Assert.Equal("from one\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
-        foreach (string line in repo.Git(workspace.WorktreePath, "status", "--porcelain").Split('\n', StringSplitOptions.RemoveEmptyEntries))
-            Assert.EndsWith(workspace.PlanJsonRelativePath, line.Trim());
+        Assert.Equal("", repo.Git(workspace.WorktreePath, "status", "--porcelain").Trim());
 
         File.WriteAllText(Path.Combine(wt2.Path, "task.txt"), "resolved\n");
         repo.Git(wt2.Path, "add", "task.txt");

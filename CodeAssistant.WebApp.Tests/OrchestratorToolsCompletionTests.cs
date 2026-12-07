@@ -25,7 +25,6 @@ public sealed class OrchestratorToolsCompletionTests
         Assert.Equal("initial\n", File.ReadAllText(Path.Combine(workspace.WorktreePath, "task.txt")));
         Assert.Equal(PlanTaskStatus.Skipped, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
         Assert.Equal("", repo.Git(workspace.WorktreePath, "status", "--porcelain").Trim());
-        Assert.Contains("skipped", repo.Git(workspace.WorktreePath, "show", "HEAD:" + workspace.PlanJsonRelativePath));
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public sealed class OrchestratorToolsCompletionTests
     }
 
     [Fact]
-    public async Task CompleteRunIgnoresIgnoredFilesAndPlanFiles()
+    public async Task CompleteRunIgnoresIgnoredFiles()
     {
         using var repo = new ImplementationGitFixture(Task1());
         File.WriteAllText(Path.Combine(repo.Root, ".gitignore"), "bin/\n");
@@ -80,11 +79,6 @@ public sealed class OrchestratorToolsCompletionTests
         await tools.SpawnReviewerAsync("T1");
         Directory.CreateDirectory(Path.Combine(workspace.WorktreePath, "bin"));
         File.WriteAllText(Path.Combine(workspace.WorktreePath, "bin", "output.txt"), "out\n");
-        string planJson = Path.Combine(workspace.WorktreePath, workspace.PlanJsonRelativePath);
-        File.AppendAllText(planJson, "\n");
-        foreach (string protectedPath in workspace.ProtectedPaths.Where(p => p.EndsWith(".plan.md", StringComparison.Ordinal)))
-            File.AppendAllText(Path.Combine(workspace.WorktreePath, protectedPath), "\n");
-        Assert.NotEqual("", repo.Git(workspace.WorktreePath, "status", "--porcelain", "--", workspace.PlanJsonRelativePath).Trim());
 
         Assert.Equal("Run completed.", await tools.CompleteRunAsync("done"));
         Assert.Equal(RunState.Completed, tools.TakeCompletion()!.Outcome);

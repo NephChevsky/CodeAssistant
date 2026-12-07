@@ -11,7 +11,7 @@ namespace CodeAssistant.Lib.Implementation
         /// <summary>Absolute path to the root of the git repository.</summary>
         public required string RepositoryRoot { get; init; }
 
-        /// <summary>Absolute path to the plan markdown file in the original repository.</summary>
+        /// <summary>Absolute path to the plan markdown file in the central Plans folder.</summary>
         public required string PlanMarkdownPath { get; init; }
 
         /// <summary>The plan identifier, derived from the markdown file name.</summary>

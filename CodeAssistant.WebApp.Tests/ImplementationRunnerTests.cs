@@ -48,7 +48,7 @@ public sealed class ImplementationRunnerTests
         Assert.Equal(3, parents.Length);
         Assert.Equal(initialHead, parents[1]);
         Assert.Equal(Content, repo.Git(repo.Root, "show", "HEAD:src.txt"));
-        FeaturePlan plan = FeaturePlanJson.Deserialize(repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
+        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(repo.PlanJsonPath));
         Assert.Equal(PlanTaskStatus.Done, Assert.Single(Assert.Single(plan.Phases).Tasks).Status);
         ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
         Assert.Equal(ImplementationRunOutcome.Completed, run.Outcome);

@@ -44,7 +44,7 @@ namespace CodeAssistant.Lib.Implementation
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ImplementerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateImplementerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked),
+                    .. WritableRepositoryTools.CreateImplementerTools(sandbox, _options, task.Id, [], _git, Invoked),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
@@ -85,7 +85,7 @@ namespace CodeAssistant.Lib.Implementation
                 void Invoked(string name, string detail) { conversation?.Flush(); _interaction.OnToolInvoked(id, name, detail); }
                 ReviewerTools completion = new(task.Id, Invoked);
                 List<AIFunction> tools = [.. ReadOnlyRepositoryTools.Create(sandbox, _plannerOptions, Invoked),
-                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, _workspace.ProtectedPaths, _git, Invoked, (paths, ct) => _workspace.TaskDiffAsync(task, paths, ct)),
+                    .. WritableRepositoryTools.CreateReviewerTools(sandbox, _options, task.Id, [], _git, Invoked, (paths, ct) => _workspace.TaskDiffAsync(task, paths, ct)),
                     .. completion.CreateFunctions()];
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
@@ -197,8 +197,7 @@ namespace CodeAssistant.Lib.Implementation
         private async Task<string> WriteReportAsync(string verdict, string markdown, string repositoryName, string head, CancellationToken cancellationToken)
         {
             DateTime now = DateTime.UtcNow;
-            string planFile = Path.GetFileName(_workspace.PlanJsonRelativePath);
-            string planId = planFile.EndsWith(".plan.json", StringComparison.OrdinalIgnoreCase) ? planFile[..^".plan.json".Length] : planFile;
+            string planId = _workspace.PlanId;
             Directory.CreateDirectory(_options.ReportsDirectory);
             string baseName = SanitizeFileName($"{now:yyyyMMdd-HHmmss}-{planId}-{repositoryName}");
             string path = Path.Combine(_options.ReportsDirectory, baseName + ".report.md");

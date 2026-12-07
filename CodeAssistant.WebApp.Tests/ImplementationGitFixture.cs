@@ -34,26 +34,30 @@ internal sealed class ImplementationGitFixture : IDisposable
     public string Root { get; }
     public ImplementationOptions Options { get; }
     public ImplementationRequest Request { get; }
+    public string PlanJsonPath { get; }
     public IReadOnlyDictionary<string, string> GitEnvironment => Environment;
 
-    public ImplementationGitFixture(params PlanTask[] tasks) : this(true, tasks) { }
+    public ImplementationGitFixture(params PlanTask[] tasks) : this(DefaultPhases(tasks)) { }
 
-    public ImplementationGitFixture(bool commitPlan, params PlanTask[] tasks) : this(commitPlan, DefaultPhases(tasks)) { }
-
-    public static ImplementationGitFixture WithPhases(params PlanPhase[] phases) => new(true, phases.Length > 0 ? [.. phases] : DefaultPhases([]));
+    public static ImplementationGitFixture WithPhases(params PlanPhase[] phases) => new(phases.Length > 0 ? [.. phases] : DefaultPhases([]));
 
     private static List<PlanPhase> DefaultPhases(PlanTask[] tasks) =>
         [new PlanPhase { Tasks = tasks.Length > 0 ? [.. tasks] : [new() { Id = "T1", Title = "One" }, new() { Id = "T2", Title = "Two" }] }];
 
-    private ImplementationGitFixture(bool commitPlan, List<PlanPhase> phases)
+    private ImplementationGitFixture(List<PlanPhase> phases)
     {
         Root = Path.Combine(_parent, "Repo");
         try
         {
-            string key = commitPlan + "|" + FeaturePlanJson.Serialize(new FeaturePlan { Phases = phases });
-            string template = Templates.GetOrAdd(key, _ => new Lazy<string>(() => BuildTemplate(commitPlan, phases), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+            const string key = "base";
+            string template = Templates.GetOrAdd(key, _ => new Lazy<string>(() => BuildTemplate(), LazyThreadSafetyMode.ExecutionAndPublication)).Value;
             CopyDirectory(template, Root);
-            Request = new ImplementationRequest { RepositoryRoot = Root, PlanMarkdownPath = Path.Combine(Root, "Plans", "feature.plan.md") };
+            string plans = Path.Combine(_parent, "Plans", "Repo");
+            Directory.CreateDirectory(plans);
+            PlanJsonPath = Path.Combine(plans, "feature.plan.json");
+            File.WriteAllText(Path.Combine(plans, "feature.plan.md"), "# Test plan\n");
+            File.WriteAllText(PlanJsonPath, FeaturePlanJson.Serialize(new FeaturePlan { Title = "Test plan", RepositoryRoot = Root, Phases = phases }));
+            Request = new ImplementationRequest { RepositoryRoot = Root, PlanMarkdownPath = Path.Combine(plans, "feature.plan.md") };
             Options = new ImplementationOptions { WorktreesRoot = Path.Combine(_parent, "worktrees"), GitEnvironment = GitEnvironment };
         }
         catch
@@ -65,13 +69,13 @@ internal sealed class ImplementationGitFixture : IDisposable
 
     public Task<ImplementationWorkspace> OpenAsync() => ImplementationWorkspace.OpenAsync(Request, Options, CreateGitClient(), CancellationToken.None);
     public GitClient CreateGitClient() => new(GitEnvironment);
-    public FeaturePlan ReadPlan(ImplementationWorkspace workspace) => FeaturePlanJson.Deserialize(File.ReadAllText(Path.Combine(workspace.WorktreePath, workspace.PlanJsonRelativePath)));
+    public FeaturePlan ReadPlan(ImplementationWorkspace workspace) => FeaturePlanJson.Deserialize(File.ReadAllText(workspace.PlanJsonPath));
 
     public string Git(string directory, params string[] args) => RunGit(directory, args);
 
     public void Dispose() => DeleteDirectory(_parent);
 
-    private static string BuildTemplate(bool commitPlan, List<PlanPhase> phases)
+    private static string BuildTemplate()
     {
         string root = Path.Combine(TemplateRoot, Interlocked.Increment(ref _templateCount).ToString(), "Repo");
         Directory.CreateDirectory(root);
@@ -88,15 +92,6 @@ internal sealed class ImplementationGitFixture : IDisposable
         File.WriteAllText(Path.Combine(root, "other.txt"), "initial\n");
         RunGit(root, "add", ".");
         RunGit(root, "commit", "-m", "initial");
-        Directory.CreateDirectory(Path.Combine(root, "Plans"));
-        var plan = new FeaturePlan { Title = "Test plan", RepositoryRoot = root, Phases = phases };
-        File.WriteAllText(Path.Combine(root, "Plans", "feature.plan.md"), "# Test plan\n");
-        File.WriteAllText(Path.Combine(root, "Plans", "feature.plan.json"), FeaturePlanJson.Serialize(plan));
-        if (commitPlan)
-        {
-            RunGit(root, "add", "Plans");
-            RunGit(root, "commit", "-m", "save plan");
-        }
         // Read-only git objects slow down copies and the final cleanup.
         ClearAttributes(Path.GetDirectoryName(root)!);
         return root;

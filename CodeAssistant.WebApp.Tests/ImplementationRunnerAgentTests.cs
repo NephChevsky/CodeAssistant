@@ -40,7 +40,7 @@ public sealed class ImplementationRunnerAgentTests
         Assert.Equal(2, llm.Sessions.Count);
         AssertModel(llm.Sessions[0], "orchestrator", "claude-opus-5.5", "high");
         AssertModel(llm.Sessions[1], "implementer", "claude-opus-5.5", "medium");
-        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(Path.Combine(result.WorktreePath, "Plans", "feature.plan.json")));
+        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(repo.PlanJsonPath));
         ImplementationRunCost run = Assert.Single(plan.Costs!.Implementation);
         Assert.Equal(ImplementationRunOutcome.Stopped, run.Outcome);
         Assert.NotNull(run.FinishedAt);
@@ -72,11 +72,10 @@ public sealed class ImplementationRunnerAgentTests
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
         string parent = Path.GetDirectoryName(repo.Root)!;
         string logs = Path.Combine(parent, "logs");
-        string planPath = Path.Combine(repo.Root, "Plans", "feature.plan.json");
+        string planPath = repo.PlanJsonPath;
         FeaturePlan source = FeaturePlanJson.Deserialize(File.ReadAllText(planPath));
         source.Costs = new PlanCostReport { Planning = new PlanningCost { SessionId = "planning-session" } };
         File.WriteAllText(planPath, FeaturePlanJson.Serialize(source));
-        repo.Git(repo.Root, "commit", "-am", "planning costs");
         Directory.CreateDirectory(Path.Combine(parent, "CodeAssistant"));
         repo.Options.CodeAssistantRepositoryPath = Path.Combine(parent, "CodeAssistant");
         repo.Options.ReportsDirectory = Path.Combine(parent, "Reports");
@@ -126,7 +125,7 @@ public sealed class ImplementationRunnerAgentTests
         Assert.DoesNotContain(": logs unavailable", prompt);
         Assert.Contains("\"id\":\"planning-session\"", Assert.Single(llm.ReporterReads));
 
-        FeaturePlan plan = FeaturePlanJson.Deserialize(repo.Git(repo.Root, "show", "HEAD:Plans/feature.plan.json"));
+        FeaturePlan plan = FeaturePlanJson.Deserialize(File.ReadAllText(repo.PlanJsonPath));
         AgentSessionCost reporterCost = Assert.Single(Assert.Single(plan.Costs!.Implementation).Sessions, s => s.Role == AgentRole.Reporter);
         Assert.Equal("report-5", reporterCost.AgentId);
         Assert.Equal("reporter-1", reporterCost.SessionId);

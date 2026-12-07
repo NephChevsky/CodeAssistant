@@ -41,7 +41,7 @@ public sealed class OrchestratorToolsTests
         runner.Implement = async (task, _) =>
         {
             string root = workspace.TaskWorktreePath(task.Id);
-            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, workspace.ProtectedPaths, repo.CreateGitClient());
+            var writable = new WritableRepositoryTools(new RepositorySandbox(root, [".git"]), repo.Options, task.Id, [], repo.CreateGitClient());
             if (task.Id == "T1")
             {
                 Assert.StartsWith("Wrote ", writable.WriteFile("task.txt", "first\n"));
@@ -111,7 +111,7 @@ public sealed class OrchestratorToolsTests
     }
 
     [Fact]
-    public async Task ApproveCommitsTaskChangesAndDoneStatusOnRunBranch()
+    public async Task ApproveCommitsTaskChangesAndWritesDoneStatusCentrally()
     {
         using var repo = new ImplementationGitFixture(Task1());
         var (workspace, tools, runner) = await CreateAsync(repo);
@@ -129,10 +129,8 @@ public sealed class OrchestratorToolsTests
         Assert.Contains("approved, committed", result);
         Assert.Equal(PlanTaskStatus.Done, repo.ReadPlan(workspace).Phases[0].Tasks[0].Status);
         string names = repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD");
-        Assert.Contains("task.txt", names);
-        Assert.Contains(workspace.PlanJsonRelativePath, names);
+        Assert.Equal("task.txt", names.Trim());
         Assert.Equal("T1 change\n", repo.Git(workspace.WorktreePath, "show", "HEAD:task.txt"));
-        Assert.Contains("done", repo.Git(workspace.WorktreePath, "show", "HEAD:" + workspace.PlanJsonRelativePath));
         Assert.Contains(("T1", PlanTaskStatus.Done), runner.Interaction.Statuses);
     }
 

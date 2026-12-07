@@ -8,21 +8,32 @@ namespace CodeAssistant.WebApp.Tests;
 public sealed class ImplementationWorkspaceTests
 {
     [Fact]
-    public async Task Open_CreatesBranchWorktreeAndCommitsPlan()
+    public async Task Open_UsesCentralPlanWithoutCreatingPlanCommit()
     {
         using var repo = new ImplementationGitFixture();
-        File.AppendAllText(repo.Request.PlanMarkdownPath, "updated plan\n");
-        var savedPlan = FeaturePlanJson.Deserialize(File.ReadAllText(Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json")));
-        savedPlan.Summary = "Updated saved plan";
-        File.WriteAllText(Path.ChangeExtension(repo.Request.PlanMarkdownPath, ".json"), FeaturePlanJson.Serialize(savedPlan));
+        string central = repo.Request.PlanMarkdownPath;
+        var request = repo.Request;
+        string originalHead = repo.Git(repo.Root, "rev-parse", "HEAD").Trim();
+        var workspace = await ImplementationWorkspace.OpenAsync(request, repo.Options, repo.CreateGitClient(), CancellationToken.None);
+        Assert.Equal(originalHead, repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim());
+        await workspace.SetStatusAsync("T1", PlanTaskStatus.Done);
+        var centralPlan = FeaturePlanJson.Deserialize(File.ReadAllText(Path.ChangeExtension(central, ".json")));
+        Assert.Equal(PlanTaskStatus.Done, centralPlan.Phases[0].Tasks[0].Status);
+    }
+
+    [Fact]
+    public async Task Open_CreatesBranchWorktreeWithoutPlanCommit()
+    {
+        using var repo = new ImplementationGitFixture();
+        string head = repo.Git(repo.Root, "rev-parse", "HEAD").Trim();
         var workspace = await repo.OpenAsync();
         Assert.False(workspace.IsResumed);
         Assert.Equal(Path.Combine(repo.Options.WorktreesRoot, repo.Request.PlanId, "Repo"), workspace.WorktreePath);
         Assert.True(Directory.Exists(workspace.WorktreePath));
         Assert.Equal("codeassistant/feature", repo.Git(workspace.WorktreePath, "branch", "--show-current").Trim());
-        Assert.Contains("Plans/feature.plan.json", repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD"));
-        Assert.Contains("Plans/feature.plan.md", repo.Git(workspace.WorktreePath, "show", "--format=", "--name-only", "HEAD"));
-        Assert.Equal(File.ReadAllText(repo.Request.PlanMarkdownPath), File.ReadAllText(Path.Combine(workspace.WorktreePath, "Plans/feature.plan.md")));
+        Assert.Equal(head, repo.Git(workspace.WorktreePath, "rev-parse", "HEAD").Trim());
+        Assert.False(Directory.Exists(Path.Combine(workspace.WorktreePath, "Plans")));
+        Assert.Equal(repo.PlanJsonPath, workspace.PlanJsonPath);
     }
 
     [Fact]
@@ -54,7 +65,7 @@ public sealed class ImplementationWorkspaceTests
     {
         using var repo = new ImplementationGitFixture();
         var workspace = await repo.OpenAsync();
-        string plans = Path.Combine(workspace.WorktreePath, "Plans");
+        string plans = Path.GetDirectoryName(repo.PlanJsonPath)!;
         string outside = Path.Combine(Path.GetDirectoryName(repo.Root)!, "outside");
         Directory.CreateDirectory(outside);
         var plan = repo.ReadPlan(workspace);
@@ -85,33 +96,31 @@ public sealed class ImplementationWorkspaceTests
         }
     }
 
-    [FileLinkFact]
-    public Task Open_RejectsCheckedOutPlansLinkBeforeCopy() => RejectCheckedOutLinkAsync(true);
-
-    [FileLinkFact]
-    public Task Open_RejectsCheckedOutPlanFileLinkBeforeCopy() => RejectCheckedOutLinkAsync(false);
-
-    private static async Task RejectCheckedOutLinkAsync(bool directoryLink)
+    [Fact]
+    public async Task SetStatus_RejectsLinkedCentralPlanDirectoryAndKeepsStatus()
     {
         using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        string plans = Path.GetDirectoryName(repo.PlanJsonPath)!;
+        string backup = plans + "-backup";
         string outside = Path.Combine(Path.GetDirectoryName(repo.Root)!, "outside");
         Directory.CreateDirectory(outside);
         string sentinel = Path.Combine(outside, "feature.plan.json");
-        File.WriteAllText(sentinel, "external sentinel");
-        File.WriteAllText(Path.Combine(outside, "feature.plan.md"), "external markdown");
-        string linkPath = directoryLink ? "Plans" : "Plans/feature.plan.json";
-        repo.Git(repo.Root, "config", "core.symlinks", "true");
-        if (directoryLink) repo.Git(repo.Root, "rm", "--cached", "-r", "--", "Plans");
-        else repo.Git(repo.Root, "rm", "--cached", "--", linkPath);
-        string blobFile = Path.Combine(Path.GetDirectoryName(repo.Root)!, "link-target");
-        File.WriteAllText(blobFile, directoryLink ? outside : sentinel);
-        string blob = repo.Git(repo.Root, "hash-object", "-w", "--", blobFile).Trim();
-        repo.Git(repo.Root, "update-index", "--add", "--cacheinfo", $"120000,{blob},{linkPath}");
-        repo.Git(repo.Root, "commit", "-m", "Add link to checkout");
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => repo.OpenAsync());
-        Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal("external sentinel", File.ReadAllText(sentinel));
-        Assert.Equal("external markdown", File.ReadAllText(Path.Combine(outside, "feature.plan.md")));
+        File.WriteAllText(sentinel, "sentinel");
+        Directory.Move(plans, backup);
+        try
+        {
+            CreateDirectoryLink(plans, outside);
+            var error = await Assert.ThrowsAsync<InvalidOperationException>(() => workspace.SetStatusAsync("T1", PlanTaskStatus.Done));
+            Assert.Contains("link", error.Message, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal("sentinel", File.ReadAllText(sentinel));
+            Assert.Equal(PlanTaskStatus.Todo, workspace.Plan.Phases[0].Tasks[0].Status);
+        }
+        finally
+        {
+            if (Directory.Exists(plans)) Directory.Delete(plans);
+            Directory.Move(backup, plans);
+        }
     }
 
     [Fact]
