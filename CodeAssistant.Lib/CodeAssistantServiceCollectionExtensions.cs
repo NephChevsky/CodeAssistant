@@ -16,6 +16,7 @@ namespace CodeAssistant.Lib
             services.AddSingleton(options);
             ImplementationOptions implementationOptions = new();
             configureImplementation?.Invoke(implementationOptions);
+            McpServerSelector.Validate(implementationOptions.McpServers);
             services.AddSingleton(implementationOptions);
             services.AddSingleton<BranchComparer>();
             services.AddSingleton<IImplementationRunner, ImplementationRunner>();
