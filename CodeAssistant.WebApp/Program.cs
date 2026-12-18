@@ -30,6 +30,8 @@ namespace CodeAssistant.WebApp
 
                 string? devFolder = builder.Configuration["DevFolder"];
                 if (!string.IsNullOrWhiteSpace(devFolder)) options.CodeAssistantRepositoryPath = Path.Combine(devFolder.Trim(), "CodeAssistant");
+
+                options.McpServers = McpServerConfiguration.Read(builder.Configuration);
             });
             builder.Services.AddSingleton<AssistantConnections>();
             builder.Services.AddSingleton<PlanLibrary>();
