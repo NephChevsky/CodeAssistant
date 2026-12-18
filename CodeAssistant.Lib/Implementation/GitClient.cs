@@ -274,7 +274,7 @@ namespace CodeAssistant.Lib.Implementation
 
         private static void EnsureSuccess(GitCommandResult result)
         {
-            if (result.ExitCode != 0) throw new GitException($"Git exited with code {result.ExitCode}.", result.Output);
+            if (result.ExitCode != 0) throw new GitException($"Git exited with code {result.ExitCode}: {result.StandardError.Trim()}", result.Output);
         }
 
         private async Task<GitCommandResult> RunAsync(string dir, IEnumerable<string> arguments, bool throwOnError = true)
