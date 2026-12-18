@@ -16,7 +16,7 @@ The app asks for a GitHub token on start. Type `exit` to quit.
 
 Newly approved plans are saved in the central `Plans/{Repository}` folder beside the executable and are never committed. Plans stored inside repositories (the old `{repo}/Plans` folders) are ignored by the app—the Plans tab and implementation runs do not read them—and are not migrated; the `.gitignore` rule applies only to this CodeAssistant repository's own working tree, where existing tracked plan files stay in Git. The Plan view's approval button reads **Approve and save**.
 
-The Plan and Chat views stream the model's reasoning live in a collapsible Thinking block that shows the full reasoning without an inner scrollbar and collapses when the turn moves on, and show a `Running <tool>…` status while a tool runs. Reasoning text depends on the model, is display-only, and is not saved in plan files. The app requires LLMLib 0.4.1 and CopilotLib 0.7.3 or later. When a tool throws, the exception (tool name, session id, stack trace) is logged and the model receives `Error: tool '<name>' failed: <Type>: <message>` instead of the SDK's generic "Tool execution failed".
+The Plan and Chat views stream the model's reasoning live in a collapsible Thinking block that shows the full reasoning without an inner scrollbar and collapses when the turn moves on, and show a `Running <tool>…` status while a tool runs. Reasoning text depends on the model, is display-only, and is not saved in plan files. The app requires LLMLib 0.5.0 and CopilotLib 0.8.0 or later. When a tool throws, the exception (tool name, session id, stack trace) is logged and the model receives `Error: tool '<name>' failed: <Type>: <message>` instead of the SDK's generic "Tool execution failed".
 
 Planning costs are saved in the central `.plan.json` `costs.planning` section, one entry per phase (Discovery, Alignment, Design, Refinement); feedback and revision rounds are added to the cost of their phase. When one session plans several repositories, each plan receives the full session cost, flagged as shared (`shared`, `sharedWith`). Costs are app-owned: they are not written to the `.plan.md` and are hidden from agents (removed from the `submit_plan` schema and the orchestrator prompt; any costs an agent submits are discarded). The Plans tab shows each plan's total in the list; the plan detail has a **Costs ($total)** button that opens a popup with the planning phase costs (with a shared note when applicable) and each implementation run with its outcome, per-role subtotals, per-session rows and total, in US dollars with 4 decimals. The button is hidden for plans without cost data, and the popup closes with its close button or Escape.
 
@@ -73,11 +73,55 @@ A best-effort command policy blocks `gh`; Git subcommands `push`, `remote`, `fet
 
 The default command timeout is 10 minutes, capped by a configurable maximum that also defaults to 10 minutes; captured output is capped at 30,000 characters by default.
 
-Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, usage, reasoning, and toolStarted events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` and `Implementation:McpServers` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, usage, reasoning, and toolStarted events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+
+### MCP servers
+
+Implementation-run agents can be given [MCP](https://modelcontextprotocol.io) servers through the `Implementation:McpServers` setting, an array in appsettings. Example with one local and one remote server:
+
+```json
+{
+  "Implementation": {
+    "McpServers": [
+      {
+        "Name": "everything",
+        "Repositories": [ "MyRepo" ],
+        "Roles": [ "Implementer" ],
+        "Type": "Local",
+        "Command": "npx",
+        "Args": [ "-y", "@modelcontextprotocol/server-everything" ],
+        "Env": { "SOME_KEY": "value" },
+        "WorkingDirectory": "C:\\tools",
+        "Timeout": "00:01:00"
+      },
+      {
+        "Name": "docs",
+        "Repositories": [ "*" ],
+        "Roles": [ "Implementer", "Reviewer" ],
+        "Type": "Http",
+        "Url": "https://example.com/mcp",
+        "Headers": { "Authorization": "Bearer token" }
+      }
+    ]
+  }
+}
+```
+
+Fields:
+
+- `Name`: required, unique (case-insensitive); only letters, digits, `-` and `_`.
+- `Repositories`: required, at least one entry. Repository folder names as shown in the Plans tab, matched case-insensitively; `*` means all repositories.
+- `Roles`: required, at least one of `Orchestrator`, `Implementer`, `Reviewer`, `Reporter` (case-insensitive). Only sessions with a listed role get the server.
+- `Type`: `Local` (default), `Http` or `Sse` (case-insensitive).
+- `Command`, `Args`, `Env`, `WorkingDirectory`: for `Local` servers; `Command` is required. `WorkingDirectory` defaults to the runtime default; there is no worktree placeholder.
+- `Url`, `Headers`: for `Http` and `Sse` servers; `Url` must be an absolute http or https URL.
+- `Timeout`: optional, `TimeSpan` format such as `00:01:00`.
+
+All tools of a configured server are available to the agent without approval, and there is no tool filter. MCP tools are not sandboxed: local servers run as the app user with its permissions, environment and network access. Values, including `Env` and `Headers`, come from appsettings in plain text and are not redacted, so avoid putting secrets you cannot accept in plain text there. An invalid entry (blank, duplicate or badly formed name, empty `Repositories` or `Roles`, unknown role or type, missing `Command` or invalid `Url`) stops the app at startup with an `Invalid Implementation:McpServers configuration` or validation error naming the entry. Only implementation runs get MCP servers; planning and chat do not. With no setting, nothing changes.
 
 ### Run report
 
-A Reporter agent starts automatically in the background when a run reaches its first final review. While it works, **Approve** and **Request changes** are disabled in the UI and rejected by the server; a failed report unblocks them. Final reviews after a change request do not start a new report, and there is no manual button. Stopped, failed or cancelled runs get no report. A resumed run gets a report at its first final review. The report is never sent to the orchestrator. The reporter reviews the whole branch (`BaseCommit..HEAD`) against the plan and gives a verdict (acceptable / needs changes), looks in the Copilot session logs for where agents struggled (missing tools, missing plan information, bad planning), and reads the CodeAssistant repository to suggest improvements for later runs. Requires LLMLib 0.4.1 and CopilotLib 0.7.3 or later (`ILLMService.GetSessionLogDirectory` resolves the log folders).
+A Reporter agent starts automatically in the background when a run reaches its first final review. While it works, **Approve** and **Request changes** are disabled in the UI and rejected by the server; a failed report unblocks them. Final reviews after a change request do not start a new report, and there is no manual button. Stopped, failed or cancelled runs get no report. A resumed run gets a report at its first final review. The report is never sent to the orchestrator. The reporter reviews the whole branch (`BaseCommit..HEAD`) against the plan and gives a verdict (acceptable / needs changes), looks in the Copilot session logs for where agents struggled (missing tools, missing plan information, bad planning), and reads the CodeAssistant repository to suggest improvements for later runs. Requires LLMLib 0.5.0 and CopilotLib 0.8.0 or later (`ILLMService.GetSessionLogDirectory` resolves the log folders).
 
 The reporter uses `ImplementationOptions` settings (configurable through the `configureImplementation` callback):
 

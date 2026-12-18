@@ -70,6 +70,7 @@ namespace CodeAssistant.Lib.Implementation
             {
                 SystemMessage = prompts.OrchestratorSystem(), Model = options.OrchestratorModel,
                 ReasoningEffort = options.OrchestratorReasoningEffort, Tools = tools,
+                McpServers = McpServerSelector.Select(options.McpServers, request.RepositoryName, AgentRole.Orchestrator),
             }, cancellationToken);
             conversation = new AgentConversation(session, text => interaction.OnAgentMessage("orchestrator", text), (_, cost) => costs.Update("orchestrator", cost),
             text => interaction.OnAgentReasoning("orchestrator", text), name => interaction.OnAgentToolStarted("orchestrator", name));

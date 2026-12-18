@@ -60,6 +60,9 @@ namespace CodeAssistant.Lib.Implementation
         /// <summary>Maximum characters of a branch comparison patch. Defaults to 5,000,000; longer patches are cut at a file boundary.</summary>
         public int MaxComparePatchChars { get; set; } = 5_000_000;
 
+        /// <summary>MCP servers given to implementation-run agent sessions by repository and role. Validated at startup. Empty by default.</summary>
+        public IList<McpServerOptions> McpServers { get; set; } = [];
+
         public string BranchPrefix { get; set; } = "codeassistant/";
 
         public string ReportModel { get; set; } = "claude-opus-5.5";
