@@ -287,6 +287,12 @@ namespace CodeAssistant.Lib.Implementation
                 RedirectStandardOutput = true,
                 RedirectStandardError = true
             };
+            if (OperatingSystem.IsWindows())
+            {
+                // Ignored build output in worktrees can exceed MAX_PATH, which git for Windows rejects by default.
+                info.ArgumentList.Add("-c");
+                info.ArgumentList.Add("core.longpaths=true");
+            }
             info.ArgumentList.Add("--literal-pathspecs");
             foreach (var argument in arguments) info.ArgumentList.Add(argument);
             if (environment is not null)

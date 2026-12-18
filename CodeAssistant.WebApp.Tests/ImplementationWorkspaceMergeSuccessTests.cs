@@ -42,6 +42,30 @@ public sealed class ImplementationWorkspaceMergeSuccessTests
 
 
     [Fact]
+    public async Task Merge_RemovesWorktreeContainingIgnoredFilesWithLongPaths()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var repo = new ImplementationGitFixture();
+        File.WriteAllText(Path.Combine(repo.Root, ".gitignore"), "deep/\n");
+        repo.Git(repo.Root, "add", ".gitignore");
+        repo.Git(repo.Root, "commit", "-m", "Ignore deep output");
+        var workspace = await repo.OpenAsync();
+        string directory = Path.Combine(workspace.WorktreePath, "deep");
+        for (int i = 0; i < 8; i++) directory = Path.Combine(directory, new string('d', 40));
+        Directory.CreateDirectory(directory);
+        string file = Path.Combine(directory, "output.txt");
+        File.WriteAllText(file, "disposable");
+        Assert.True(file.Length > 300);
+
+        var result = await workspace.MergeAsync();
+
+        Assert.True(result.Succeeded, result.Output);
+        Assert.DoesNotContain("could not be removed", result.Output);
+        Assert.False(Directory.Exists(workspace.WorktreePath));
+        Assert.Empty(repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
+    }
+
+    [Fact]
     public async Task Merge_NoCommitsSucceedsAndCleansUp()
     {
         using var repo = new ImplementationGitFixture();

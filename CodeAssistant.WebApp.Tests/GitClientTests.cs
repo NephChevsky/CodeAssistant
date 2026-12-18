@@ -23,6 +23,16 @@ public class GitClientTests
     }
 
     [Fact]
+    public async Task RunAsync_EnablesLongPathsOnWindows()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        using var repo = new ImplementationGitFixture();
+        var git = CreateInjectedClient(repo);
+
+        Assert.Equal("true", (await git.OutputAsync(repo.Root, ["config", "--get", "core.longpaths"])).Trim());
+    }
+
+    [Fact]
     public async Task OutputAsync_UsesInjectedEnvironmentAndThrowsGitExceptionOnFailure()
     {
         using var repo = new ImplementationGitFixture();
