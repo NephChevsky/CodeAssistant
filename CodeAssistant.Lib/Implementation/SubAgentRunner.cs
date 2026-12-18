@@ -49,6 +49,7 @@ namespace CodeAssistant.Lib.Implementation
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
                     SystemMessage = _prompts.ImplementerSystem(), Model = model.Model, ReasoningEffort = model.ReasoningEffort, Tools = tools,
+                    McpServers = McpServerSelector.Select(_options.McpServers, RepositoryName(), AgentRole.Implementer),
                 }, cancellationToken);
                 _costs.AttachSession(id, session.SessionId);
                 conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost),
@@ -90,6 +91,7 @@ namespace CodeAssistant.Lib.Implementation
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
                     SystemMessage = _prompts.ReviewerSystem(), Model = model.Model, ReasoningEffort = model.ReasoningEffort, Tools = tools,
+                    McpServers = McpServerSelector.Select(_options.McpServers, RepositoryName(), AgentRole.Reviewer),
                 }, cancellationToken);
                 _costs.AttachSession(id, session.SessionId);
                 conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost),
@@ -133,6 +135,7 @@ namespace CodeAssistant.Lib.Implementation
                 await using ILLMSession session = await _llm.CreateSessionAsync(new LLMSessionOptions
                 {
                     SystemMessage = _prompts.ReporterSystem(), Model = _options.ReportModel, ReasoningEffort = _options.ReportReasoningEffort, Tools = tools,
+                    McpServers = McpServerSelector.Select(_options.McpServers, RepositoryName(), AgentRole.Reporter),
                 }, cancellationToken);
                 _costs.AttachSession(id, session.SessionId);
                 conversation = new AgentConversation(session, text => _interaction.OnAgentMessage(id, text), (_, cost) => _costs.Update(id, cost),
