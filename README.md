@@ -73,7 +73,51 @@ A best-effort command policy blocks `gh`; Git subcommands `push`, `remote`, `fet
 
 The default command timeout is 10 minutes, capped by a configurable maximum that also defaults to 10 minutes; captured output is capped at 30,000 characters by default.
 
-Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, usage, reasoning, and toolStarted events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+Per-run event and retention limits come from `ImplementationOptions`: at most 4 active runs, 20 retained finished runs, 10,000 replay events and live-queue entries per run, 16,000 characters per free-text event field, and 8,000,000 total event-payload string characters per run. These defaults can be changed through the `AddCodeAssistantLib` `configureImplementation` callback; the WebApp currently reads `Implementation:WorktreesRoot` and `Implementation:McpServers` from configuration but does not bind the run-limit settings. Text over the per-field limit is truncated with a marker. When replay count or total text reaches its budget, the oldest message, tool, usage, reasoning, and toolStarted events are evicted first. If a critical event still cannot fit, the run stops as failed, reserving room for failure state and termination. Live delivery does not wait for a slow client, so a full live-send queue can drop events; re-attaching to a run in the Runs tab requests a snapshot of the retained replay history.
+
+### MCP servers
+
+Implementation-run agents can be given [MCP](https://modelcontextprotocol.io) servers through the `Implementation:McpServers` setting, an array in appsettings. Example with one local and one remote server:
+
+```json
+{
+  "Implementation": {
+    "McpServers": [
+      {
+        "Name": "everything",
+        "Repositories": [ "MyRepo" ],
+        "Roles": [ "Implementer" ],
+        "Type": "Local",
+        "Command": "npx",
+        "Args": [ "-y", "@modelcontextprotocol/server-everything" ],
+        "Env": { "SOME_KEY": "value" },
+        "WorkingDirectory": "C:\\tools",
+        "Timeout": "00:01:00"
+      },
+      {
+        "Name": "docs",
+        "Repositories": [ "*" ],
+        "Roles": [ "Implementer", "Reviewer" ],
+        "Type": "Http",
+        "Url": "https://example.com/mcp",
+        "Headers": { "Authorization": "Bearer token" }
+      }
+    ]
+  }
+}
+```
+
+Fields:
+
+- `Name`: required, unique (case-insensitive); only letters, digits, `-` and `_`.
+- `Repositories`: required, at least one entry. Repository folder names as shown in the Plans tab, matched case-insensitively; `*` means all repositories.
+- `Roles`: required, at least one of `Orchestrator`, `Implementer`, `Reviewer`, `Reporter` (case-insensitive). Only sessions with a listed role get the server.
+- `Type`: `Local` (default), `Http` or `Sse` (case-insensitive).
+- `Command`, `Args`, `Env`, `WorkingDirectory`: for `Local` servers; `Command` is required. `WorkingDirectory` defaults to the runtime default; there is no worktree placeholder.
+- `Url`, `Headers`: for `Http` and `Sse` servers; `Url` must be an absolute http or https URL.
+- `Timeout`: optional, `TimeSpan` format such as `00:01:00`.
+
+All tools of a configured server are available to the agent without approval, and there is no tool filter. MCP tools are not sandboxed: local servers run as the app user with its permissions, environment and network access. Values, including `Env` and `Headers`, come from appsettings in plain text and are not redacted, so avoid putting secrets you cannot accept in plain text there. An invalid entry (blank, duplicate or badly formed name, empty `Repositories` or `Roles`, unknown role or type, missing `Command` or invalid `Url`) stops the app at startup with an `Invalid Implementation:McpServers configuration` or validation error naming the entry. Only implementation runs get MCP servers; planning and chat do not. With no setting, nothing changes.
 
 ### Run report
 
