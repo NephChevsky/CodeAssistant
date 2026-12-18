@@ -63,6 +63,42 @@ public sealed class ImplementationRunnerAgentTests
         Assert.Contains("reasoning:orchestrator", events);
         Assert.Contains("reasoning:impl-1", events);
         Assert.Contains("reasoning:review-2", events);
+        Assert.All(llm.Sessions, s => Assert.Null(s.Options.McpServers));
+    }
+
+    [Fact]
+    public async Task Run_PassesMcpServersByRepositoryAndRole()
+    {
+        using var repo = CreateRepo();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+        string reports = Path.Combine(Path.GetDirectoryName(repo.Root)!, "Reports");
+        repo.Options.ReportsDirectory = reports;
+        repo.Options.McpServers =
+        [
+            new McpServerOptions { Name = "repo-tools", Type = LLMMcpServerType.Local, Command = "node", Repositories = ["repo"], Roles = [AgentRole.Implementer, AgentRole.Reviewer] },
+            new McpServerOptions { Name = "shared", Type = LLMMcpServerType.Http, Url = "http://localhost:9/mcp", Repositories = ["*"], Roles = [AgentRole.Orchestrator] },
+            new McpServerOptions { Name = "other", Type = LLMMcpServerType.Local, Command = "node", Repositories = ["OtherRepo"], Roles = [AgentRole.Implementer, AgentRole.Reviewer, AgentRole.Orchestrator, AgentRole.Reporter] },
+        ];
+        var events = new List<string>();
+        var interaction = new RecordingInteraction(events, generateReport: true);
+        await using var llm = new ScriptedLLMService(events, nonCompleting: false);
+
+        try
+        {
+            await CreateRunner(repo, llm).RunAsync(repo.Request, interaction, timeout.Token);
+
+            string[] Names(LLMSessionOptions o) => o.McpServers!.Select(m => m.Name).ToArray();
+            Assert.Equal(["shared"], Names(Assert.Single(llm.Sessions, s => s.Role == "orchestrator").Options));
+            var workers = llm.Sessions.Where(s => s.Role is "implementer" or "reviewer").ToList();
+            Assert.NotEmpty(workers);
+            Assert.All(workers, s => Assert.Equal(["repo-tools"], Names(s.Options)));
+            Assert.Null(Assert.Single(llm.Sessions, s => s.Role == "reporter").Options.McpServers);
+        }
+        finally
+        {
+            if (Directory.Exists(reports))
+                Directory.Delete(reports, recursive: true);
+        }
     }
 
     [Fact]
