@@ -450,11 +450,35 @@ namespace CodeAssistant.Lib.Implementation
                     return new MergeResult(true, result.Output + $"\nMerge succeeded; worktree kept at {WorktreePath} because of uncommitted changes:\n" + outstanding);
                 // A clean porcelain status excludes only ignored, disposable build output.
                 string keptTasks = await CleanupTaskWorktreesAsync();
-                await _git.RemoveWorktreeAsync(RepositoryRoot, WorktreePath);
-                await _git.DeleteBranchAsync(RepositoryRoot, Branch);
-                if (Directory.Exists(_planDirectory) && !Directory.EnumerateFileSystemEntries(_planDirectory).Any())
-                    Directory.Delete(_planDirectory);
-                return keptTasks.Length == 0 ? result : result with { Output = result.Output + keptTasks };
+                string notes = keptTasks;
+                bool removed = false;
+                try
+                {
+                    await _git.RemoveWorktreeAsync(RepositoryRoot, WorktreePath);
+                    removed = true;
+                }
+                catch (Exception ex) when (ex is GitException or IOException or UnauthorizedAccessException or InvalidOperationException)
+                {
+                    notes += $"\nMerge succeeded; worktree kept at {WorktreePath} and branch '{Branch}' kept because the worktree could not be removed: {(ex as GitException)?.Output ?? ex.Message}";
+                }
+                if (removed)
+                {
+                    try
+                    {
+                        await _git.DeleteBranchAsync(RepositoryRoot, Branch);
+                    }
+                    catch (GitException ex)
+                    {
+                        notes += $"\nMerge succeeded; branch '{Branch}' kept because it could not be deleted: {ex.Output}";
+                    }
+                }
+                try
+                {
+                    if (Directory.Exists(_planDirectory) && !Directory.EnumerateFileSystemEntries(_planDirectory).Any())
+                        Directory.Delete(_planDirectory);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+                return notes.Length == 0 ? result : result with { Output = result.Output + notes };
             }
             finally { _gate.Release(); }
         }

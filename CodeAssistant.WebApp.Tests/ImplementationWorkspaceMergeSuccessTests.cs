@@ -25,6 +25,30 @@ public sealed class ImplementationWorkspaceMergeSuccessTests
 
 
     [Fact]
+    public async Task Merge_KeepsLockedRunWorktreeAndReportsSuccess()
+    {
+        using var repo = new ImplementationGitFixture();
+        var workspace = await repo.OpenAsync();
+        File.WriteAllText(Path.Combine(workspace.WorktreePath, "task.txt"), "merged change\n");
+        await workspace.CommitTaskAsync(workspace.Plan.Phases[0].Tasks[0], ["task.txt"]);
+        repo.Git(repo.Root, "worktree", "lock", workspace.WorktreePath);
+        try
+        {
+            var result = await workspace.MergeAsync();
+            Assert.True(result.Succeeded, result.Output);
+            Assert.Equal(3, repo.Git(repo.Root, "rev-list", "--parents", "-n", "1", "HEAD").Trim().Split(' ').Length);
+            Assert.Contains("worktree kept at", result.Output);
+            Assert.Contains("could not be removed", result.Output);
+            Assert.True(Directory.Exists(workspace.WorktreePath));
+            Assert.NotEmpty(repo.Git(repo.Root, "branch", "--list", workspace.Branch).Trim());
+        }
+        finally
+        {
+            repo.Git(repo.Root, "worktree", "unlock", workspace.WorktreePath);
+        }
+    }
+
+    [Fact]
     public async Task Merge_RemovesCleanWorktreeContainingOnlyIgnoredBuildOutput()
     {
         using var repo = new ImplementationGitFixture();
